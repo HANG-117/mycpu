@@ -1,18 +1,14 @@
-module if(
-    input clk,
-    input rst,
-
-    input [31:0] if_pc_i,
+module if_stage(
+    input [31:0] pc_from_reg_i,
     output [31:0] if_pc_o,
 
-    output [31:0] if_irom_addr,
-    input [31:0] if_irom_data,
+    output [31:0] if_irom_addr_o,
+    input [31:0] if_irom_data_i,
+    
+    output [31:0] if_instr_o
 
-    input if_pc_next_sel_i,
-    input [31:0] if_pc_next_i
-
-
-)
-
-
+);
+    assign if_irom_addr_o = pc_from_reg_i;
+    assign if_instr_o = if_irom_data_i;
+    assign if_pc_o = pc_from_reg_i;
 endmodule
