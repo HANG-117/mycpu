@@ -1,0 +1,155 @@
+//-----------------------------------------------------------------
+// RISC-V Instruction Decoder (Optimized for Bare-metal RV32I)
+// Removed: Mul/Div (M-extension), Virtual Memory extensions
+//-----------------------------------------------------------------
+
+`include "core_defs.sv"
+
+module decoder
+(
+    input  [31:0]                 opcode_i
+    ,output                       exec_o
+    ,output                       load_o
+    ,output                       store_o
+    ,output                       branch_o
+    ,output                       rd_valid_o
+    ,output                       jump_o
+    ,output                       jump_base_rs1_o
+    ,output[1:0]                  mem_size_o
+    ,output                       mem_unsigned_o
+    ,output[3:0]                  alu_op_o
+    ,output[1:0]                  wb_sel_o
+);
+
+logic [6:0] opcode = opcode_i[6:0];
+logic [2:0] funct3 = opcode_i[14:12];
+logic funct7 = opcode_i[30];
+
+logic is_r_type_alu = (opcode == 7'b0110011);
+logic is_i_type_alu = (opcode == 7'b0010011);
+
+logic use_alt;
+
+always_comb begin
+    use_alt = 1'b0; // 默认使用主版本的ALU操作编码
+    if(is_r_type_alu &&(funct3 == 3'b000)) begin
+        use_alt = funct7; // 使用备选的ALU操作编码
+    end
+    else if((is_i_type_alu || is_r_type_alu) &&(funct3 == 3'b101)) begin
+        use_alt = funct7; // 使用备选的ALU操作编码
+    end
+end
+
+always_comb begin
+    if(is_r_type_alu || is_i_type_alu) begin
+        alu_op_o = {use_alt, funct3}; // 主版本的ALU操作编码
+    end else begin
+        alu_op_o = `ALU_ADD; // 非ALU指令默认操作（如ADD）
+    end
+end
+
+logic is_lsu = (opcode == 7'b0000011) || (opcode == 7'b0100011);
+//-----------------------------------------------------------------
+// 内存访问尺寸 (mem_size_o)
+//-----------------------------------------------------------------
+// 只有在访存时才有意义，默认输出 Word (10)
+assign mem_size_o = is_lsu ? funct3[1:0] : `MEM_SIZE_WORD;
+
+//-----------------------------------------------------------------
+// 符号扩展标志 (mem_unsigned_o)
+// 专门给 Load 指令用：LB/LH vs LBU/LHU
+//-----------------------------------------------------------------
+// funct3[2] 为 1 时代表无符号 (Unsigned)
+assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];
+
+
+assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
+                    ((opcode_i & `INST_JAL_MASK) == `INST_JAL)       ||
+                    ((opcode_i & `INST_LUI_MASK) == `INST_LUI)       ||
+                    ((opcode_i & `INST_AUIPC_MASK) == `INST_AUIPC)   ||
+                    ((opcode_i & `INST_ADDI_MASK) == `INST_ADDI)     ||
+                    ((opcode_i & `INST_SLLI_MASK) == `INST_SLLI)     ||
+                    ((opcode_i & `INST_SLTI_MASK) == `INST_SLTI)     ||
+                    ((opcode_i & `INST_SLTIU_MASK) == `INST_SLTIU)   ||
+                    ((opcode_i & `INST_XORI_MASK) == `INST_XORI)     ||
+                    ((opcode_i & `INST_SRLI_MASK) == `INST_SRLI)     ||
+                    ((opcode_i & `INST_SRAI_MASK) == `INST_SRAI)     ||
+                    ((opcode_i & `INST_ORI_MASK) == `INST_ORI)       ||
+                    ((opcode_i & `INST_ANDI_MASK) == `INST_ANDI)     ||
+                    ((opcode_i & `INST_ADD_MASK) == `INST_ADD)       ||
+                    ((opcode_i & `INST_SUB_MASK) == `INST_SUB)       ||
+                    ((opcode_i & `INST_SLL_MASK) == `INST_SLL)       ||
+                    ((opcode_i & `INST_SLT_MASK) == `INST_SLT)       ||
+                    ((opcode_i & `INST_SLTU_MASK) == `INST_SLTU)     ||
+                    ((opcode_i & `INST_XOR_MASK) == `INST_XOR)       ||
+                    ((opcode_i & `INST_SRL_MASK) == `INST_SRL)       ||
+                    ((opcode_i & `INST_SRA_MASK) == `INST_SRA)       ||
+                    ((opcode_i & `INST_OR_MASK) == `INST_OR)         ||
+                    ((opcode_i & `INST_AND_MASK) == `INST_AND)       ||
+                    ((opcode_i & `INST_LB_MASK) == `INST_LB)         ||
+                    ((opcode_i & `INST_LH_MASK) == `INST_LH)         ||
+                    ((opcode_i & `INST_LW_MASK) == `INST_LW)         ||
+                    ((opcode_i & `INST_LBU_MASK) == `INST_LBU)       ||
+                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU)    ;
+
+//-----------------------------------------------------------------
+// Execution Unit routing
+//-----------------------------------------------------------------
+assign exec_o =     ((opcode_i & `INST_ANDI_MASK) == `INST_ANDI)  ||
+                    ((opcode_i & `INST_ADDI_MASK) == `INST_ADDI)  ||
+                    ((opcode_i & `INST_SLTI_MASK) == `INST_SLTI)  ||
+                    ((opcode_i & `INST_SLTIU_MASK) == `INST_SLTIU)||
+                    ((opcode_i & `INST_ORI_MASK) == `INST_ORI)    ||
+                    ((opcode_i & `INST_XORI_MASK) == `INST_XORI)  ||
+                    ((opcode_i & `INST_SLLI_MASK) == `INST_SLLI)  ||
+                    ((opcode_i & `INST_SRLI_MASK) == `INST_SRLI)  ||
+                    ((opcode_i & `INST_SRAI_MASK) == `INST_SRAI)  ||
+                    ((opcode_i & `INST_LUI_MASK) == `INST_LUI)    ||
+                    ((opcode_i & `INST_AUIPC_MASK) == `INST_AUIPC)||
+                    ((opcode_i & `INST_ADD_MASK) == `INST_ADD)    ||
+                    ((opcode_i & `INST_SUB_MASK) == `INST_SUB)    ||
+                    ((opcode_i & `INST_SLT_MASK) == `INST_SLT)    ||
+                    ((opcode_i & `INST_SLTU_MASK) == `INST_SLTU)  ||
+                    ((opcode_i & `INST_XOR_MASK) == `INST_XOR)    ||
+                    ((opcode_i & `INST_OR_MASK) == `INST_OR)      ||
+                    ((opcode_i & `INST_AND_MASK) == `INST_AND)    ||
+                    ((opcode_i & `INST_SLL_MASK) == `INST_SLL)    ||
+                    ((opcode_i & `INST_SRL_MASK) == `INST_SRL)    ||
+                    ((opcode_i & `INST_SRA_MASK) == `INST_SRA);
+
+//-----------------------------------------------------------------
+// Load/Store Unit routing
+//-----------------------------------------------------------------
+assign load_o =      ((opcode_i & `INST_LB_MASK) == `INST_LB)   ||
+                    ((opcode_i & `INST_LH_MASK) == `INST_LH)   ||
+                    ((opcode_i & `INST_LW_MASK) == `INST_LW)   ||
+                    ((opcode_i & `INST_LBU_MASK) == `INST_LBU) ||
+                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU);
+
+assign store_o =     ((opcode_i & `INST_SB_MASK) == `INST_SB)   ||
+                    ((opcode_i & `INST_SH_MASK) == `INST_SH)   ||
+                    ((opcode_i & `INST_SW_MASK) == `INST_SW);
+                    
+
+//-----------------------------------------------------------------
+// Branch Unit routing
+//-----------------------------------------------------------------
+assign branch_o =   ((opcode_i & `INST_BEQ_MASK) == `INST_BEQ)   ||
+                    ((opcode_i & `INST_BNE_MASK) == `INST_BNE)   ||
+                    ((opcode_i & `INST_BLT_MASK) == `INST_BLT)   ||
+                    ((opcode_i & `INST_BGE_MASK) == `INST_BGE)   ||
+                    ((opcode_i & `INST_BLTU_MASK) == `INST_BLTU) ||
+                    ((opcode_i & `INST_BGEU_MASK) == `INST_BGEU);
+
+assign jump_o =     ((opcode_i & `INST_JAL_MASK) == `INST_JAL)   ||
+                    ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
+
+assign jump_base_rs1_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR); // JALR使用寄存器值作为跳转基地址，JAL使用PC作为跳转基地址
+
+wire is_jump = ((opcode_i & `INST_JAL_MASK) == `INST_JAL) || ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
+
+
+assign wb_sel_o = is_jump ? 2'b10: //跳转指令优先选择 PC+4 作为写回数据
+                  load_o  ? 2'b01: // Load指令选择内存数据作为写回数据
+                            2'b00; // 其他指令选择 ALU 结果作为写回数据
+endmodule

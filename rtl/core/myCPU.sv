@@ -19,8 +19,25 @@ module myCPU(
     logic [31:0] if_id_pc;
     logic [31:0] if_id_instr;
 
-    logic [31:0] id_pc_i;
-    logic [31:0] id_instr_i;
+    logic [31:0] id_pc;
+    logic [31:0] id_instr;
+    logic [4:0] id_rs1;
+    logic [4:0] id_rs2;
+    logic [4:0] id_rd;
+    logic [31:0] id_imm;
+    logic id_exec;
+    logic id_load;
+    logic id_store;
+    logic id_branch;
+    logic id_rd_valid;
+    logic id_jump;
+    logic id_jump_base_rs1;
+    logic id_mem_unsigned;
+    logic [1:0] id_mem_size;
+    logic [2:0] id_br_type;
+    logic [3:0] id_alu_op;
+    logic [1:0] id_wb_sel;
+
 
     pc_reg u_pc_reg(
         .clk(clk),
@@ -45,10 +62,40 @@ module myCPU(
         .stall_i(1'b0),
         .flush_i(1'b0),
         .if_pc_i(if_id_pc),
-        .if_id_pc_o(id_pc_i),
+        .if_id_pc_o(id_pc),
         .if_instr_i(if_id_instr),
-        .if_id_instr_o(id_instr_i)
+        .if_id_instr_o(id_instr)
     );
     
-
+    id_stage u_id_stage(
+        .pc_i(id_pc),
+        .instr_i(id_instr),
+        .id_rs1_o(id_rs1),
+        .id_rs2_o(id_rs2),
+        .id_rd_o(id_rd),
+        .id_imm_o(id_imm),
+        .id_exec_o(id_exec),
+        .id_load_o(id_load),
+        .id_store_o(id_store),
+        .id_branch_o(id_branch),
+        .id_rd_valid_o(id_rd_valid),
+        .id_jump_o(id_jump),
+        .id_jump_base_rs1_o(id_jump_base_rs1),
+        .id_mem_unsigned_o(id_mem_unsigned),
+        .id_mem_size_o(id_mem_size),
+        .id_br_type_o(id_br_type),
+        .id_alu_op_o(id_alu_op),
+        .id_wb_sel_o(id_wb_sel)
+    );
+    
+    id_ex_reg u_id_ex_reg(
+        .clk(clk),
+        .rst(rst),
+        .stall_i(1'b0),
+        .flush_i(1'b0),
+        .id_ex_pc_i(id_pc_i),
+        .id_ex_instr_i(id_instr_i),
+        .id_ex_pc_o(),
+        .id_ex_instr_o()
+    );
 endmodule~
