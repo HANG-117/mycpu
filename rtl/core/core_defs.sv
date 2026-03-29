@@ -88,6 +88,7 @@
 // 变体操作 (第 4 位为 1)
 `define ALU_SUB  4'b1000 // (基于 ADD 变体)
 `define ALU_SRA  4'b1101 // (基于 SRL 变体)
+`define ALU_LUI  4'b1110 // LUI 特例，直接输出立即数
 
 // Memory Access Size (Match funct3[1:0])
 `define MEM_SIZE_BYTE 2'b00

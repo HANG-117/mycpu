@@ -17,7 +17,7 @@ module decoder
     ,output                       jump_base_rs1_o
     ,output [1:0]                  mem_size_o
     ,output                       mem_unsigned_o
-    ,output logic[3:0]                  alu_op_o
+    ,output logic[3:0]             alu_op_o
     ,output [1:0]                  wb_sel_o,
     output logic                   alu_rs1_sel_o,
     output logic                   alu_rs2_sel_o
@@ -29,8 +29,8 @@ logic funct7;
 logic is_r_type_alu;
 logic is_i_type_alu;
 
-assign [6:0] opcode = opcode_i[6:0];
-assign [2:0] funct3 = opcode_i[14:12];
+assign opcode = opcode_i[6:0];
+assign funct3 = opcode_i[14:12];
 assign funct7 = opcode_i[30];
 
 assign is_r_type_alu = (opcode == 7'b0110011);
@@ -82,7 +82,10 @@ end
 
 
 always_comb begin
-    if(is_r_type_alu || is_i_type_alu) begin
+    if(opcode == 7'b0110111)begin
+        alu_op_o = `ALU_LUI; // LUI指令特殊处理，直接输出立即数
+    end 
+    else if(is_r_type_alu || is_i_type_alu) begin
         alu_op_o = {use_alt, funct3}; // 主版本的ALU操作编码
     end else begin
         alu_op_o = `ALU_ADD; // 非ALU指令默认操作（如ADD）

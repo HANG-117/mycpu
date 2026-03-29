@@ -1,0 +1,71 @@
+module exe_stage(
+    input [31:0] ex_pc_i,
+    input [31:0] ex_instr_i,
+    input [4:0] ex_rs1_i,
+    input [4:0] ex_rs2_i,
+    input [4:0] ex_rd_i,
+    input [31:0] ex_imm_i,
+    input ex_exec_i,
+    input ex_load_i,
+    input ex_store_i,
+    input ex_branch_i,
+    input ex_rd_valid_i,
+    input ex_jump_i,
+    input ex_jump_base_rs1_i,
+    input ex_mem_unsigned_i,
+    input [1:0] ex_mem_size_i,
+    input [2:0] ex_br_type_i,
+    input [3:0] ex_alu_op_i,
+    input [1:0] ex_wb_sel_i,
+    input [31:0] ex_rs1_val_i,
+    input [31:0] ex_rs2_val_i,
+    input ex_alu_rs1_sel_i,
+    input ex_alu_rs2_sel_i,
+
+    output logic [31:0] ex_pc_o,
+    output logic [31:0] ex_instr_o,
+    output logic [4:0] ex_rd_o,
+    output logic [31:0] ex_imm_o,
+    output logic ex_exec_o,
+    output logic ex_load_o,
+    output logic ex_store_o,
+    output logic ex_branch_o,
+    output logic ex_rd_valid_o,
+    output logic ex_jump_o,
+    output logic ex_jump_base_rs1_o,
+    output logic ex_mem_unsigned_o,
+    output logic [1:0] ex_mem_size_o,
+    output logic [2:0] ex_br_type_o,
+    output logic [3:0] ex_alu_op_o,
+    output logic [1:0] ex_wb_sel_o,
+    output logic [31:0] ex_alu_rs1_o,
+    output logic [31:0] ex_alu_rs2_o,
+    output logic [31:0] ex_alu_result_o
+);
+    always_comb begin 
+        case(ex_alu_rs1_sel_i)
+            1'b0: ex_alu_rs1_o = ex_rs1_val_i;
+            1'b1: ex_alu_rs1_o = ex_pc_i;
+            default: ex_alu_rs1_o = 32'b0;
+        endcase
+        case(ex_alu_rs2_sel_i)
+            1'b0: ex_alu_rs2_o = ex_rs2_val_i;
+            1'b1: ex_alu_rs2_o = ex_imm_i;
+            default: ex_alu_rs2_o = 32'b0;
+        endcase
+    end
+
+
+
+
+
+    alu u_alu(
+        .alu_op_i(ex_alu_op_i),
+        .alu_a(ex_alu_rs1_o),
+        .alu_b(ex_alu_rs2_o),
+        .alu_result(ex_alu_result_o),
+        .alu_zero()
+    )
+
+
+endmodule
