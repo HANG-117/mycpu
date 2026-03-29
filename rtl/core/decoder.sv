@@ -15,18 +15,26 @@ module decoder
     ,output                       rd_valid_o
     ,output                       jump_o
     ,output                       jump_base_rs1_o
-    ,output[1:0]                  mem_size_o
+    ,output [1:0]                  mem_size_o
     ,output                       mem_unsigned_o
-    ,output[3:0]                  alu_op_o
-    ,output[1:0]                  wb_sel_o
+    ,output logic[3:0]                  alu_op_o
+    ,output [1:0]                  wb_sel_o,
+    output logic                   alu_rs1_sel_o,
+    output logic                   alu_rs2_sel_o
 );
+logic [6:0] opcode;
+logic [2:0] funct3;
+logic funct7;
 
-logic [6:0] opcode = opcode_i[6:0];
-logic [2:0] funct3 = opcode_i[14:12];
-logic funct7 = opcode_i[30];
+logic is_r_type_alu;
+logic is_i_type_alu;
 
-logic is_r_type_alu = (opcode == 7'b0110011);
-logic is_i_type_alu = (opcode == 7'b0010011);
+assign [6:0] opcode = opcode_i[6:0];
+assign [2:0] funct3 = opcode_i[14:12];
+assign funct7 = opcode_i[30];
+
+assign is_r_type_alu = (opcode == 7'b0110011);
+assign is_i_type_alu = (opcode == 7'b0010011);
 
 logic use_alt;
 
@@ -39,6 +47,39 @@ always_comb begin
         use_alt = funct7; // 使用备选的ALU操作编码
     end
 end
+
+always_comb begin :
+    alu_rs1_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数1
+    alu_rs2_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数2
+    case(opcode)
+        7'b0010011, //I-type ALU
+        7'b0000011, //I-type Load
+        7'b1100111, //JALR
+        7'b0100011, //S-type Store
+        7'b0110111: //U-type LuI
+        begin
+            alu_rs1_sel_o = 1'b0; // 寄存器值作为ALU操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+        end
+        7'b1101111: //JAL
+        begin
+            alu_rs1_sel_o = 1'b1; // JAL使用PC作为ALU操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+        end
+        7'b0010111: //AUIPC
+        begin
+            alu_rs1_sel_o = 1'b1; // AUIPC使用PC作为ALU操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+        end
+        default : begin
+            alu_rs1_sel_o = 1'b0; // 寄存器值作为ALU操作数1
+            alu_rs2_sel_o = 1'b0; // 寄存器值作为ALU操作数2
+        end
+    endcase 
+end
+
+
+
 
 always_comb begin
     if(is_r_type_alu || is_i_type_alu) begin
@@ -60,8 +101,7 @@ assign mem_size_o = is_lsu ? funct3[1:0] : `MEM_SIZE_WORD;
 // 专门给 Load 指令用：LB/LH vs LBU/LHU
 //-----------------------------------------------------------------
 // funct3[2] 为 1 时代表无符号 (Unsigned)
-assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];
-
+assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];;
 
 assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_JAL_MASK) == `INST_JAL)       ||

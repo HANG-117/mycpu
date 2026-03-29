@@ -38,6 +38,11 @@ module myCPU(
     logic [3:0] id_alu_op;
     logic [1:0] id_wb_sel;
 
+    logic [31:0] id_ex_pc;
+    logic [31:0] id_ex_instr;
+    
+    logic [31:0] reg_rdata1;
+    logic [31:0] reg_rdata2;
 
     pc_reg u_pc_reg(
         .clk(clk),
@@ -68,8 +73,10 @@ module myCPU(
     );
     
     id_stage u_id_stage(
-        .pc_i(id_pc),
-        .instr_i(id_instr),
+        .id_pc_i(id_pc),
+        .id_instr_i(id_instr),
+        .id_pc_o(id_ex_pc),
+        .id_instr_o(id_ex_instrfmn m,),
         .id_rs1_o(id_rs1),
         .id_rs2_o(id_rs2),
         .id_rd_o(id_rd),
@@ -85,17 +92,77 @@ module myCPU(
         .id_mem_size_o(id_mem_size),
         .id_br_type_o(id_br_type),
         .id_alu_op_o(id_alu_op),
-        .id_wb_sel_o(id_wb_sel)
+        .id_wb_sel_o(id_wb_sel),
+        .id_alu_rs1_sel_o(),
+        .id_alu_rs2_sel_o()
     );
     
+
+
     id_ex_reg u_id_ex_reg(
         .clk(clk),
         .rst(rst),
         .stall_i(1'b0),
         .flush_i(1'b0),
-        .id_ex_pc_i(id_pc_i),
-        .id_ex_instr_i(id_instr_i),
+        .id_ex_pc_i(id_pc),
+        .id_ex_instr_i(id_instr),
+        .id_ex_rs1_i(id_rs1),
+        .id_ex_rs2_i(id_rs2),
+        .id_ex_rd_i(id_rd),
+        .id_ex_imm_i(id_imm),
+        .id_ex_exec_i(id_exec),
+        .id_ex_load_i(id_load),
+        .id_ex_store_i(id_store),
+        .id_ex_branch_i(id_branch),
+        .id_ex_rd_valid_i(id_rd_valid),
+        .id_ex_jump_i(id_jump),
+        .id_ex_jump_base_rs1_i(id_jump_base_rs1),
+        .id_ex_mem_unsigned_i(id_mem_unsigned),
+        .id_ex_mem_size_i(id_mem_size),
+        .id_ex_br_type_i(id_br_type),
+        .id_ex_alu_op_i(id_alu_op),
+        .id_ex_wb_sel_i(id_wb_sel),
+        .id_ex_rs1_val_i(reg_rdata1),
+        .id_ex_rs2_val_i(reg_rdata2),
+        .id_ex_alu_rs1_sel_i(1'b0),
+        .id_ex_alu_rs2_sel_i(1'b0),
+        
         .id_ex_pc_o(),
-        .id_ex_instr_o()
+        .id_ex_instr_o(),
+        .id_ex_rs1_o(),
+        .id_ex_rs2_o(),
+        .id_ex_rd_o(),
+        .id_ex_imm_o(),
+        .id_ex_exec_o(),
+        .id_ex_load_o(),
+        .id_ex_store_o(),
+        .id_ex_branch_o(),
+        .id_ex_rd_valid_o(),
+        .id_ex_jump_o(),
+        .id_ex_jump_base_rs1_o(),
+        .id_ex_mem_unsigned_o(),
+        .id_ex_mem_size_o(),
+        .id_ex_br_type_o(),
+        .id_ex_alu_op_o(),
+        .id_ex_wb_sel_o(),
+        .id_ex_rs1_val_o(),
+        .id_ex_rs2_val_o(),
+        .id_ex_alu_rs1_sel_o(),
+        .id_ex_alu_rs2_sel_o()
     );
-endmodule~
+
+    regfile u_regfile(
+        .clk(clk),
+        .reg_rd_wen(id_rd_valid),
+        .reg_rd_addr(id_rd),
+        .reg_rs1_addr(id_rs1),
+        .reg_rs2_addr(id_rs2),
+        .reg_rd_wdata(32'b0), 
+        .reg_rs1_rdata(reg_rdata1),
+        .reg_rs2_rdata(reg_rdata2)
+    );
+
+    
+
+    
+endmodule

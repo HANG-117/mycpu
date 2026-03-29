@@ -1,6 +1,9 @@
 module id_stage(
-    input [31:0] pc_i,
-    input [31:0] instr_i,
+    input [31:0] id_pc_i,
+    input [31:0] id_instr_i,
+
+    output logic [31:0] id_pc_o,
+    output logic [31:0] id_instr_o,
 
     output logic [4:0] id_rs1_o,
     output logic [4:0] id_rs2_o,
@@ -15,13 +18,14 @@ module id_stage(
     output logic id_jump_o,
     output logic id_jump_base_rs1_o,
     output logic id_mem_unsigned_o,
-    output logic id_mem_unsigned_o,
 
 
     output logic [1:0] id_mem_size_o,
     output logic [2:0] id_br_type_o,
     output logic [3:0] id_alu_op_o,
     output logic [1:0] id_wb_sel_o
+    output logic id_alu_rs1_sel_o,
+    output logic id_alu_rs2_sel_o
 
 );
     decoder u_decoder(
@@ -36,8 +40,9 @@ module id_stage(
         .mem_size_o(id_mem_size_o),
         .mem_unsigned_o(id_mem_unsigned_o),
         .alu_op_o(id_alu_op_o),
-        .mem_size_o(id_mem_size_o),
-        .wb_sel_o(id_wb_sel_o)
+        .wb_sel_o(id_wb_sel_o).
+        .alu_rs1_sel_o(id_alu_rs1_sel_o),
+        .alu_rs2_sel_o(id_alu_rs2_sel_o)
     );
 
     imm_gen u_imm_gen(
@@ -49,5 +54,7 @@ module id_stage(
     assign id_rs2_o = instr_i[24:20];
     assign id_rd_o = instr_i[11:7];
     assign id_br_type_o = instr_i[14:12];
+    assign id_pc_o = pc_i;
+    assign id_instr_o = instr_i;
 
 endmodule

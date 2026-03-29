@@ -1,52 +1,44 @@
 module riscv_xilinx_2r1w (
-    input             clk,
-    input             rst,
-    input  [4:0]      reg_rs1_addr,         // rs1 地址
-    input  [4:0]      reg_rs2_addr,         // rs2 地址
-    input  [4:0]      reg_rd_addr,        // rd 地址
-    input  [31:0]     reg_rd_wdata,  // 写回数据
-    output [31:0]     reg_rs1_rdata,   // rs1 数据
-    output [31:0]     reg_rs2_rdata    // rs2 数据
+    input             clk_i,
+    input             reg_rd_wen_i,
+    input  [4:0]      reg_rs1_addr_i,
+    input  [4:0]      reg_rs2_addr_i,
+    input  [4:0]      reg_rd_addr_i,
+    input  [31:0]     reg_rd_wdata_i,
+    output [31:0]     reg_rs1_rdata_o,
+    output [31:0]     reg_rs2_rdata_o
 );
 
-    // 写使能：rd 为 0 时不写入（RISC-V 规范 x0 恒为 0）
-    wire we = (reg_rd_addr != 5'b0);
+    // 内部写使能逻辑
+    wire we = reg_rd_wen_i && (reg_rd_addr_i != 5'b0);
 
-    // 实例化 8 个 RAM32M，每个处理 4 位数据，共 32 位
+    // 定义中间信号，用于接收 RAM 的原始输出，避免环路
+    wire [31:0] rs1_raw_data;
+    wire [31:0] rs2_raw_data;
+
+    // 实例化 16 个 RAM32M (每个提供 2 位，16*2 = 32)
     genvar i;
     generate
-        for (i = 0; i < 8; i = i + 1) begin : gen_regfile
+        for (i = 0; i < 16; i = i + 1) begin : gen_regfile
             RAM32M #(
-                .INIT_A(64'h0000000000000000),
-                .INIT_B(64'h0000000000000000),
-                .INIT_C(64'h0000000000000000),
-                .INIT_D(64'h0000000000000000)
+                .INIT_A(64'h0), .INIT_B(64'h0), .INIT_C(64'h0), .INIT_D(64'h0)
             ) u_ram32m (
-                // 端口 A (对应 rs1)
-                .DOA(reg_rs1_rdata[i*4+3 : i*4]), 
-                .ADDRA(reg_rs1_addr),
-                .DIA(reg_rd_wdata[i*4+3 : i*4]), 
-                
-                // 端口 B (对应 rs2)
-                .DOB(reg_rs2_rdata[i*4+3 : i*4]), 
-                .ADDRB(reg_rs2_addr),
-                .DIB(reg_rd_wdata[i*4+3 : i*4]),
-                
-                // 端口 C (通常留给调试或第三个操作数，这里暂时镜像 rs1)
-                .DOC(), 
-                .ADDRC(5'b0),
-                .DIC(reg_rd_wdata[i*4+3 : i*4]),
-
-                // 端口 D (专门用于同步写)
-                .DOD(), 
-                .ADDRD(reg_rd_addr),
-                .DID(reg_rd_wdata[i*4+3 : i*4]),
-
+                .DOA(rs1_raw_data[i*2+1 : i*2]), .ADDRA(reg_rs1_addr_i), .DIA(reg_rd_wdata_i[i*2+1 : i*2]),
+                .DOB(rs2_raw_data[i*2+1 : i*2]), .ADDRB(reg_rs2_addr_i), .DIB(reg_rd_wdata_i[i*2+1 : i*2]),
+                .DOC(),                          .ADDRC(5'b0),          .DIC(2'b0),
+                .DOD(),                          .ADDRD(reg_rd_addr_i), .DID(reg_rd_wdata_i[i*2+1 : i*2]),
                 .WCLK(clk_i),
                 .WE(we)
             );
         end
     endgenerate
-    assign reg_rs1_rdata = (reg_rs1_addr == 5'b0) ? 32'b0 : reg_rs1_rdata;
-    assign reg_rs2_rdata = (reg_rs2_addr == 5'b0) ? 32'b0 : reg_rs2_rdata;
+
+    // 1. 处理 x0 恒为 0 的情况
+    // 2. 增加内部转发：解决 RAW (Read After Write) 冲突
+    assign reg_rs1_rdata_o = (reg_rs1_addr_i == 5'b0) ? 32'b0 : 
+                             ((reg_rs1_addr_i == reg_rd_addr_i) && we) ? reg_rd_wdata_i : rs1_raw_data;
+
+    assign reg_rs2_rdata_o = (reg_rs2_addr_i == 5'b0) ? 32'b0 : 
+                             ((reg_rs2_addr_i == reg_rd_addr_i) && we) ? reg_rd_wdata_i : rs2_raw_data;
+
 endmodule
