@@ -1,4 +1,4 @@
-module exe_stage(
+module ex_stage(
     input [31:0] ex_pc_i,
     input [31:0] ex_instr_i,
     input [4:0] ex_rs1_i,
@@ -40,7 +40,9 @@ module exe_stage(
     output logic [1:0] ex_wb_sel_o,
     output logic [31:0] ex_alu_rs1_o,
     output logic [31:0] ex_alu_rs2_o,
-    output logic [31:0] ex_alu_result_o
+    output logic [31:0] ex_rs2_val_o,
+    output logic [31:0] ex_alu_result_o,
+    output loggic ex_alu_zero_o
 );
     always_comb begin 
         case(ex_alu_rs1_sel_i)
@@ -56,7 +58,23 @@ module exe_stage(
     end
 
 
-
+    assign ex_pc_o = ex_pc_i;
+    assign ex_instr_o = ex_instr_i;
+    assign ex_rd_o = ex_rd_i;
+    assign ex_imm_o = ex_imm_i;
+    assign ex_exec_o = ex_exec_i;
+    assign ex_load_o = ex_load_i;
+    assign ex_store_o = ex_store_i;
+    assign ex_branch_o = ex_branch_i;
+    assign ex_rd_valid_o = ex_rd_valid_i;
+    assign ex_jump_o = ex_jump_i;
+    assign ex_jump_base_rs1_o = ex_jump_base_rs1_i;
+    assign ex_mem_unsigned_o = ex_mem_unsigned_i;
+    assign ex_mem_size_o = ex_mem_size_i;
+    assign ex_br_type_o = ex_br_type_i;
+    assign ex_alu_op_o = ex_alu_op_i;
+    assign ex_wb_sel_o = ex_wb_sel_i;
+    assign ex_rs2_val_o = ex_rs2_val_i;
 
 
     alu u_alu(
@@ -64,7 +82,7 @@ module exe_stage(
         .alu_a(ex_alu_rs1_o),
         .alu_b(ex_alu_rs2_o),
         .alu_result(ex_alu_result_o),
-        .alu_zero()
+        .alu_zero(ex_alu_zero_o)
     )
 
 
