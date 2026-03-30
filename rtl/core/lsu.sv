@@ -3,7 +3,8 @@ module lsu (
     input  wire        rst,
     input  wire [31:0] alu_result,      
     input  wire [31:0] rs2_data,        
-    input  wire [2:0]  funct3,          
+    input  wire        mem_unsigned,    // 对应ex_mem_mem_unsigned_o
+    input  wire [1:0]  mem_size,        // 对应ex_mem_mem_size_o        
     input  wire        mem_read,        //读使能
     input  wire        mem_write,       //写使能
 
@@ -21,6 +22,7 @@ module lsu (
 assign dmem_addr = {alu_result[31:2],2'b00};
 assign dmem_we = mem_write && !addr_exception;
 wire [1:0] addr_offset = alu_result[1:0];//地址偏移量
+wire [2:0] funct3 = {mem_unsigned, mem_size};
 
 //地址异常检查
 always @(*) begin
