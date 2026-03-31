@@ -48,7 +48,7 @@ always_comb begin
     end
 end
 
-always_comb begin :
+always_comb begin
     alu_rs1_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数1
     alu_rs2_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数2
     case(opcode)

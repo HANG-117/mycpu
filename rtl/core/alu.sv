@@ -1,4 +1,4 @@
-`include "riscv_defs.v"
+`include "core_defs.sv"
 
 module alu(
     input  wire [3:0]  alu_op,
@@ -6,7 +6,7 @@ module alu(
     input  wire [31:0] alu_b,
     output reg  [31:0] alu_result,
     output wire        alu_zero
-)
+);
 
 
 assign alu_zero = (alu_result == 32'b0);

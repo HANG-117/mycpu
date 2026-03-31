@@ -42,7 +42,7 @@ module ex_stage(
     output logic [31:0] ex_alu_rs2_o,
     output logic [31:0] ex_rs2_val_o,
     output logic [31:0] ex_alu_result_o,
-    output loggic ex_alu_zero_o
+    output logic        ex_alu_zero_o
 );
     always_comb begin 
         case(ex_alu_rs1_sel_i)
@@ -78,12 +78,12 @@ module ex_stage(
 
 
     alu u_alu(
-        .alu_op_i(ex_alu_op_i),
+        .alu_op(ex_alu_op_i),
         .alu_a(ex_alu_rs1_o),
         .alu_b(ex_alu_rs2_o),
         .alu_result(ex_alu_result_o),
         .alu_zero(ex_alu_zero_o)
-    )
+    );
 
 
 endmodule
