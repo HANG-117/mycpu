@@ -69,10 +69,11 @@ module tb_imm_gen;
         instr_i = 32'h0020_A223; #1;
         check("SW imm=+4",         imm_o, 32'd4);
 
-        // SW x2, -4(x1) → 0xFE20AC23
+        // SW x2, -4(x1) → 0xFE20AE23
         //   imm[11:5]=1111111  imm[4:0]=11100  → imm=-4
+        //   编码：instr[31:25]=1111111, instr[11:7]=11100(=0x1C), funct3=010, rs2=x2, rs1=x1
         $display("\n[S-Type negative]");
-        instr_i = 32'hFE20_AC23; #1;
+        instr_i = 32'hFE20_AE23; #1;
         check("SW imm=-4",         imm_o, 32'hFFFF_FFFC);
 
         // =====================================================================
