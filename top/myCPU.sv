@@ -283,6 +283,7 @@ module myCPU(
         .ex_mem_alu_op_i(ex_alu_op),
         .ex_mem_wb_sel_o_i(ex_wb_sel),
         // Outputs to MEM stage would go here
+        
         .ex_mem_pc_o(ex_mem_pc),
         .ex_mem_instr_o(ex_mem_instr),
         .ex_mem_alu_result_o(ex_mem_alu_result),
