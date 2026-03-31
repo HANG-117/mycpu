@@ -327,36 +327,37 @@ module tb_pipeline_if_id_ex;
         cycle_cnt = 0;
 
         // 等待 instr[0] (ADDI x1,x0,10) 到达 EX 阶段
-        // 释放复位后第 3 个时钟上升沿，EX 输出稳定
-        // 为简单起见，每条指令等 1 个时钟周期
+        // 时序分析：
+        //   rst=0 后 clk↑1：if_id_reg 锁存 instr[0]
+        //   rst=0 后 clk↑2：id_ex_reg 锁存 instr[0] 译码结果，EX 组合输出立即有效
+        // 因此在第 2 个上升沿后 #1 采样即可
         @(posedge clk); #1;
-        @(posedge clk); #1;
-        @(posedge clk); #1; // instr[0] 进入 EX
+        @(posedge clk); #1; // instr[0] 进入 EX，采样有效
 
-        $display("\n--- Cycle 3: ADDI x1, x0, 10 in EX ---");
+        $display("\n--- Cycle 2: ADDI x1, x0, 10 in EX ---");
         // rs1_val=0 (x0), imm=10 → ALU ADD → 10
         check_ex("ADDI x1,x0,10  (0+10=10)",
                  ex_instr_o, ex_alu_result, 32'd10);
 
         @(posedge clk); #1; // instr[1] 进入 EX
-        $display("\n--- Cycle 4: ADDI x2, x0, 20 in EX ---");
+        $display("\n--- Cycle 3: ADDI x2, x0, 20 in EX ---");
         check_ex("ADDI x2,x0,20  (0+20=20)",
                  ex_instr_o, ex_alu_result, 32'd20);
 
         @(posedge clk); #1; // instr[2] 进入 EX
-        $display("\n--- Cycle 5: LUI x1, 1 in EX ---");
+        $display("\n--- Cycle 4: LUI x1, 1 in EX ---");
         // LUI: alu_b = imm = 0x1000, alu_op = ALU_LUI → passthru → 0x1000
         check_ex("LUI x1,1  (imm=0x1000)",
                  ex_instr_o, ex_alu_result, 32'h0000_1000);
 
         @(posedge clk); #1; // instr[3] 进入 EX
-        $display("\n--- Cycle 6: ADDI x4, x0, -1 in EX ---");
+        $display("\n--- Cycle 5: ADDI x4, x0, -1 in EX ---");
         // 0 + (-1) = 0xFFFFFFFF
         check_ex("ADDI x4,x0,-1  (0+(-1)=0xFFFFFFFF)",
                  ex_instr_o, ex_alu_result, 32'hFFFF_FFFF);
 
         @(posedge clk); #1; // instr[4] AUIPC x5, 1 进入 EX
-        $display("\n--- Cycle 7: AUIPC x5, 1 in EX ---");
+        $display("\n--- Cycle 6: AUIPC x5, 1 in EX ---");
         // AUIPC: ALU = PC + imm  PC=0x8000_0010, imm=0x1000 → 0x8000_1010
         check_ex("AUIPC x5,1  (PC=0x80000010 + 0x1000)",
                  ex_instr_o, ex_alu_result, 32'h8000_1010);
