@@ -86,7 +86,10 @@ tb_mycpu: $(OUT)/tb_myCPU
 	@echo "=============================="
 	$(VVP) $(OUT)/tb_myCPU
 
+TOP     := $(ROOT)/top
+
 $(OUT)/tb_myCPU: $(TB)/tb_myCPU.sv \
+    $(TOP)/myCPU.sv \
     $(RTL)/pc_reg.sv $(RTL)/if_stage.sv $(RTL)/if_id_regfile.sv \
     $(RTL)/id_stage.sv $(RTL)/decoder.sv $(RTL)/imm_gen.sv \
     $(RTL)/id_ex_reg.sv $(RTL)/ex_stage.sv $(RTL)/alu.sv \
@@ -95,6 +98,7 @@ $(OUT)/tb_myCPU: $(TB)/tb_myCPU.sv \
     $(RTL)/core_defs.sv | $(OUT)
 	$(IVERILOG) $(FLAGS) -o $@ \
 	    $(TB)/tb_myCPU.sv \
+	    $(TOP)/myCPU.sv \
 	    $(RTL)/pc_reg.sv $(RTL)/if_stage.sv $(RTL)/if_id_regfile.sv \
 	    $(RTL)/id_stage.sv $(RTL)/decoder.sv $(RTL)/imm_gen.sv \
 	    $(RTL)/id_ex_reg.sv $(RTL)/ex_stage.sv $(RTL)/alu.sv \

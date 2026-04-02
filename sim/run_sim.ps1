@@ -10,6 +10,7 @@ $ErrorActionPreference = "Stop"
 # 路径设置
 $ROOT    = Split-Path -Parent $MyInvocation.MyCommand.Path | Split-Path -Parent
 $RTL     = "$ROOT\rtl\core"
+$TOP     = "$ROOT\top"
 $TB      = "$ROOT\sim\tb"
 $OUT     = "$ROOT\sim\out"
 
@@ -96,6 +97,7 @@ Run-Test "tb_pipeline_if_id_ex" @(
 # ─────────────────────────────────────────────
 Run-Test "tb_myCPU" @(
     "$TB\tb_myCPU.sv",
+    "$TOP\myCPU.sv",
     "$RTL\pc_reg.sv",
     "$RTL\if_stage.sv",
     "$RTL\if_id_regfile.sv",
