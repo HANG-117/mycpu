@@ -92,6 +92,28 @@ Run-Test "tb_pipeline_if_id_ex" @(
 )
 
 # ─────────────────────────────────────────────
+# 5. myCPU 全流水线集成测试
+# ─────────────────────────────────────────────
+Run-Test "tb_myCPU" @(
+    "$TB\tb_myCPU.sv",
+    "$RTL\pc_reg.sv",
+    "$RTL\if_stage.sv",
+    "$RTL\if_id_regfile.sv",
+    "$RTL\id_stage.sv",
+    "$RTL\decoder.sv",
+    "$RTL\imm_gen.sv",
+    "$RTL\id_ex_reg.sv",
+    "$RTL\ex_stage.sv",
+    "$RTL\alu.sv",
+    "$RTL\ex_mem.sv",
+    "$RTL\mem_stage.sv",
+    "$RTL\mem_wb_reg.sv",
+    "$RTL\wbu.sv",
+    "$RTL\control.sv",
+    "$RTL\regfile.sv"
+)
+
+# ─────────────────────────────────────────────
 # 汇总
 # ─────────────────────────────────────────────
 Write-Host ""
