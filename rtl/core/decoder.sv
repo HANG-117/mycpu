@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------
-// RISC-V Instruction Decoder (Optimized for Bare-metal RV32I)
-// Removed: Mul/Div (M-extension), Virtual Memory extensions
+// RISC-V 指令译码器（针对裸机 RV32I 精简版）
+// 已移除：乘除扩展（M扩展），虚拟内存扩展
 //-----------------------------------------------------------------
 
 `include "core_defs.sv"
@@ -39,41 +39,50 @@ assign is_i_type_alu = (opcode == 7'b0010011);
 logic use_alt;
 
 always_comb begin
-    use_alt = 1'b0; // 默认使用主版本的ALU操作编码
+    use_alt = 1'b0; // 默认使用主版本的 ALU 操作编码
     if(is_r_type_alu &&(funct3 == 3'b000)) begin
-        use_alt = funct7; // 使用备选的ALU操作编码
+        use_alt = funct7; // ADD/SUB 通过 funct7 区分
     end
     else if((is_i_type_alu || is_r_type_alu) &&(funct3 == 3'b101)) begin
-        use_alt = funct7; // 使用备选的ALU操作编码
+        use_alt = funct7; // SRL/SRA 通过 funct7 区分
     end
 end
 
 always_comb begin
-    alu_rs1_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数1
-    alu_rs2_sel_o = 1'b0; // 默认选择寄存器值作为ALU操作数2
+    alu_rs1_sel_o = 1'b0; // 默认选择寄存器值作为 ALU 操作数1
+    alu_rs2_sel_o = 1'b0; // 默认选择寄存器值作为 ALU 操作数2
     case(opcode)
-        7'b0010011, //I-type ALU
-        7'b0000011, //I-type Load
-        7'b1100111, //JALR
-        7'b0100011, //S-type Store
-        7'b0110111: //U-type LuI
+        7'b0010011, // I-type ALU（ADDI/SLTI 等）
+        7'b0000011, // I-type Load（LW/LB 等）
+        7'b1100111, // JALR
+        7'b0100011: // S-type Store（SW/SB 等）
         begin
-            alu_rs1_sel_o = 1'b0; // 寄存器值作为ALU操作数1
-            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+            alu_rs1_sel_o = 1'b0; // 寄存器值作为 ALU 操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为 ALU 操作数2
         end
-        7'b1101111: //JAL
+        7'b0110111: // U-type LUI
         begin
-            alu_rs1_sel_o = 1'b1; // JAL使用PC作为ALU操作数1
-            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+            alu_rs1_sel_o = 1'b0; // 寄存器值作为 ALU 操作数1（LUI 不用 rs1）
+            alu_rs2_sel_o = 1'b1; // 立即数作为 ALU 操作数2
         end
-        7'b0010111: //AUIPC
+        7'b1100011: // B-type Branch（BEQ/BNE/BLT/BGE/BLTU/BGEU）
         begin
-            alu_rs1_sel_o = 1'b1; // AUIPC使用PC作为ALU操作数1
-            alu_rs2_sel_o = 1'b1; // 立即数作为ALU操作数2
+            alu_rs1_sel_o = 1'b0; // rs1 寄存器值作为 ALU 操作数1
+            alu_rs2_sel_o = 1'b0; // rs2 寄存器值作为 ALU 操作数2（用于 SUB 比较）
+        end
+        7'b1101111: // JAL
+        begin
+            alu_rs1_sel_o = 1'b1; // JAL 使用 PC 作为 ALU 操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为 ALU 操作数2
+        end
+        7'b0010111: // AUIPC
+        begin
+            alu_rs1_sel_o = 1'b1; // AUIPC 使用 PC 作为 ALU 操作数1
+            alu_rs2_sel_o = 1'b1; // 立即数作为 ALU 操作数2
         end
         default : begin
-            alu_rs1_sel_o = 1'b0; // 寄存器值作为ALU操作数1
-            alu_rs2_sel_o = 1'b0; // 寄存器值作为ALU操作数2
+            alu_rs1_sel_o = 1'b0; // 默认：寄存器值作为 ALU 操作数1
+            alu_rs2_sel_o = 1'b0; // 默认：寄存器值作为 ALU 操作数2
         end
     endcase 
 end
@@ -83,12 +92,14 @@ end
 
 always_comb begin
     if(opcode == 7'b0110111)begin
-        alu_op_o = `ALU_LUI; // LUI指令特殊处理，直接输出立即数
+        alu_op_o = `ALU_LUI; // LUI 指令特殊处理，直接输出立即数
     end 
     else if(is_r_type_alu || is_i_type_alu) begin
-        alu_op_o = {use_alt, funct3}; // 主版本的ALU操作编码
+        alu_op_o = {use_alt, funct3}; // 由 use_alt + funct3 组合确定 ALU 操作
+    end else if(opcode == 7'b1100011) begin
+        alu_op_o = `ALU_SUB; // 分支指令：ALU 执行 SUB(rs1-rs2) 用于条件判断
     end else begin
-        alu_op_o = `ALU_ADD; // 非ALU指令默认操作（如ADD）
+        alu_op_o = `ALU_ADD; // 非分支非 ALU 指令默认使用加法（用于地址计算等）
     end
 end
 
@@ -136,7 +147,7 @@ assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_LHU_MASK) == `INST_LHU)    ;
 
 //-----------------------------------------------------------------
-// Execution Unit routing
+// 执行单元路由（exec_o：需要 ALU 计算的指令）
 //-----------------------------------------------------------------
 assign exec_o =     ((opcode_i & `INST_ANDI_MASK) == `INST_ANDI)  ||
                     ((opcode_i & `INST_ADDI_MASK) == `INST_ADDI)  ||
@@ -161,7 +172,7 @@ assign exec_o =     ((opcode_i & `INST_ANDI_MASK) == `INST_ANDI)  ||
                     ((opcode_i & `INST_SRA_MASK) == `INST_SRA);
 
 //-----------------------------------------------------------------
-// Load/Store Unit routing
+// 加载单元路由（load_o：需要从内存读数据的指令）
 //-----------------------------------------------------------------
 assign load_o =      ((opcode_i & `INST_LB_MASK) == `INST_LB)   ||
                     ((opcode_i & `INST_LH_MASK) == `INST_LH)   ||
@@ -175,7 +186,7 @@ assign store_o =     ((opcode_i & `INST_SB_MASK) == `INST_SB)   ||
                     
 
 //-----------------------------------------------------------------
-// Branch Unit routing
+// 分支单元路由（branch_o：条件分支指令）
 //-----------------------------------------------------------------
 assign branch_o =   ((opcode_i & `INST_BEQ_MASK) == `INST_BEQ)   ||
                     ((opcode_i & `INST_BNE_MASK) == `INST_BNE)   ||
@@ -187,12 +198,13 @@ assign branch_o =   ((opcode_i & `INST_BEQ_MASK) == `INST_BEQ)   ||
 assign jump_o =     ((opcode_i & `INST_JAL_MASK) == `INST_JAL)   ||
                     ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
 
-assign jump_base_rs1_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR); // JALR使用寄存器值作为跳转基地址，JAL使用PC作为跳转基地址
+// JALR 使用寄存器值作为跳转基地址，JAL 使用 PC 作为跳转基地址
+assign jump_base_rs1_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
 
 wire is_jump = ((opcode_i & `INST_JAL_MASK) == `INST_JAL) || ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
 
 
-assign wb_sel_o = is_jump ? 2'b10: //跳转指令优先选择 PC+4 作为写回数据
-                  load_o  ? 2'b01: // Load指令选择内存数据作为写回数据
+assign wb_sel_o = is_jump ? 2'b10: // 跳转指令优先选择 PC+4 作为写回数据
+                  load_o  ? 2'b01: // Load 指令选择内存数据作为写回数据
                             2'b00; // 其他指令选择 ALU 结果作为写回数据
 endmodule

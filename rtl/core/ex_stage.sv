@@ -41,23 +41,25 @@ module ex_stage(
     output logic [31:0] ex_alu_rs1_o,
     output logic [31:0] ex_alu_rs2_o,
     output logic [31:0] ex_rs2_val_o,
+    output logic [31:0] ex_fwd_rs1_val_o,
     output logic [31:0] ex_alu_result_o,
     output logic        ex_alu_zero_o
 );
+    // ALU 操作数选择：0 = 寄存器值，1 = PC / 立即数
     always_comb begin 
         case(ex_alu_rs1_sel_i)
-            1'b0: ex_alu_rs1_o = ex_rs1_val_i;
-            1'b1: ex_alu_rs1_o = ex_pc_i;
+            1'b0: ex_alu_rs1_o = ex_rs1_val_i; // 选择 rs1 寄存器值
+            1'b1: ex_alu_rs1_o = ex_pc_i;       // 选择 PC（AUIPC/JAL）
             default: ex_alu_rs1_o = 32'b0;
         endcase
         case(ex_alu_rs2_sel_i)
-            1'b0: ex_alu_rs2_o = ex_rs2_val_i;
-            1'b1: ex_alu_rs2_o = ex_imm_i;
+            1'b0: ex_alu_rs2_o = ex_rs2_val_i; // 选择 rs2 寄存器值
+            1'b1: ex_alu_rs2_o = ex_imm_i;      // 选择立即数
             default: ex_alu_rs2_o = 32'b0;
         endcase
     end
 
-
+    // 直通信号（原样透传到下一级）
     assign ex_pc_o = ex_pc_i;
     assign ex_instr_o = ex_instr_i;
     assign ex_rd_o = ex_rd_i;
@@ -75,8 +77,9 @@ module ex_stage(
     assign ex_alu_op_o = ex_alu_op_i;
     assign ex_wb_sel_o = ex_wb_sel_i;
     assign ex_rs2_val_o = ex_rs2_val_i;
+    assign ex_fwd_rs1_val_o = ex_rs1_val_i; // 前递后的 rs1 值（用于分支无符号比较）
 
-
+    // 例化 ALU
     alu u_alu(
         .alu_op(ex_alu_op_i),
         .alu_a(ex_alu_rs1_o),

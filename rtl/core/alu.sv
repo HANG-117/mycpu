@@ -13,31 +13,31 @@ assign alu_zero = (alu_result == 32'b0);
 
     always @(*) begin
         case(alu_op)
-            // --- ç®—æœ¯è¿ç®— ---
+            // --- ËãÊõÔËËã ---
             `ALU_ADD: alu_result = alu_a + alu_b;
             `ALU_SUB: alu_result = alu_a - alu_b;
 
-            // --- é€»è¾‘è¿ç®— ---
+            // --- Âß¼­ÔËËã ---
             `ALU_AND: alu_result = alu_a & alu_b;
             `ALU_OR : alu_result = alu_a | alu_b;
             `ALU_XOR: alu_result = alu_a ^ alu_b;
 
-            // --- ç§»ä½è¿ç®— ---
-            // é€»è¾‘å·¦ç§» (SLL/SLLI)
+            // --- ÒÆÎ»ÔËËã ---
+            // Âß¼­×óÒÆ (SLL/SLLI)
             `ALU_SLL: alu_result = alu_a << alu_b[4:0];
-            // é€»è¾‘å³ç§» (SRL/SRLI)
+            // Âß¼­ÓÒÒÆ (SRL/SRLI)
             `ALU_SRL: alu_result = alu_a >> alu_b[4:0];
-            // ç®—æœ¯å³ç§» (SRA/SRAI)ï¼šéœ€ä¿æŒç¬¦å·ä½ï¼Œä½¿ç”¨ $signed å¼ºåˆ¶è½¬æ¢
+            // ËãÊõÓÒÒÆ (SRA/SRAI)£ºĞè±£³Ö·ûºÅÎ»£¬Ê¹ÓÃ $signed Ç¿ÖÆ×ª»»
             `ALU_SRA: alu_result = $signed(alu_a) >>> alu_b[4:0];
 
-            // --- æ¯”è¾ƒè¿ç®— ---
-            // æ— ç¬¦å·æ¯”è¾ƒ (SLTU/SLTIU)
+            // --- ±È½ÏÔËËã ---
+            // ÎŞ·ûºÅ±È½Ï (SLTU/SLTIU)
             `ALU_SLTU: alu_result = (alu_a < alu_b) ? 32'd1 : 32'd0;
-            // æœ‰ç¬¦å·æ¯”è¾ƒ (SLT/SLTI)
+            // ÓĞ·ûºÅ±È½Ï (SLT/SLTI)
             `ALU_SLT: alu_result = ($signed(alu_a) < $signed(alu_b)) ? 32'd1 : 32'd0;
 
-            // --- ç‰¹æ®Šå¤„ç† (LUI) ---
-            // LUI å®é™…ä¸Šæ˜¯æŠŠç«‹å³æ•°ç›´æ¥ç»™åˆ° rdï¼Œå¯ä»¥å¤ç”¨ ALU æŠŠ alu_b ç›´æ¥è¾“å‡º
+            // --- ÌØÊâ´¦Àí (LUI) ---
+            // LUI Êµ¼ÊÉÏÊÇ°ÑÁ¢¼´ÊıÖ±½Ó¸øµ½ rd£¬¿ÉÒÔ¸´ÓÃ ALU °Ñ alu_b Ö±½ÓÊä³ö
             `ALU_LUI: alu_result = alu_b;
 
             default: alu_result = 32'b0;

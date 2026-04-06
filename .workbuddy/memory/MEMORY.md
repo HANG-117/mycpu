@@ -37,3 +37,11 @@
 ## 已知修复的 myCPU.sv 设计 Bug（2026-04-02）
 1. branch_taken case 编码与 RISC-V funct3 不对应 → 修正为 BEQ=000/BNE=001/BLT=100/BGE=101
 2. 分支目标地址用了 alu_result（rs1-rs2），应为 PC+imm；JAL/JALR 才用 alu_result
+
+## 已知修复的 CPU 设计 Bug（2026-04-05）
+1. **P0: mem_stage SRAM 延迟问题** → 移除内部 addr_offset_q/funct3_q/mem_read_q 寄存器和 mem_stall 停顿信号，改为纯组合逻辑读取。mem_stall_o 保留为 0 保持接口兼容
+2. **P0: mem_wb_reg.stall_i 硬编码为 0** → 改接 mem_stall_w（虽然当前 mem_stall_w=0，但未来如果恢复延迟则正确连接）
+3. **P0: 分支指令 ALU 操作码错误** → decoder.sv 中分支(7'b1100011)的 alu_op 从默认 ALU_ADD 改为 ALU_SUB，alu_rs2_sel 从 1(imm) 改为 0(rs2寄存器值)
+4. **P0: BLTU/BGEU 无符号比较不正确** → 新增独立无符号比较器 `br_result_ltu = ($unsigned(ex_mem_fwd_rs1) < $unsigned(ex_mem_rs2_val))`；为此在 ex_mem_reg 中新增 ex_mem_fwd_rs1 信号保存前递后的 rs1 值
+5. **P1: pc_sel_w 赋值遗漏** → 恢复 `assign pc_sel_w = branch_taken_w`
+6. 修改后 tb_myCPU 全部 24 项测试 PASS

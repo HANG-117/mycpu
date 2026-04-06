@@ -1,4 +1,4 @@
-// rv32I instruction masks
+// RV32I Ö¸ÁîÑÚÂë¶¨Òå
 
 `define INST_ANDI       32'h7013
 `define INST_ANDI_MASK  32'h707f
@@ -85,12 +85,12 @@
 `define ALU_SRL  4'b0101
 `define ALU_OR   4'b0110
 `define ALU_AND  4'b0111
-// å˜ä½“æ“ä½œ (ç¬¬ 4 ä½ä¸º 1)
-`define ALU_SUB  4'b1000 // (åŸºäº ADD å˜ä½“)
-`define ALU_SRA  4'b1101 // (åŸºäº SRL å˜ä½“)
-`define ALU_LUI  4'b1110 // LUI ç‰¹ä¾‹ï¼Œç›´æ¥è¾“å‡ºç«‹å³æ•°
+// ±äÌå²Ù×÷£¨µÚ 4 Î»Îª 1£©
+`define ALU_SUB  4'b1000 // »ùÓÚ ADD ±äÌå£¨¼Ó¼õ·¨ÇĞ»»£©
+`define ALU_SRA  4'b1101 // »ùÓÚ SRL ±äÌå£¨ËãÊõÓÒÒÆ£©
+`define ALU_LUI  4'b1110 // LUI ÌØÀı£¬Ö±½ÓÊä³öÁ¢¼´Êı
 
-// Memory Access Size (Match funct3[1:0])
+// ÄÚ´æ·ÃÎÊ¿í¶È£¨Óë funct3[1:0] ¶ÔÓ¦£©
 `define MEM_SIZE_BYTE 2'b00
 `define MEM_SIZE_HALF 2'b01
 `define MEM_SIZE_WORD 2'b10

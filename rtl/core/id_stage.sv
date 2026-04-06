@@ -28,6 +28,7 @@ module id_stage(
     output logic id_alu_rs2_sel_o
 
 );
+    // 例化指令译码器
     decoder u_decoder(
         .opcode_i(id_instr_i),
         .exec_o(id_exec_o),
@@ -45,15 +46,17 @@ module id_stage(
         .alu_rs2_sel_o(id_alu_rs2_sel_o)
     );
 
+    // 例化立即数生成器
     imm_gen u_imm_gen(
         .instr_i(id_instr_i),
         .imm_o(id_imm_o)
     );
 
+    // 从指令中提取寄存器字段
     assign id_rs1_o = id_instr_i[19:15];
     assign id_rs2_o = id_instr_i[24:20];
     assign id_rd_o = id_instr_i[11:7];
-    assign id_br_type_o = id_instr_i[14:12];
+    assign id_br_type_o = id_instr_i[14:12]; // 分支类型 = funct3
     assign id_pc_o = id_pc_i;
     assign id_instr_o = id_instr_i;
 

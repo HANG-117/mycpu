@@ -9,7 +9,7 @@
 module tb_alu;
 
     // -------------------------------------------------------------------------
-    // DUT 信号
+    // DUT 信号定义
     // -------------------------------------------------------------------------
     logic [3:0]  alu_op;
     logic [31:0] alu_a;
@@ -18,7 +18,7 @@ module tb_alu;
     logic        alu_zero;
 
     // -------------------------------------------------------------------------
-    // 实例化 DUT
+    // 例化被测设计（DUT）
     // -------------------------------------------------------------------------
     alu u_alu (
         .alu_op    (alu_op),
@@ -35,7 +35,7 @@ module tb_alu;
     int fail_cnt = 0;
 
     // -------------------------------------------------------------------------
-    // 辅助任务：检查结果
+    // 辅助任务：检查 32 位结果
     // -------------------------------------------------------------------------
     task automatic check(
         input string   test_name,
@@ -51,6 +51,7 @@ module tb_alu;
         end
     endtask
 
+    // 辅助任务：检查 1 位 zero 标志
     task automatic check_zero(
         input string   test_name,
         input          got,
@@ -70,7 +71,7 @@ module tb_alu;
     // -------------------------------------------------------------------------
     initial begin
         $display("========================================");
-        $display(" ALU Unit Test");
+        $display(" ALU 单元测试");
         $display("========================================");
 
         // --- ADD ---
@@ -79,7 +80,7 @@ module tb_alu;
         check("10+20",       alu_result, 32'd30);
         alu_a = 32'hFFFF_FFFF; alu_b = 32'd1; #1;
         check("overflow",    alu_result, 32'd0);
-        check_zero("zero flag", alu_zero, 1'b1);
+        check_zero("zero 标志", alu_zero, 1'b1);
         alu_a = 32'd5;  alu_b = 32'd5; #1;
         check("5+5",         alu_result, 32'd10);
 
@@ -89,9 +90,9 @@ module tb_alu;
         check("100-30",      alu_result, 32'd70);
         alu_a = 32'd5;  alu_b = 32'd5; #1;
         check("5-5=0",       alu_result, 32'd0);
-        check_zero("zero flag on 0", alu_zero, 1'b1);
+        check_zero("zero 标志（结果为0）", alu_zero, 1'b1);
         alu_a = 32'd0;  alu_b = 32'd1; #1;
-        check("0-1 (wrap)",  alu_result, 32'hFFFF_FFFF);
+        check("0-1（下溢）",  alu_result, 32'hFFFF_FFFF);
 
         // --- AND ---
         $display("\n[ALU_AND]");
@@ -106,9 +107,9 @@ module tb_alu;
         // --- XOR ---
         $display("\n[ALU_XOR]");
         alu_op = `ALU_XOR; alu_a = 32'hAAAA_AAAA; alu_b = 32'h5555_5555; #1;
-        check("XOR all-1",   alu_result, 32'hFFFF_FFFF);
+        check("XOR 全1",   alu_result, 32'hFFFF_FFFF);
         alu_a = 32'hDEAD_BEEF; alu_b = 32'hDEAD_BEEF; #1;
-        check("XOR self=0",  alu_result, 32'd0);
+        check("XOR 自身=0",  alu_result, 32'd0);
 
         // --- SLL ---
         $display("\n[ALU_SLL]");
@@ -117,26 +118,26 @@ module tb_alu;
         alu_a = 32'h0000_0001; alu_b = 32'd31; #1;
         check("1<<31",       alu_result, 32'h8000_0000);
 
-        // --- SRL (逻辑右移) ---
+        // --- SRL（逻辑右移）---
         $display("\n[ALU_SRL]");
         alu_op = `ALU_SRL; alu_a = 32'h8000_0000; alu_b = 32'd1; #1;
         check("0x80000000>>1", alu_result, 32'h4000_0000);
         alu_a = 32'hFFFF_FFFF; alu_b = 32'd4; #1;
         check("0xFFFFFFFF>>4", alu_result, 32'h0FFF_FFFF);
 
-        // --- SRA (算术右移) ---
+        // --- SRA（算术右移）---
         $display("\n[ALU_SRA]");
         alu_op = `ALU_SRA; alu_a = 32'h8000_0000; alu_b = 32'd1; #1;
         check("SRA 0x80000000>>1", alu_result, 32'hC000_0000);
         alu_a = 32'hFFFF_8000; alu_b = 32'd4; #1;
-        check("SRA neg>>4",  alu_result, 32'hFFFF_F800);
+        check("SRA 负数>>4",  alu_result, 32'hFFFF_F800);
         alu_a = 32'h0000_0004; alu_b = 32'd1; #1;
-        check("SRA pos>>1",  alu_result, 32'h0000_0002);
+        check("SRA 正数>>1",  alu_result, 32'h0000_0002);
 
-        // --- SLT (有符号比较) ---
+        // --- SLT（有符号比较）---
         $display("\n[ALU_SLT]");
         alu_op = `ALU_SLT;
-        alu_a = 32'hFFFF_FFFF; alu_b = 32'd0; #1; // -1 < 0 => true
+        alu_a = 32'hFFFF_FFFF; alu_b = 32'd0; #1; // -1 < 0 → 真
         check("SLT -1<0",    alu_result, 32'd1);
         alu_a = 32'd5;  alu_b = 32'd10; #1;
         check("SLT 5<10",    alu_result, 32'd1);
@@ -145,23 +146,23 @@ module tb_alu;
         alu_a = 32'd5;  alu_b = 32'd5;  #1;
         check("SLT 5<5=0",   alu_result, 32'd0);
 
-        // --- SLTU (无符号比较) ---
+        // --- SLTU（无符号比较）---
         $display("\n[ALU_SLTU]");
         alu_op = `ALU_SLTU;
-        alu_a = 32'hFFFF_FFFF; alu_b = 32'd0; #1; // 0xFFFFFFFF > 0 => false
+        alu_a = 32'hFFFF_FFFF; alu_b = 32'd0; #1; // 0xFFFFFFFF > 0 → 假
         check("SLTU max<0=0",alu_result, 32'd0);
         alu_a = 32'd1;  alu_b = 32'hFFFF_FFFF; #1;
         check("SLTU 1<max",  alu_result, 32'd1);
         alu_a = 32'd0;  alu_b = 32'd1;  #1;
         check("SLTU 0<1",    alu_result, 32'd1);
 
-        // --- LUI (直通 alu_b) ---
+        // --- LUI（直通 alu_b）---
         $display("\n[ALU_LUI]");
         alu_op = `ALU_LUI; alu_a = 32'hDEAD_DEAD; alu_b = 32'hABCD_E000; #1;
-        check("LUI passthru",alu_result, 32'hABCD_E000);
+        check("LUI 直通",alu_result, 32'hABCD_E000);
 
-        // --- zero flag 综合 ---
-        $display("\n[ALU_ZERO flag]");
+        // --- zero 标志综合测试 ---
+        $display("\n[ALU_ZERO 标志]");
         alu_op = `ALU_ADD; alu_a = 32'd0; alu_b = 32'd0; #1;
         check_zero("0+0 zero=1", alu_zero, 1'b1);
         alu_a = 32'd1; alu_b = 32'd0; #1;
@@ -171,12 +172,12 @@ module tb_alu;
         // 汇总
         // -------------------------------------------------------------------------
         $display("\n========================================");
-        $display(" Result: %0d PASS  %0d FAIL", pass_cnt, fail_cnt);
+        $display(" 结果：%0d 通过  %0d 失败", pass_cnt, fail_cnt);
         $display("========================================");
         if (fail_cnt == 0)
-            $display(" ALL TESTS PASSED");
+            $display(" 全部测试通过");
         else
-            $display(" SOME TESTS FAILED - check above");
+            $display(" 存在失败测试，请检查上方 [FAIL] 行");
         $finish;
     end
 

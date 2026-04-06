@@ -1,20 +1,21 @@
 module pc_reg(
     input clk,
     input rst,
-    input stall_i,           //æµæ°´çº¿æš‚åœä¿¡å·
-    input pc_sel_i,          // åˆ†æ”¯/è·³è½¬é€‰æ‹©
-    input [31:0] pc_target_i, // åˆ†æ”¯/è·³è½¬ç›®æ ‡åœ°å€
-    output logic [31:0] pc_curr_o     
+    input stall_i,            // Á÷Ë®ÏßÔİÍ£ĞÅºÅ£¨1 = ±£³Ö PC ²»±ä£©
+    input pc_sel_i,           // PC À´Ô´Ñ¡Ôñ£º0 = PC+4£¬1 = Ìø×ªÄ¿±êµØÖ·
+    input [31:0] pc_target_i, // ·ÖÖ§/Ìø×ªÄ¿±êµØÖ·
+    output logic [31:0] pc_curr_o     // µ±Ç° PC Öµ
 );
 
     wire [31:0] next_pc_val = (pc_sel_i) ? pc_target_i : (pc_curr_o + 32'd4);
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            pc_curr_o <= 32'h8000_0000; 
+            pc_curr_o <= 32'h8000_0000; // ¸´Î»ºó PC ´Ó 0x8000_0000 ¿ªÊ¼
         end else if (!stall_i) begin
             pc_curr_o <= next_pc_val;
         end
+        // stall_i == 1 Ê±±£³Öµ±Ç° PC£¨Á÷Ë®ÏßÔİÍ££©
     end
 
 endmodule

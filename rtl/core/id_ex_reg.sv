@@ -53,6 +53,7 @@ module id_ex_reg(
 );
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
+            // 复位：所有信号归零
             id_ex_pc_o <= 32'h0000_0000;
             id_ex_instr_o <= 32'h0000_0000;
             id_ex_rs1_o <= 5'b00000;
@@ -77,9 +78,9 @@ module id_ex_reg(
             id_ex_alu_rs2_sel_o <= 1'b0;
 
         end else if (flush_i) begin
-            // 鍦↖D闃舵鍙戠敓鍒嗘敮棰勬祴澶辫触鎴栧紓甯告椂锛屾竻绌篍X闃舵鐨勬寚浠ゅ拰鎺у埗淇″彿
+            // 冲刷：ID 阶段分支预测失败或控制冒险时，清空 EX 阶段指令和控制信号
             id_ex_pc_o <= 32'h0000_0000;
-            id_ex_instr_o <= 32'h0000_0013; // NOP鎸囦护
+            id_ex_instr_o <= 32'h0000_0013; // 插入 NOP 指令
             id_ex_rs1_o <= 5'b00000;
             id_ex_rs2_o <= 5'b00000;
             id_ex_rd_o <= 5'b00000;
@@ -101,6 +102,7 @@ module id_ex_reg(
             id_ex_alu_rs1_sel_o <= 1'b0;
             id_ex_alu_rs2_sel_o <= 1'b0;
         end else if (!stall_i) begin
+            // 正常流动：锁存 ID 阶段输出
             id_ex_pc_o <= id_ex_pc_i;
             id_ex_instr_o <= id_ex_instr_i;
             id_ex_rs1_o <= id_ex_rs1_i;
@@ -124,6 +126,7 @@ module id_ex_reg(
             id_ex_alu_rs1_sel_o <= id_ex_alu_rs1_sel_i;
             id_ex_alu_rs2_sel_o <= id_ex_alu_rs2_sel_i;
         end
+        // stall_i == 1 时保持原值（暂停）
     end
 
     

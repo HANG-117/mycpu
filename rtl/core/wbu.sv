@@ -1,25 +1,25 @@
 module wbu (
-    // æ¥è‡ª MEM/WB æµæ°´çº¿å¯„å­˜å™¨
+    // À´×Ô MEM/WB Á÷Ë®Ïß¼Ä´æÆ÷
     input  wire [4:0]  wb_rd_i,
     input  wire        wb_rd_valid_i,
-    input  wire [31:0] wb_alu_result_i,  // ALU è®¡ç®—ç»“æœ
-    input  wire [31:0] wb_mem_result_i,  // Load æ•°æ®
-    input  wire [31:0] wb_pc_plus4_i,    // PC+4ï¼ˆJAL/JALR è¿”å›åœ°å€ï¼‰
-    input  wire [1:0]  wb_sel_i,         // å†™å›é€‰æ‹©ï¼š2'b00=ALU, 2'b01=MEM, 2'b10=PC+4
+    input  wire [31:0] wb_alu_result_i,  // ALU ¼ÆËã½á¹û
+    input  wire [31:0] wb_mem_result_i,  // Load Êı¾İ
+    input  wire [31:0] wb_pc_plus4_i,    // PC+4£¨JAL/JALR ·µ»ØµØÖ·£©
+    input  wire [1:0]  wb_sel_i,         // Ğ´»ØÑ¡Ôñ£º2'b00=ALU£¬2'b01=MEM£¬2'b10=PC+4
 
-    // å†™å›å¯„å­˜å™¨å †
-    output wire [4:0]  reg_rd_addr_o,    // ç›®çš„å¯„å­˜å™¨åœ°å€
-    output wire        reg_rd_wen_o,     // å¯„å­˜å™¨å†™ä½¿èƒ½
-    output wire [31:0] reg_rd_wdata_o   // å†™å›æ•°æ®
+    // Ğ´»Ø¼Ä´æÆ÷¶Ñ
+    output wire [4:0]  reg_rd_addr_o,    // Ä¿µÄ¼Ä´æÆ÷µØÖ·
+    output wire        reg_rd_wen_o,     // ¼Ä´æÆ÷Ğ´Ê¹ÄÜ
+    output wire [31:0] reg_rd_wdata_o    // Ğ´»ØÊı¾İ
 );
 
-    // å†™å›æ•°æ®å¤šè·¯é€‰æ‹©
+    // Ğ´»ØÊı¾İ¶àÂ·Ñ¡Ôñ
     reg [31:0] wb_data;
     always @(*) begin
         case (wb_sel_i)
-            2'b00:   wb_data = wb_alu_result_i;  // R/I/S/U å‹æŒ‡ä»¤
-            2'b01:   wb_data = wb_mem_result_i;  // Load æŒ‡ä»¤
-            2'b10:   wb_data = wb_pc_plus4_i;    // JAL / JALR
+            2'b00:   wb_data = wb_alu_result_i;  // R/I/S/U ĞÍÖ¸Áî£ºĞ´»Ø ALU ½á¹û
+            2'b01:   wb_data = wb_mem_result_i;  // Load Ö¸Áî£ºĞ´»ØÄÚ´æÊı¾İ
+            2'b10:   wb_data = wb_pc_plus4_i;    // JAL / JALR£ºĞ´»Ø PC+4£¨·µ»ØµØÖ·£©
             default: wb_data = wb_alu_result_i;
         endcase
     end

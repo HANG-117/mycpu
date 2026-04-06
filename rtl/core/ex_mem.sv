@@ -7,8 +7,9 @@ module ex_mem_reg(
     // 数据信号
     input [31:0] ex_mem_pc_i,
     input [31:0] ex_mem_instr_i,
-    input [31:0] ex_mem_alu_result_i, // 新增：ALU计算结果/访存地址
-    input [31:0] ex_mem_rs2_val_i,    // 新增：Store指令要写入的数据
+    input [31:0] ex_mem_alu_result_i, // ALU 计算结果或访存地址
+    input [31:0] ex_mem_rs2_val_i,    // Store 指令要写入的数据
+    input [31:0] ex_mem_fwd_rs1_i,    // 前递后的 rs1 值（用于分支无符号比较）
     input [4:0]  ex_mem_rd_i,
     input [31:0] ex_mem_imm_i,
     
@@ -24,13 +25,14 @@ module ex_mem_reg(
     input [1:0] ex_mem_mem_size_i,
     input [2:0] ex_mem_br_type_i,
     input [3:0] ex_mem_alu_op_i,
-    input [1:0] ex_mem_wb_sel_o_i, // 修正为输入
+    input [1:0] ex_mem_wb_sel_o_i, // 写回选择输入
 
     // 输出信号
     output logic [31:0] ex_mem_pc_o,
     output logic [31:0] ex_mem_instr_o,
-    output logic [31:0] ex_mem_alu_result_o, // 新增
-    output logic [31:0] ex_mem_rs2_val_o,    // 新增
+    output logic [31:0] ex_mem_alu_result_o, // ALU 结果输出
+    output logic [31:0] ex_mem_rs2_val_o,    // rs2 值输出（供 Store 使用）
+    output logic [31:0] ex_mem_fwd_rs1_o,    // 前递后的 rs1 值（用于分支无符号比较）
     output logic [4:0]  ex_mem_rd_o,
     output logic [31:0] ex_mem_imm_o,
     output logic ex_mem_exec_o,
@@ -54,6 +56,7 @@ module ex_mem_reg(
             ex_mem_instr_o          <= 32'h0000_0013; // NOP
             ex_mem_alu_result_o     <= 32'b0;
             ex_mem_rs2_val_o        <= 32'b0;
+            ex_mem_fwd_rs1_o        <= 32'b0;
             ex_mem_rd_o             <= 5'b0;
             ex_mem_imm_o            <= 32'b0;
             ex_mem_exec_o           <= 1'b0;
@@ -81,6 +84,7 @@ module ex_mem_reg(
             // 其他数据信号清零或保持可选
             ex_mem_pc_o             <= 32'b0;
             ex_mem_alu_result_o     <= 32'b0;
+            ex_mem_fwd_rs1_o        <= 32'b0;
         end 
         else if (!stall_i) begin
             // 正常采样：流水线流动
@@ -88,6 +92,7 @@ module ex_mem_reg(
             ex_mem_instr_o          <= ex_mem_instr_i;
             ex_mem_alu_result_o     <= ex_mem_alu_result_i;
             ex_mem_rs2_val_o        <= ex_mem_rs2_val_i;
+            ex_mem_fwd_rs1_o        <= ex_mem_fwd_rs1_i;
             ex_mem_rd_o             <= ex_mem_rd_i;
             ex_mem_imm_o            <= ex_mem_imm_i;
             ex_mem_exec_o           <= ex_mem_exec_i;
@@ -103,7 +108,7 @@ module ex_mem_reg(
             ex_mem_alu_op_o         <= ex_mem_alu_op_i;
             ex_mem_wb_sel_o         <= ex_mem_wb_sel_o_i;
         end
-        // else (stall_i == 1) 则保持原值，不进行任何操作
+        // stall_i == 1 时保持原值，不进行任何操作
     end
 
 endmodule

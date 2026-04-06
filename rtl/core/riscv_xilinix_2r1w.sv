@@ -9,14 +9,14 @@ module riscv_xilinx_2r1w (
     output [31:0]     reg_rs2_rdata_o
 );
 
-    // å†…éƒ¨å†™ä½¿èƒ½é€»è¾‘
+    // x0 ºãÎª 0£¬Ö»ÓĞĞ´µØÖ··ÇÁãÊ±²ÅÓĞĞ§Ğ´Ê¹ÄÜ
     wire we = reg_rd_wen_i && (reg_rd_addr_i != 5'b0);
 
-    // å®šä¹‰ä¸­é—´ä¿¡å·ï¼Œç”¨äºæ¥æ”¶ RAM çš„åŸå§‹è¾“å‡ºï¼Œé¿å…ç¯è·¯
+    // ¶¨ÒåÖĞ¼äĞÅºÅ£¬½ÓÊÕ RAM Ô­Ê¼Êä³ö£¬±ÜÃâ²úÉú×éºÏ»·Â·
     wire [31:0] rs1_raw_data;
     wire [31:0] rs2_raw_data;
 
-    // å®ä¾‹åŒ– 16 ä¸ª RAM32M (æ¯ä¸ªæä¾› 2 ä½ï¼Œ16*2 = 32)
+    // Àı»¯ 16 ¸ö RAM32M£¨Ã¿¸öÌá¹© 2 Î»£¬16¡Á2 = 32 Î» = Ò»¸ö¼Ä´æÆ÷¿í¶È£©
     genvar i;
     generate
         for (i = 0; i < 16; i = i + 1) begin : gen_regfile
@@ -33,8 +33,8 @@ module riscv_xilinx_2r1w (
         end
     endgenerate
 
-    // 1. å¤„ç† x0 æ’ä¸º 0 çš„æƒ…å†µ
-    // 2. å¢åŠ å†…éƒ¨è½¬å‘ï¼šè§£å†³ RAW (Read After Write) å†²çª
+    // 1. ´¦Àí x0 ºãÎª 0 µÄÇé¿ö
+    // 2. ÄÚ²¿Ğ´Í¸Ç°µİ£º½â¾öÍ¬ÖÜÆÚ WAR/RAW ³åÍ»£¨Ğ´ºóÁ¢¼´¶Áµ½ĞÂÖµ£©
     assign reg_rs1_rdata_o = (reg_rs1_addr_i == 5'b0) ? 32'b0 : 
                              ((reg_rs1_addr_i == reg_rd_addr_i) && we) ? reg_rd_wdata_i : rs1_raw_data;
 

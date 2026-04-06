@@ -4,18 +4,18 @@ module mem_wb_reg (
     input  wire        stall_i,
     input  wire        flush_i,
 
-    // æ¥è‡ª MEM é˜¶æ®µ
+    // À´×Ô MEM ½×¶ÎµÄÊäÈë
     input  wire [31:0] mem_wb_pc_i,
     input  wire [31:0] mem_wb_instr_i,
     input  wire [4:0]  mem_wb_rd_i,
     input  wire        mem_wb_rd_valid_i,
-    input  wire [31:0] mem_wb_alu_result_i,  // ALU ç»“æœï¼ˆR/I/åˆ†æ”¯ç­‰æŒ‡ä»¤å†™å›å€¼ï¼‰
-    input  wire [31:0] mem_wb_mem_result_i,  // Load ç»“æœ
-    input  wire [31:0] mem_wb_pc_plus4_i,    // PC+4ï¼ˆJAL/JALR å†™å›å€¼ï¼‰
-    input  wire [1:0]  mem_wb_wb_sel_i,      // å†™å›é€‰æ‹©ï¼š00=ALU, 01=MEM, 10=PC+4
+    input  wire [31:0] mem_wb_alu_result_i,  // ALU ½á¹û£¨R/I/·ÖÖ§µÈÖ¸ÁîµÄĞ´»ØÖµ£©
+    input  wire [31:0] mem_wb_mem_result_i,  // Load ½á¹û
+    input  wire [31:0] mem_wb_pc_plus4_i,    // PC+4£¨JAL/JALR Ğ´»ØÖµ£©
+    input  wire [1:0]  mem_wb_wb_sel_i,      // Ğ´»ØÑ¡Ôñ£º00=ALU, 01=MEM, 10=PC+4
     input  wire        mem_wb_load_i,
 
-    // è¾“å‡ºåˆ° WBU
+    // Êä³öµ½ WBU
     output logic [31:0] mem_wb_pc_o,
     output logic [31:0] mem_wb_instr_o,
     output logic [4:0]  mem_wb_rd_o,
@@ -29,6 +29,7 @@ module mem_wb_reg (
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
+            // ¸´Î»£ºËùÓĞÊä³öÇåÁã
             mem_wb_pc_o         <= 32'b0;
             mem_wb_instr_o      <= 32'h0000_0013; // NOP
             mem_wb_rd_o         <= 5'b0;
@@ -39,7 +40,7 @@ module mem_wb_reg (
             mem_wb_wb_sel_o     <= 2'b0;
             mem_wb_load_o       <= 1'b0;
         end else if (flush_i) begin
-            // å†²åˆ·ï¼šæ¸…é›¶å†™ä½¿èƒ½ï¼Œé˜²æ­¢è™šå‡å†™å›
+            // ³åË¢£ºÇåÁãĞ´Ê¹ÄÜ£¬·ÀÖ¹Ğé¼ÙĞ´»Ø
             mem_wb_rd_valid_o   <= 1'b0;
             mem_wb_load_o       <= 1'b0;
             mem_wb_instr_o      <= 32'h0000_0013;
@@ -50,6 +51,7 @@ module mem_wb_reg (
             mem_wb_wb_sel_o     <= 2'b0;
             mem_wb_rd_o         <= 5'b0;
         end else if (!stall_i) begin
+            // Õı³£Á÷¶¯£ºËø´æ MEM ½×¶ÎÊä³ö
             mem_wb_pc_o         <= mem_wb_pc_i;
             mem_wb_instr_o      <= mem_wb_instr_i;
             mem_wb_rd_o         <= mem_wb_rd_i;
@@ -60,7 +62,7 @@ module mem_wb_reg (
             mem_wb_wb_sel_o     <= mem_wb_wb_sel_i;
             mem_wb_load_o       <= mem_wb_load_i;
         end
-        // stall_i == 1 æ—¶ä¿æŒåŸå€¼
+        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
     end
 
 endmodule

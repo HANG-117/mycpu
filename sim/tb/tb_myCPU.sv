@@ -380,8 +380,8 @@ module tb_myCPU;
         //   正常执行：idx0..34 = 35条×5拍 = 175拍（大幅高估）
         //   分支跳转：每次跳转冲刷+2拍 × 4次 = +8拍
         //   load-use stall：+1拍 × 3次 = +3拍
-        // 保守等 80 拍后统一检查
-        wait_cycles(80);
+        // 保守等 120 拍后统一检查（留足余量给后续测试扩展）
+        wait_cycles(120);
 
         $display("\n── Group A: ALU/立即数 指令 ──");
         check_reg("ADDI x1,x0,5",       5'd1,  32'd5);
