@@ -133,42 +133,53 @@ module tb_myCPU;
     // 数据存储器（64 × 32-bit = 256 字节）
     // -------------------------------------------------------------------------
     logic [31:0] dmem [0:63];
-    logic [31:0] dmem_addr;
-    logic        dmem_we;
-    logic [3:0]  dmem_wmask;
-    logic [31:0] dmem_wdata, dmem_rdata;
+    logic [31:0] perip_addr;
+    logic        perip_wen;
+    logic [1:0]  perip_mask;
+    logic [31:0] perip_wdata, perip_rdata;
 
-    // 按字节写掩码写入
-    integer dmem_widx;
+    // 按 perip_mask 编码写入：00=SB，01=SH，10=SW
+    integer perip_widx;
     always @(posedge clk) begin
-        if (dmem_we) begin
-            dmem_widx = dmem_addr[7:2];
-            if (dmem_wmask[0]) dmem[dmem_widx][ 7: 0] <= dmem_wdata[ 7: 0];
-            if (dmem_wmask[1]) dmem[dmem_widx][15: 8] <= dmem_wdata[15: 8];
-            if (dmem_wmask[2]) dmem[dmem_widx][23:16] <= dmem_wdata[23:16];
-            if (dmem_wmask[3]) dmem[dmem_widx][31:24] <= dmem_wdata[31:24];
+        if (perip_wen) begin
+            perip_widx = perip_addr[7:2];
+            case (perip_mask)
+                2'b00: begin // SB：只写对应字节（地址偏移由 wdata 已对齐，取 [7:0]）
+                    case (perip_addr[1:0])
+                        2'b00: dmem[perip_widx][ 7: 0] <= perip_wdata[ 7: 0];
+                        2'b01: dmem[perip_widx][15: 8] <= perip_wdata[15: 8];
+                        2'b10: dmem[perip_widx][23:16] <= perip_wdata[23:16];
+                        2'b11: dmem[perip_widx][31:24] <= perip_wdata[31:24];
+                    endcase
+                end
+                2'b01: begin // SH：写对应半字
+                    if (perip_addr[1] == 1'b0)
+                        dmem[perip_widx][15:0]  <= perip_wdata[15:0];
+                    else
+                        dmem[perip_widx][31:16] <= perip_wdata[31:16];
+                end
+                2'b10: begin // SW：写整字
+                    dmem[perip_widx] <= perip_wdata;
+                end
+                default: ;
+            endcase
         end
     end
-    always_comb dmem_rdata = dmem[dmem_addr[7:2]];
+    always_comb perip_rdata = dmem[perip_addr[7:2]];
 
     // -------------------------------------------------------------------------
     // DUT 例化
     // -------------------------------------------------------------------------
     myCPU u_dut (
-        .clk        (clk),
-        .rst        (rst),
-        .irom_addr  (irom_addr),
-        .irom_data  (irom_data),
-        .dmem_addr  (dmem_addr),
-        .dmem_we    (dmem_we),
-        .dmem_wmask (dmem_wmask),
-        .dmem_wdata (dmem_wdata),
-        .dmem_rdata (dmem_rdata),
-        .perip_addr (),
-        .perip_wen  (),
-        .perip_wmask(),
-        .perip_wdata(),
-        .perip_rdata(32'b0)
+        .cpu_clk     (clk),
+        .cpu_rst     (rst),
+        .irom_addr   (irom_addr),
+        .irom_data   (irom_data),
+        .perip_addr  (perip_addr),
+        .perip_wen   (perip_wen),
+        .perip_mask  (perip_mask),
+        .perip_wdata (perip_wdata),
+        .perip_rdata (perip_rdata)
     );
 
     // -------------------------------------------------------------------------
