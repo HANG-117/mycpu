@@ -12,10 +12,10 @@ module myCPU(
 );
 
 // ============================================================
-// 鎺у埗淇�?�彿锛堟潵锟?? control 妯�?�潡�???
+// 鎺у埗淇�?�彿锛堟潵锟?? control 妯�?�潡�???
 // ============================================================
-logic [1:0] fwd_a, fwd_b;        // 鏁版嵁鍓嶏拷?锟斤�??锟芥�?
-logic pc_hold;                    // PC 鏆傚�?
+logic [1:0] fwd_a, fwd_b;        // 鏁版嵁鍓嶏拷?锟斤�??锟芥�?
+logic pc_hold;                    // PC 鏆傚�?
 logic if_id_hold, id_ex_hold, ex_mem_hold;
 logic if_id_flush, id_ex_flush, mem_wb_flush;
 
@@ -24,7 +24,7 @@ logic if_id_flush, id_ex_flush, mem_wb_flush;
 // ============================================================
 logic [31:0] pc_curr;
 logic [31:0] pc_target_w;
-logic        pc_sel_w;            // 1 = 璺宠�?/鍒嗘�?
+logic        pc_sel_w;            // 1 = 璺宠�?/鍒嗘�?
 
 logic [31:0] if_pc;
 logic [31:0] if_instr;
@@ -33,7 +33,7 @@ logic [31:0] if_id_pc;
 logic [31:0] if_id_instr;
 
 // ============================================================
-// ID 闃舵淇″彿锛坕d_stage 杈撳�? �??? id_ex_reg 杈撳叆绔級
+// ID 闃舵淇″彿锛坕d_stage 杈撳�? �??? id_ex_reg 杈撳叆绔級
 // ============================================================
 logic [31:0] id_pc;
 logic [31:0] id_instr;
@@ -50,7 +50,7 @@ logic        id_alu_rs1_sel, id_alu_rs2_sel;
 logic [1:0]  id_wb_sel;
 
 // ============================================================
-// ID/EX 瀵勫瓨鍣ㄨ緭鍑猴紙锟?? EX 闃舵杈撳叆�???
+// ID/EX 瀵勫瓨鍣ㄨ緭鍑猴紙锟?? EX 闃舵杈撳叆�???
 // ============================================================
 logic [31:0] id_ex_pc,   id_ex_instr;
 logic [4:0]  id_ex_rs1,  id_ex_rs2,   id_ex_rd;
@@ -81,18 +81,18 @@ logic [2:0]  ex_br_type;
 logic [3:0]  ex_alu_op;
 logic [1:0]  ex_wb_sel;
 logic [31:0] ex_alu_rs1,   ex_alu_rs2;
-logic [31:0] ex_rs2_val;       // Store 浣跨�?
-logic [31:0] ex_fwd_rs1_val;   // 鍓嶏�??锟藉悗锟?? rs1 鍊硷紙鐢ㄤ簬鍒嗘敮鏃犵鍙锋瘮杈冿級
+logic [31:0] ex_rs2_val;       // Store 浣跨�?
+logic [31:0] ex_fwd_rs1_val;   // 鍓嶏�??锟藉悗锟?? rs1 鍊硷紙鐢ㄤ簬鍒嗘敮鏃犵鍙锋瘮杈冿級
 logic [31:0] ex_alu_result;
 logic        ex_alu_zero;
 
 // ============================================================
-// EX/MEM 瀵勫瓨鍣ㄨ緭鍑猴紙锟?? MEM 闃舵杈撳叆�???
+// EX/MEM 瀵勫瓨鍣ㄨ緭鍑猴紙锟?? MEM 闃舵杈撳叆�???
 // ============================================================
 logic [31:0] ex_mem_pc,   ex_mem_instr;
 logic [31:0] ex_mem_alu_result;
 logic [31:0] ex_mem_rs2_val;
-logic [31:0] ex_mem_fwd_rs1;   // 鍓嶏�??锟藉悗锟?? rs1 鍊硷紙鐢ㄤ簬鍒嗘敮鏃犵鍙锋瘮杈冿級
+logic [31:0] ex_mem_fwd_rs1;   // 鍓嶏�??锟藉悗锟?? rs1 鍊硷紙鐢ㄤ簬鍒嗘敮鏃犵鍙锋瘮杈冿級
 logic [4:0]  ex_mem_rd;
 logic [31:0] ex_mem_imm;
 logic        ex_mem_exec, ex_mem_load, ex_mem_store, ex_mem_branch;
@@ -107,9 +107,9 @@ logic [1:0]  ex_mem_wb_sel;
 // ============================================================
 // MEM 闃舵淇″彿锛坢em_stage 杈撳嚭锟??
 // ============================================================
-logic [31:0] mem_result_w;        // Load 鏁版�?
+logic [31:0] mem_result_w;        // Load 鏁版�?
 logic        mem_stall_w;         // LSU 鍋滈】璇锋眰
-logic        mem_addr_exc_w;      // 鍦板潃寮傚父鏍囧�?
+logic        mem_addr_exc_w;      // 鍦板潃寮傚父鏍囧�?
 
 // ============================================================
 // MEM/WB 瀵勫瓨鍣ㄨ緭鍑猴紙锟?? WBU 杈撳叆锟??
@@ -125,7 +125,7 @@ logic [1:0]  mem_wb_wb_sel;
 logic        mem_wb_load;
 
 // ============================================================
-// WBU 杈撳嚭锛堚啋 瀵勫瓨鍣ㄥ爢�???
+// WBU 杈撳嚭锛堚啋 瀵勫瓨鍣ㄥ爢�???
 // ============================================================
 logic [4:0]  wb_rd_addr;
 logic        wb_rd_wen;
@@ -137,20 +137,20 @@ logic [31:0] wb_rd_wdata;
 logic [31:0] reg_rdata1, reg_rdata2;
 
 // ============================================================
-// 鍒嗘�?/璺宠浆鐩爣鍦板潃璁＄畻锛堝�? EX/MEM 绾у垽鏂槸鍚﹁烦杞�?
+// 鍒嗘�?/璺宠浆鐩爣鍦板潃璁＄畻锛堝�? EX/MEM 绾у垽鏂槸鍚﹁烦杞�?
 // ============================================================
-// 浣跨�? ex_mem 绾у垽鏂紙ALU 宸茶绠�?畬姣曪級
-// Branch_Taken锛氬垎鏀疄闄呰烦锟?? or 璺宠浆鎸囦护鍙戠�?
+// 浣跨�? ex_mem 绾у垽鏂紙ALU 宸茶绠�?畬姣曪級
+// Branch_Taken锛氬垎鏀疄闄呰烦锟?? or 璺宠浆鎸囦护鍙戠�?
 logic branch_taken_w;
 
 // 鍒嗘敮鏉′欢鍒ゆ柇锛欰LU 瀵瑰垎鏀寚浠ゆ墽锟?? SUB(rs1-rs2)
-// 棰勫厛鎻愬彇鍏抽敭浣嶏紝瑙勯�? iverilog always_comb bit-select 闄愬�?
+// 棰勫厛鎻愬彇鍏抽敭浣嶏紝瑙勯�? iverilog always_comb bit-select 闄愬�?
 wire        br_result_msb  = ex_mem_alu_result[31];    // SUB 绗﹀彿锟??
-wire        br_result_zero = (ex_mem_alu_result == 32'b0); // BEQ/BNE 鍒ゆ�?
+wire        br_result_zero = (ex_mem_alu_result == 32'b0); // BEQ/BNE 鍒ゆ�?
 // BLTU/BGEU 鏃犵鍙锋瘮杈冿細rs1_us < rs2_us
-// 浣跨�? ex_mem_fwd_rs1锛堝墠閫掑悗�??? rs1锛夊�? ex_mem_rs2_val 鍋氭棤绗�?彿姣旇緝
-// 娉ㄦ剰锛氬垎�?殑 alu_rs2_sel=0锛屾墍锟?? ex_rs2_val_i 灏辨槸鍓嶏拷?锟藉悗锟?? rs2 �???
-// �??? ex_mem_rs2_val 淇濆瓨鐨勫氨�??? ex_rs2_val_o = ex_rs2_val_i锛堣�? ex_stage�???
+// 浣跨�? ex_mem_fwd_rs1锛堝墠閫掑悗�??? rs1锛夊�? ex_mem_rs2_val 鍋氭棤绗�?彿姣旇緝
+// 娉ㄦ剰锛氬垎�?殑 alu_rs2_sel=0锛屾墍锟?? ex_rs2_val_i 灏辨槸鍓嶏拷?锟藉悗锟?? rs2 �???
+// �??? ex_mem_rs2_val 淇濆瓨鐨勫氨�??? ex_rs2_val_o = ex_rs2_val_i锛堣�? ex_stage�???
 wire        br_result_ltu  = ($unsigned(ex_mem_fwd_rs1) < $unsigned(ex_mem_rs2_val)); // rs1 < rs2 (unsigned)
 
 assign pc_sel_w = branch_taken_w;
@@ -158,12 +158,12 @@ assign pc_sel_w = branch_taken_w;
 always_comb begin
     branch_taken_w = 1'b0;
     if (ex_jump) begin
-        branch_taken_w = 1'b1;                              // JAL / JALR 鏃犳潯浠惰烦�???
+        branch_taken_w = 1'b1;                              // JAL / JALR 鏃犳潯浠惰烦�???
     end else if (ex_branch) begin
         case (ex_br_type)
             3'b000: branch_taken_w = br_result_zero;        // BEQ锛歳s1 == rs2
             3'b001: branch_taken_w = !br_result_zero;       // BNE锛歳s1 != rs2
-            3'b100: branch_taken_w = br_result_msb;         // BLT 鏈夌鍙凤細result[31]=1 �??? rs1 < rs2
+            3'b100: branch_taken_w = br_result_msb;         // BLT 鏈夌鍙凤細result[31]=1 �??? rs1 < rs2
             3'b101: branch_taken_w = !br_result_msb;        // BGE 鏈夌鍙凤細rs1 >= rs2
             3'b110: branch_taken_w = br_result_ltu;         // BLTU 鏃犵鍙凤細rs1 < rs2
             3'b111: branch_taken_w = !br_result_ltu;        // BGEU 鏃犵鍙凤細rs1 >= rs2
@@ -171,24 +171,24 @@ always_comb begin
         endcase
     end
 end
-// 璺宠浆鐩爣鍦板潃璁＄畻�???
-//   JAL/JALR锛欰LU 宸茶绠�?ソ锛圥C+imm �??? rs1+imm锛夛紝鏀惧湪 ex_mem_alu_result
+// 璺宠浆鐩爣鍦板潃璁＄畻�???
+//   JAL/JALR锛欰LU 宸茶绠�?ソ锛圥C+imm �??? rs1+imm锛夛紝鏀惧湪 ex_mem_alu_result
 //   Branch  锛氱洰锟?? = PC + imm锛圓LU 鍋氱殑锟?? rs1-rs2 鐢ㄤ簬鏉′欢鍒ゆ柇锟??
-wire [31:0] branch_target = ex_mem_pc + ex_mem_imm;
-assign pc_target_w = ex_mem_jump ? ex_mem_alu_result : branch_target;
+wire [31:0] branch_target = ex_pc + ex_imm;
+assign pc_target_w = ex_jump ? ex_alu_result : branch_target;
 
 // ============================================================
-// 鏁版嵁鍓嶏拷?锟斤細EX 闃舵�? rs1/rs2 瀹為檯浣跨敤�???
+// 鏁版嵁鍓嶏拷?锟斤細EX 闃舵�? rs1/rs2 瀹為檯浣跨敤�???
 // ============================================================
-// wb_rd_wdata 鏉ヨ�? WBU锛圡EM/WB 绾у啓鍥炴暟鎹級
-// ex_mem_alu_result 鏉ヨ�? EX/MEM �???
+// wb_rd_wdata 鏉ヨ�? WBU锛圡EM/WB 绾у啓鍥炴暟鎹級
+// ex_mem_alu_result 鏉ヨ�? EX/MEM �???
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
 always_comb begin
     case (fwd_a)
-        2'b10:   fwd_rs1_val = ex_mem_alu_result; // EX/MEM 鍓嶏�??锟斤紙鏇磋繎鐨勬暟鎹紭鍏堬�?
-        2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB 鍓嶏�???
-        default: fwd_rs1_val = id_ex_rs1_val;      // 浣跨敤�?�勫瓨鍣ㄥ爢璇诲嚭锟??
+        2'b10:   fwd_rs1_val = ex_mem_alu_result; // EX/MEM 鍓嶏�??锟斤紙鏇磋繎鐨勬暟鎹紭鍏堬�?
+        2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB 鍓嶏�???
+        default: fwd_rs1_val = id_ex_rs1_val;      // 浣跨敤�?�勫瓨鍣ㄥ爢璇诲嚭锟??
     endcase
     case (fwd_b)
         2'b10:   fwd_rs2_val = ex_mem_alu_result;
@@ -198,7 +198,7 @@ always_comb begin
 end
 
 // ============================================================
-// 妯�?�潡渚嬪�?
+// 妯�?�潡渚嬪�?
 // ============================================================
 
 // --- PC 瀵勫瓨锟?? ---
@@ -220,7 +220,7 @@ if_stage u_if_stage(
     .if_instr_o     (if_instr)
 );
 
-// --- IF/ID 娴佹按绾垮瘎瀛樺�? ---
+// --- IF/ID 娴佹按绾垮瘎瀛樺�? ---
 if_id_reg u_if_id_reg(
     .clk          (cpu_clk),
     .rst          (cpu_rst),
@@ -258,7 +258,7 @@ id_stage u_id_stage(
     .id_alu_rs2_sel_o   (id_alu_rs2_sel)
 );
 
-// --- ID/EX 娴佹按绾垮瘎瀛樺�? ---
+// --- ID/EX 娴佹按绾垮瘎瀛樺�? ---
 id_ex_reg u_id_ex_reg(
     .clk                    (cpu_clk),
     .rst                    (cpu_rst),
@@ -311,7 +311,7 @@ id_ex_reg u_id_ex_reg(
     .id_ex_alu_rs2_sel_o    (id_ex_alu_rs2_sel)
 );
 
-// --- EX 鎵ц闃舵�? ---
+// --- EX 鎵ц闃舵�? ---
 ex_stage u_ex_stage(
     .ex_pc_i            (id_ex_pc),
     .ex_instr_i         (id_ex_instr),
@@ -333,7 +333,7 @@ ex_stage u_ex_stage(
     .ex_wb_sel_i        (id_ex_wb_sel),
     .ex_alu_rs1_sel_i   (id_ex_alu_rs1_sel),
     .ex_alu_rs2_sel_i   (id_ex_alu_rs2_sel),
-    // 鍓嶏�??锟藉悗锟?? rs1/rs2 瀹為檯锟??
+    // 鍓嶏�??锟藉悗锟?? rs1/rs2 瀹為檯锟??
     .ex_rs1_val_i       (fwd_rs1_val),
     .ex_rs2_val_i       (fwd_rs2_val),
 
@@ -361,12 +361,12 @@ ex_stage u_ex_stage(
     .ex_alu_zero_o      (ex_alu_zero)
 );
 
-// --- EX/MEM 娴佹按绾垮瘎瀛樺�? ---
+// --- EX/MEM 娴佹按绾垮瘎瀛樺�? ---
 ex_mem_reg u_ex_mem_reg(
     .clk                    (cpu_clk),
     .rst                    (cpu_rst),
     .stall_i                (ex_mem_hold),
-    .flush_i                (1'b0),          // EX/MEM 涓嶉渶锟?? flush锛堝垎鏀湪 MEM 绾у垽鏂�?
+    .flush_i                (1'b0),          // EX/MEM 涓嶉渶锟?? flush锛堝垎鏀湪 MEM 绾у垽鏂�?
     .ex_mem_pc_i            (ex_pc),
     .ex_mem_instr_i         (ex_instr),
     .ex_mem_alu_result_i    (ex_alu_result),
@@ -439,7 +439,7 @@ mem_stage u_mem_stage(
     .mem_stall_o    (mem_stall_w)
 );
 
-// --- MEM/WB 娴佹按绾垮瘎瀛樺�? ---
+// --- MEM/WB 娴佹按绾垮瘎瀛樺�? ---
 mem_wb_reg u_mem_wb_reg(
     .clk                (cpu_clk),
     .rst                (cpu_rst),
@@ -492,18 +492,18 @@ regfile u_regfile(
     .reg_rs2_rdata (reg_rdata2)
 );
 
-// --- 娴佹按绾挎帶鍒跺櫒锛堝啋闄╂锟?? + 鏁版嵁鍓嶏拷?锟斤�?---
+// --- 娴佹按绾挎帶鍒跺櫒锛堝啋闄╂锟?? + 鏁版嵁鍓嶏拷?锟斤�?---
 control u_control(
-    // IF/ID 绾у瘎瀛樺櫒婧愭搷浣滄暟锛堢敤�??? load-use 鍐掗櫓锟??娴嬶�?
+    // IF/ID 绾у瘎瀛樺櫒婧愭搷浣滄暟锛堢敤�??? load-use 鍐掗櫓锟??娴嬶�?
     .IF_ID_rs1      (id_rs1),
     .IF_ID_rs2      (id_rs2),
-    // ID/EX �???
+    // ID/EX �???
     .ID_EX_rs1      (id_ex_rs1),
     .ID_EX_rs2      (id_ex_rs2),
     .ID_EX_rd       (id_ex_rd),
-    // EX/MEM �???
+    // EX/MEM �???
     .EX_MEM_rd      (ex_mem_rd),
-    // MEM/WB �???
+    // MEM/WB �???
     .MEM_WB_rd      (mem_wb_rd),
 
     .ID_EX_MemRead  (id_ex_load),
