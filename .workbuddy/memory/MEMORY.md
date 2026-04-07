@@ -23,7 +23,7 @@
 ## 已知设计约束
 - 寄存器堆 (`regfile.sv`) 使用 Xilinx `RAM32M` 原语，不可在标准仿真中直接使用（需 stub 或替换为普通 reg 数组）
 - `myCPU.sv` 新增 dmem 总线端口（dmem_addr/we/wmask/wdata/rdata），需同步更新仿真 testbench
-- 分支/跳转在 EX/MEM 级判断（branch_taken），flush IF/ID 和 ID/EX 两级
+- 分支/跳转在 EX 级判断（branch_taken），flush IF/ID、ID/EX 和 EX/MEM 三级（2026-04-07修改）
 - 数据前递：control.ForwardA/B 选择 EX/MEM 前递或 MEM/WB 前递，在 myCPU 中用 fwd_rs1_val/fwd_rs2_val 多路选择后送 ex_stage
 
 ## 仿真测试
@@ -45,3 +45,11 @@
 4. **P0: BLTU/BGEU 无符号比较不正确** → 新增独立无符号比较器 `br_result_ltu = ($unsigned(ex_mem_fwd_rs1) < $unsigned(ex_mem_rs2_val))`；为此在 ex_mem_reg 中新增 ex_mem_fwd_rs1 信号保存前递后的 rs1 值
 5. **P1: pc_sel_w 赋值遗漏** → 恢复 `assign pc_sel_w = branch_taken_w`
 6. 修改后 tb_myCPU 全部 24 项测试 PASS
+
+## 架构优化（2026-04-07）
+1. **分支判断提前** → 将分支/跳转判断从 EX_MEM 级提前到 EX 级
+   - 使用 `ex_alu_result` 而不是 `ex_mem_alu_result` 进行条件判断
+   - 使用 `ex_fwd_rs1_val` 和 `ex_rs2_val` 进行无符号比较
+   - EX/MEM 寄存器冲刷信号改为 `id_ex_flush`（分支发生时冲刷）
+   - 性能提升：减少了一个周期的分支延迟槽
+   - 测试验证：所有 24 项测试通过

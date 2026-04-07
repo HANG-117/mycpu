@@ -1,5 +1,10 @@
 // =============================================================================
-// tb_myCPU.sv — myCPU 全流水线集成测试
+// tb_myCPU.sv — myCPU 全流水线集成测试（含反汇编 Trace）
+//
+// Debug 功能：
+//   - 每个时钟周期自动输出流水线各级正在处理的指令（汇编反码）
+//   - WB 写回时自动输出寄存器变化（寄存器 → 新值）
+//   - 冒险事件提示（stall / flush）
 //
 // 测试场景（指令序列见下方 ROM）：
 //   Group A  基础 ALU / 立即数
@@ -165,7 +170,7 @@ module tb_myCPU;
             endcase
         end
     end
-    always_comb perip_rdata = dmem[perip_addr[7:2]];
+    always @(*) perip_rdata = dmem[perip_addr[7:2]];
 
     // -------------------------------------------------------------------------
     // DUT 例化
@@ -188,9 +193,225 @@ module tb_myCPU;
     // 路径：u_dut → u_regfile → u_riscv_regfile → rf
     `define RF u_dut.u_regfile.u_riscv_regfile.rf
 
+    // =========================================================================
+    // 反汇编工具函数 & 流水线 Trace
+    // =========================================================================
+    int cycle_cnt = 0;       // 周期计数器
+    logic trace_enable = 0;  // trace 开关（复位释放后打开）
+
     // -------------------------------------------------------------------------
+    // 寄存器名称辅助函数
+    // -------------------------------------------------------------------------
+    function automatic string reg_name(input [4:0] r);
+        reg_name = $sformatf("x%0d", r);
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // 符号扩展辅助函数：将 12 位立即数符号扩展为 integer
+    // -------------------------------------------------------------------------
+    function automatic integer sign_ext12(input [11:0] val);
+        sign_ext12 = (val[11]) ? (32'hFFFF_F000 | {20'b0, val}) : {20'b0, val};
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // B-Type 立即数提取（符号扩展到 13 位范围）
+    // -------------------------------------------------------------------------
+    function automatic integer sign_ext_btype(input [31:0] instr);
+        logic [12:0] bimm;
+        bimm = {instr[31], instr[7], instr[30:25], instr[11:8], 1'b0};
+        sign_ext_btype = (bimm[12]) ? (32'hFFFF_E000 | {19'b0, bimm}) : {19'b0, bimm};
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // J-Type 立即数提取
+    // -------------------------------------------------------------------------
+    function automatic integer sign_ext_jtype(input [31:0] instr);
+        logic [20:0] jimm;
+        jimm = {instr[31], instr[19:12], instr[20], instr[30:21], 1'b0};
+        sign_ext_jtype = (jimm[20]) ? (32'hFFF0_0000 | {11'b0, jimm}) : {11'b0, jimm};
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // RISC-V 指令反汇编任务（直接 $write 输出，避免 iverilog string 返回值 bug）
+    //   输入：32 位机器码
+    //   效果：直接输出汇编助记符到 stdout
+    // -------------------------------------------------------------------------
+    task automatic disasm_write(input [31:0] instr);
+        logic [6:0] opcode;
+        logic [2:0] funct3;
+        logic [6:0] funct7;
+        logic [4:0] rd, rs1, rs2;
+        logic [11:0] imm_i;
+        opcode = instr[6:0];
+        funct3 = instr[14:12];
+        funct7 = instr[31:25];
+        rd   = instr[11:7];
+        rs1  = instr[19:15];
+        rs2  = instr[24:20];
+        imm_i = instr[31:20];
+
+        case (opcode)
+            // ── R-Type ──
+            7'b0110011: begin
+                if (funct7 == 7'b0100000 && funct3 == 3'b000)
+                    $write("SUB  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct7 == 7'b0100000 && funct3 == 3'b101)
+                    $write("SRA  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b000)
+                    $write("ADD  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b001)
+                    $write("SLL  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b010)
+                    $write("SLT  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b011)
+                    $write("SLTU %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b100)
+                    $write("XOR  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b101)
+                    $write("SRL  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b110)
+                    $write("OR   %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else if (funct3 == 3'b111)
+                    $write("AND  %s, %s, %s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+                else
+                    $write("R??? %s,%s,%s", reg_name(rd), reg_name(rs1), reg_name(rs2));
+            end
+            // ── I-Type ALU ──
+            7'b0010011: begin
+                if (funct7 == 7'b0100000 && funct3 == 3'b101)
+                    $write("SRAI %s, %s, %0d", reg_name(rd), reg_name(rs1), imm_i[4:0]);
+                else if (funct3 == 3'b000)
+                    $write("ADDI %s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b010)
+                    $write("SLTI %s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b011)
+                    $write("SLTIU%s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b100)
+                    $write("XORI %s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b110)
+                    $write("ORI  %s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b111)
+                    $write("ANDI %s, %s, %0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+                else if (funct3 == 3'b001)
+                    $write("SLLI %s, %s, %0d", reg_name(rd), reg_name(rs1), imm_i[4:0]);
+                else if (funct3 == 3'b101)
+                    $write("SRLI %s, %s, %0d", reg_name(rd), reg_name(rs1), imm_i[4:0]);
+                else
+                    $write("I??? %s,%s,%0d", reg_name(rd), reg_name(rs1), sign_ext12(imm_i));
+            end
+            // ── I-Type Load ──
+            7'b0000011: begin
+                case (funct3)
+                    3'b000: $write("LB   %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                    3'b001: $write("LH   %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                    3'b010: $write("LW   %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                    3'b100: $write("LBU  %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                    3'b101: $write("LHU  %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                    default: $write("L??? %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+                endcase
+            end
+            // ── S-Type Store ──
+            7'b0100011: begin
+                begin
+                    logic [11:0] simm;
+                    simm = {instr[31:25], instr[11:7]};
+                    case (funct3)
+                        3'b000: $write("SB   %s, %0d(%s)", reg_name(rs2), sign_ext12(simm), reg_name(rs1));
+                        3'b001: $write("SH   %s, %0d(%s)", reg_name(rs2), sign_ext12(simm), reg_name(rs1));
+                        3'b010: $write("SW   %s, %0d(%s)", reg_name(rs2), sign_ext12(simm), reg_name(rs1));
+                        default: $write("S??? %s, %0d(%s)", reg_name(rs2), sign_ext12(simm), reg_name(rs1));
+                    endcase
+                end
+            end
+            // ── B-Type Branch ──
+            7'b1100011: begin
+                case (funct3)
+                    3'b000: $write("BEQ  %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    3'b001: $write("BNE  %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    3'b100: $write("BLT  %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    3'b101: $write("BGE  %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    3'b110: $write("BLTU %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    3'b111: $write("BGEU %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                    default: $write("B??? %s, %s, %+0d", reg_name(rs1), reg_name(rs2), sign_ext_btype(instr));
+                endcase
+            end
+            // ── U-Type ──
+            7'b0110111: $write("LUI  %s, 0x%h",   reg_name(rd), instr[31:12]);
+            7'b0010111: $write("AUIPC %s, 0x%h",  reg_name(rd), instr[31:12]);
+            // ── J-Type ──
+            7'b1101111: $write("JAL  %s, %+0d", reg_name(rd), sign_ext_jtype(instr));
+            // ── JALR ──
+            7'b1100111: $write("JALR %s, %0d(%s)", reg_name(rd), sign_ext12(imm_i), reg_name(rs1));
+            // ── FENCE / ECALL / EBREAK ──
+            7'b0001111: $write("FENCE");
+            7'b1110011: begin
+                if (instr == 32'h0000_0073) $write("ECALL");
+                else if (instr == 32'h0010_0073) $write("EBREAK");
+                else $write("SYS  0x%08h", instr);
+            end
+            default: $write("???   0x%08h", instr);
+        endcase
+    endtask
+
+    // 保留 function 版本供其他地方使用（如有 iverilog 兼容问题则用 task）
+    function automatic string disasm(input [31:0] instr);
+        disasm = "???";
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // 每周期流水线 Trace（在时钟上升沿后采样）
+    //   输出格式：
+    //     [C] IF: <PC> <disasm> | ID: <PC> <disasm> | EX: ... | MEM: ... | WB: ...
+    // -------------------------------------------------------------------------
+    always @(posedge clk) begin
+        if (trace_enable && !rst) begin
+            cycle_cnt = cycle_cnt + 1;
+            // 在上升沿后信号还是旧值（posedge clk 的 non-blocking 赋值还未生效）
+            // 需要 #0 或放在 negedge 采样；这里用 negedge 更稳定
+        end
+    end
+
+    // 使用 negedge 采样（posedge 时寄存器更新，negedge 时新值已稳定）
+    string trace_hazard_str;
+
+    always @(negedge clk) begin
+        if (trace_enable && !rst) begin
+            // 冒险信息
+            trace_hazard_str = "";
+            if (u_dut.pc_hold)
+                trace_hazard_str = {trace_hazard_str, " STALL_PC"};
+            if (u_dut.if_id_hold)
+                trace_hazard_str = {trace_hazard_str, " STALL_IFID"};
+            if (u_dut.id_ex_flush)
+                trace_hazard_str = {trace_hazard_str, " FLUSH_IDEX"};
+            if (u_dut.if_id_flush)
+                trace_hazard_str = {trace_hazard_str, " FLUSH_IFID"};
+            if (u_dut.branch_taken_w)
+                trace_hazard_str = {trace_hazard_str, " BR_TAKEN"};
+
+            // 流水线各级指令 trace
+            $write("[C%0d]%s\n", cycle_cnt, trace_hazard_str);
+            $write("  IF : %08x ", u_dut.irom_addr);     disasm_write(u_dut.if_instr);    $write(" | ID : %08x ", u_dut.if_id_pc);  disasm_write(u_dut.if_id_instr);  $write(" | EX : %08x ", u_dut.id_ex_pc);  disasm_write(u_dut.id_ex_instr);  $write("\n");
+            $write("  MEM: %08x ", u_dut.ex_mem_pc);     disasm_write(u_dut.ex_mem_instr); $write(" | WB : %08x ", u_dut.mem_wb_pc);  disasm_write(u_dut.mem_wb_instr);  $write("\n");
+
+            // WB 写回监控（放在 trace 之后，避免输出交错）
+            if (u_dut.mem_wb_rd_valid && u_dut.mem_wb_rd != 5'b0) begin
+                $write("        >> WB Writeback: %-5s = 0x%08h (%0d)   [", reg_name(u_dut.mem_wb_rd), u_dut.wb_rd_wdata, $signed(u_dut.wb_rd_wdata));
+                disasm_write(u_dut.mem_wb_instr);
+                $write("]\n");
+            end
+            // Store 写内存提示
+            if (u_dut.ex_mem_store) begin
+                $write("        >> MEM Store: addr=0x%08h  data=0x%08h   [", u_dut.perip_addr, u_dut.perip_wdata);
+                disasm_write(u_dut.ex_mem_instr);
+                $write("]\n");
+            end
+        end
+    end
+
+    // =========================================================================
     // 测试计数
-    // -------------------------------------------------------------------------
+    // =========================================================================
     int pass_cnt = 0;
     int fail_cnt = 0;
 
@@ -385,6 +606,14 @@ module tb_myCPU;
         repeat(4) @(posedge clk);
         #1;
         rst = 0;
+        trace_enable = 1;
+        $display("[INFO] Reset released, simulation starting...");
+
+        $display("");
+        $display("====================================================");
+        $display("  Pipeline Trace (each cycle outputs all stages)");
+        $display("  STALL=pause  FLUSH=flush  BR_TAKEN=branch/jump");
+        $display("====================================================");
 
         // ── Group A：等待足够周期让所有 ALU 指令写回 ──
         // 最后一条指令（idx34 ADDI x21）从 rst=0 起需要：
@@ -394,7 +623,7 @@ module tb_myCPU;
         // 保守等 120 拍后统一检查（留足余量给后续测试扩展）
         wait_cycles(120);
 
-        $display("\n── Group A: ALU/立即数 指令 ──");
+        $display("\n== Group A: ALU/Imm Instructions ==");
         check_reg("ADDI x1,x0,5",       5'd1,  32'd5);
         check_reg("ADDI x2,x0,10",      5'd2,  32'd10);
         check_reg("ADD  x3,x1,x2",      5'd3,  32'd15);
@@ -410,7 +639,7 @@ module tb_myCPU;
         check_reg("LUI  x13,1",         5'd13, 32'h0000_1000);
         check_reg("AUIPC x14,0",        5'd14, 32'h8000_0034);
 
-        $display("\n── Group B: Load/Store ──");
+        $display("\n== Group B: Load/Store ==");
         check_reg("LW   x15,0(x0)",     5'd15, 32'd10);
         check_reg("LBU  x16,4(x0)",     5'd16, 32'd5);
         check_reg("LHU  x17,8(x0)",     5'd17, 32'd10);
@@ -418,20 +647,20 @@ module tb_myCPU;
         check_dmem("SB  x1,4(x0)",      32'h04, 32'h0000_0005);
         check_dmem("SH  x2,8(x0)",      32'h08, 32'h0000_000A);
 
-        $display("\n── Group C: 分支/跳转 ──");
-        check_reg("BEQ  skip→x18=99",   5'd18, 32'd99);
-        check_reg("BNE  skip→x19=77",   5'd19, 32'd77);
-        check_reg("BLT  skip→x20=55",   5'd20, 32'd55);
-        check_reg("BGE  skip→x21=33",   5'd21, 32'd33);
+        $display("\n== Group C: Branch/Jump ==");
+        check_reg("BEQ  skip->x18=99",  5'd18, 32'd99);
+        check_reg("BNE  skip->x19=77",  5'd19, 32'd77);
+        check_reg("BLT  skip->x20=55",  5'd20, 32'd55);
+        check_reg("BGE  skip->x21=33",  5'd21, 32'd33);
 
         // ── 汇总 ──
         $display("\n====================================================");
         $display("  Result: %0d PASS  %0d FAIL", pass_cnt, fail_cnt);
         $display("====================================================");
         if (fail_cnt == 0)
-            $display("  ALL TESTS PASSED  ✓");
+            $display("  ALL TESTS PASSED!");
         else
-            $display("  SOME TESTS FAILED  ✗  (see [FAIL] lines above)");
+            $display("  SOME TESTS FAILED!  (see [FAIL] lines above)");
         $finish;
     end
 
