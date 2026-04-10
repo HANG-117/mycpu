@@ -10,14 +10,6 @@ module myCPU(
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
     
-    output [31:0] dbg_reg_rs1,
-    output [31:0] dbg_reg_rs2,
-  
-    output logic debug_wb_have_inst,
-    output logic [31:0] debug_wb_pc,
-    output logic       debug_wb_ena,
-    output logic [4:0]  debug_wb_reg,
-    output logic [31:0] debug_wb_value
     
 );
 
@@ -559,12 +551,6 @@ control u_control(
     .IF_ID_flush     (if_id_flush),
     .MEM_WB_flush    (mem_wb_flush)
 );
-    assign debug_wb_pc        = mem_wb_pc; // 输出实际地址（减去基地址偏移）
-    assign debug_wb_ena       = wb_rd_wen;        // 实际写入寄存器堆的使能
-    assign debug_wb_reg       = wb_rd_addr;
-    assign debug_wb_value     = wb_rd_wdata;
-    assign debug_wb_have_inst = mem_wb_valid; // 只有当 MEM/WB 级有效且不是 NOP 时才表示有指令写回
-
     `ifndef SYNTHESIS
 always @(posedge cpu_clk) begin
     if (!cpu_rst) begin // 假设低电平正常工作
