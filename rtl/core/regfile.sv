@@ -1,23 +1,23 @@
 module regfile (
     input clk,
-    input reg_rd_wen,          // Ğ´Ê¹ÄÜ
-    input [4:0] reg_rd_addr,   // Ğ´Ä¿µÄ¼Ä´æÆ÷µØÖ·
-    input [4:0] reg_rs1_addr,  // ¶Á¶Ë¿Ú1 Ô´¼Ä´æÆ÷µØÖ·
-    input [4:0] reg_rs2_addr,  // ¶Á¶Ë¿Ú2 Ô´¼Ä´æÆ÷µØÖ·
-    input [31:0] reg_rd_wdata, // Ğ´ÈëÊı¾İ
-    output [31:0] reg_rs1_rdata, // ¶Á¶Ë¿Ú1 Êä³öÊı¾İ
-    output [31:0] reg_rs2_rdata  // ¶Á¶Ë¿Ú2 Êä³öÊı¾İ
+    input reg_rd_wen,          // å†™ä½¿èƒ½
+    input [4:0] reg_rd_addr,   // å†™ç›®çš„å¯„å­˜å™¨åœ°å€
+    input [4:0] reg_rs1_addr,  // è¯»ç«¯å£1 æºå¯„å­˜å™¨åœ°å€
+    input [4:0] reg_rs2_addr,  // è¯»ç«¯å£2 æºå¯„å­˜å™¨åœ°å€
+    input [31:0] reg_rd_wdata, // å†™å…¥æ•°æ®
+    output [31:0] reg_rs1_rdata, // è¯»ç«¯å£1 è¾“å‡ºæ•°æ®
+    output [31:0] reg_rs2_rdata  // è¯»ç«¯å£2 è¾“å‡ºæ•°æ®
 );
-    // Àı»¯ Xilinx ×¨ÓÃ 2 ¶Á 1 Ğ´¼Ä´æÆ÷¶Ñ£¨Ê¹ÓÃ RAM32M Ô­Óï£©
-    riscv_xilinx_2r1w u_riscv_regfile(
-        .clk_i(clk),
-        .reg_rd_wen_i(reg_rd_wen),
-        .reg_rd_addr_i(reg_rd_addr),
-        .reg_rs1_addr_i(reg_rs1_addr),
-        .reg_rs2_addr_i(reg_rs2_addr),
-        .reg_rd_wdata_i(reg_rd_wdata),
-        .reg_rs1_rdata_o(reg_rs1_rdata),
-        .reg_rs2_rdata_o(reg_rs2_rdata)
+    // ä½¿ç”¨çº¯SystemVerilogå®ç°çš„å¯„å­˜å™¨å †ï¼ˆåˆ†å¸ƒå¼LUT RAMï¼‰
+    riscv_regfile u_regfile(
+        .clk_i           (clk),
+        .reg_rd_wen_i    (reg_rd_wen),
+        .reg_rd_addr_i   (reg_rd_addr),
+        .reg_rs1_addr_i  (reg_rs1_addr),
+        .reg_rs2_addr_i  (reg_rs2_addr),
+        .reg_rd_wdata_i  (reg_rd_wdata),
+        .reg_rs1_rdata_o (reg_rs1_rdata),
+        .reg_rs2_rdata_o (reg_rs2_rdata)
     );
 
 endmodule

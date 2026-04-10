@@ -1,33 +1,35 @@
 module if_id_reg(
     input clk,
     input rst,
-    input stall_i,           // ÔİÍ£ĞÅºÅ£¨1 = ±£³Öµ±Ç°Öµ£©
-    input flush_i,           // ³åË¢ĞÅºÅ£¨1 = ²åÈë NOP£©
+    input stall_i,           // æš‚åœä¿¡å·ï¼ˆ1 = ä¿æŒå½“å‰å€¼ï¼‰
+    input flush_i,           // å†²åˆ·ä¿¡å·ï¼ˆ1 = æ’å…¥ NOPï¼‰
+    input valid_i,           // è¾“å…¥æŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
     
     input [31:0] if_pc_i,
     output logic [31:0] if_id_pc_o,
 
     input [31:0] if_instr_i,
-    output logic [31:0] if_id_instr_o
-
-
-
+    output logic [31:0] if_id_instr_o,
+    output logic if_id_valid_o  // å½“å‰è¾“å‡ºæŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
 );
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // ¸´Î»£ºPC »Øµ½Æô¶¯µØÖ·£¬Ö¸ÁîÇåÁã
+            // å¤ä½ï¼šPC å›åˆ°å¯åŠ¨åœ°å€ï¼ŒæŒ‡ä»¤æ¸…é›¶
             if_id_pc_o <= 32'h8000_0000;
             if_id_instr_o <= 32'h0000_0000;
+            if_id_valid_o <= 1'b0;
         end else if (flush_i) begin
-            // ³åË¢£º²åÈë NOP£¬Çå³ı´íÎóÈ¡Ö¸
+            // å†²åˆ·ï¼šæ’å…¥ NOPï¼Œæ¸…é™¤é”™è¯¯å–æŒ‡
             if_id_pc_o <= 32'h0000_0000;
             if_id_instr_o <= 32'h0000_0013;
+            if_id_valid_o <= 1'b0;
         end else if (!stall_i) begin
-            // Õı³£Á÷¶¯£ºËø´æ IF ½×¶ÎÊä³ö
+            // æ­£å¸¸æµåŠ¨ï¼šé”å­˜ IF é˜¶æ®µè¾“å‡º
             if_id_pc_o <= if_pc_i;
             if_id_instr_o <= if_instr_i;
+            if_id_valid_o <= valid_i;
         end
-        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
+        // stall_i == 1 æ—¶ä¿æŒåŸå€¼ï¼ˆæš‚åœï¼‰
     end
 
 endmodule

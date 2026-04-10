@@ -3,19 +3,20 @@ module mem_wb_reg (
     input  wire        rst,
     input  wire        stall_i,
     input  wire        flush_i,
+    input  wire        valid_i,           // è¾“å…¥æŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
 
-    // À´×Ô MEM ½×¶ÎµÄÊäÈë
+    // æ¥è‡ª MEM é˜¶æ®µçš„è¾“å…¥
     input  wire [31:0] mem_wb_pc_i,
     input  wire [31:0] mem_wb_instr_i,
     input  wire [4:0]  mem_wb_rd_i,
     input  wire        mem_wb_rd_valid_i,
-    input  wire [31:0] mem_wb_alu_result_i,  // ALU ½á¹û£¨R/I/·ÖÖ§µÈÖ¸ÁîµÄĞ´»ØÖµ£©
-    input  wire [31:0] mem_wb_mem_result_i,  // Load ½á¹û
-    input  wire [31:0] mem_wb_pc_plus4_i,    // PC+4£¨JAL/JALR Ğ´»ØÖµ£©
-    input  wire [1:0]  mem_wb_wb_sel_i,      // Ğ´»ØÑ¡Ôñ£º00=ALU, 01=MEM, 10=PC+4
+    input  wire [31:0] mem_wb_alu_result_i,  // ALU ç»“æœï¼ˆR/I/åˆ†æ”¯ç­‰æŒ‡ä»¤çš„å†™å›å€¼ï¼‰
+    input  wire [31:0] mem_wb_mem_result_i,  // Load ç»“æœ
+    input  wire [31:0] mem_wb_pc_plus4_i,    // PC+4ï¼ˆJAL/JALR å†™å›å€¼ï¼‰
+    input  wire [1:0]  mem_wb_wb_sel_i,      // å†™å›é€‰æ‹©ï¼š00=ALU, 01=MEM, 10=PC+4
     input  wire        mem_wb_load_i,
 
-    // Êä³öµ½ WBU
+    // è¾“å‡ºåˆ° WBU
     output logic [31:0] mem_wb_pc_o,
     output logic [31:0] mem_wb_instr_o,
     output logic [4:0]  mem_wb_rd_o,
@@ -24,12 +25,13 @@ module mem_wb_reg (
     output logic [31:0] mem_wb_mem_result_o,
     output logic [31:0] mem_wb_pc_plus4_o,
     output logic [1:0]  mem_wb_wb_sel_o,
-    output logic        mem_wb_load_o
+    output logic        mem_wb_load_o,
+    output logic        mem_wb_valid_o     // å½“å‰è¾“å‡ºæŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
 );
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // ¸´Î»£ºËùÓĞÊä³öÇåÁã
+            // å¤ä½ï¼šæ‰€æœ‰è¾“å‡ºæ¸…é›¶
             mem_wb_pc_o         <= 32'b0;
             mem_wb_instr_o      <= 32'h0000_0013; // NOP
             mem_wb_rd_o         <= 5'b0;
@@ -39,8 +41,9 @@ module mem_wb_reg (
             mem_wb_pc_plus4_o   <= 32'b0;
             mem_wb_wb_sel_o     <= 2'b0;
             mem_wb_load_o       <= 1'b0;
+            mem_wb_valid_o      <= 1'b0;
         end else if (flush_i) begin
-            // ³åË¢£ºÇåÁãĞ´Ê¹ÄÜ£¬·ÀÖ¹Ğé¼ÙĞ´»Ø
+            // å†²åˆ·ï¼šæ¸…é›¶å†™ä½¿èƒ½ï¼Œé˜²æ­¢è™šå‡å†™å›
             mem_wb_rd_valid_o   <= 1'b0;
             mem_wb_load_o       <= 1'b0;
             mem_wb_instr_o      <= 32'h0000_0013;
@@ -50,8 +53,9 @@ module mem_wb_reg (
             mem_wb_pc_plus4_o   <= 32'b0;
             mem_wb_wb_sel_o     <= 2'b0;
             mem_wb_rd_o         <= 5'b0;
+            mem_wb_valid_o      <= 1'b0;
         end else if (!stall_i) begin
-            // Õı³£Á÷¶¯£ºËø´æ MEM ½×¶ÎÊä³ö
+            // æ­£å¸¸æµåŠ¨ï¼šé”å­˜ MEM é˜¶æ®µè¾“å‡º
             mem_wb_pc_o         <= mem_wb_pc_i;
             mem_wb_instr_o      <= mem_wb_instr_i;
             mem_wb_rd_o         <= mem_wb_rd_i;
@@ -61,8 +65,9 @@ module mem_wb_reg (
             mem_wb_pc_plus4_o   <= mem_wb_pc_plus4_i;
             mem_wb_wb_sel_o     <= mem_wb_wb_sel_i;
             mem_wb_load_o       <= mem_wb_load_i;
+            mem_wb_valid_o      <= valid_i;
         end
-        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
+        // stall_i == 1 æ—¶ä¿æŒåŸå€¼ï¼ˆæš‚åœï¼‰
     end
 
 endmodule

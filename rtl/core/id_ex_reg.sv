@@ -3,6 +3,7 @@ module id_ex_reg(
     input rst,
     input stall_i,
     input flush_i,
+    input valid_i,           // è¾“å…¥æŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
     input [31:0] id_ex_pc_i,
     input [31:0] id_ex_instr_i,
     input [4:0] id_ex_rs1_i,
@@ -48,12 +49,12 @@ module id_ex_reg(
     output logic [31:0] id_ex_rs1_val_o,
     output logic [31:0] id_ex_rs2_val_o,
     output logic id_ex_alu_rs1_sel_o,
-    output logic id_ex_alu_rs2_sel_o
-
+    output logic id_ex_alu_rs2_sel_o,
+    output logic id_ex_valid_o     // å½“å‰è¾“å‡ºæŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
 );
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // ¸´Î»£ºËùÓĞĞÅºÅ¹éÁã
+            // å¤ä½ï¼šæ‰€æœ‰ä¿¡å·å½’é›¶
             id_ex_pc_o <= 32'h0000_0000;
             id_ex_instr_o <= 32'h0000_0000;
             id_ex_rs1_o <= 5'b00000;
@@ -76,11 +77,12 @@ module id_ex_reg(
             id_ex_rs2_val_o <= 32'h0000_0000;
             id_ex_alu_rs1_sel_o <= 1'b0;
             id_ex_alu_rs2_sel_o <= 1'b0;
+            id_ex_valid_o <= 1'b0;
 
         end else if (flush_i) begin
-            // ³åË¢£ºID ½×¶Î·ÖÖ§Ô¤²âÊ§°Ü»ò¿ØÖÆÃ°ÏÕÊ±£¬Çå¿Õ EX ½×¶ÎÖ¸ÁîºÍ¿ØÖÆĞÅºÅ
+            // å†²åˆ·ï¼šID é˜¶æ®µåˆ†æ”¯é¢„æµ‹å¤±è´¥æˆ–æ§åˆ¶å†’é™©æ—¶ï¼Œæ¸…ç©º EX é˜¶æ®µæŒ‡ä»¤å’Œæ§åˆ¶ä¿¡å·
             id_ex_pc_o <= 32'h0000_0000;
-            id_ex_instr_o <= 32'h0000_0013; // ²åÈë NOP Ö¸Áî
+            id_ex_instr_o <= 32'h0000_0013; // æ’å…¥ NOP æŒ‡ä»¤
             id_ex_rs1_o <= 5'b00000;
             id_ex_rs2_o <= 5'b00000;
             id_ex_rd_o <= 5'b00000;
@@ -101,8 +103,9 @@ module id_ex_reg(
             id_ex_rs2_val_o <= 32'h0000_0000;
             id_ex_alu_rs1_sel_o <= 1'b0;
             id_ex_alu_rs2_sel_o <= 1'b0;
+            id_ex_valid_o <= 1'b0;
         end else if (!stall_i) begin
-            // Õı³£Á÷¶¯£ºËø´æ ID ½×¶ÎÊä³ö
+            // æ­£å¸¸æµåŠ¨ï¼šé”å­˜ ID é˜¶æ®µè¾“å‡º
             id_ex_pc_o <= id_ex_pc_i;
             id_ex_instr_o <= id_ex_instr_i;
             id_ex_rs1_o <= id_ex_rs1_i;
@@ -125,8 +128,9 @@ module id_ex_reg(
             id_ex_rs2_val_o <= id_ex_rs2_val_i;
             id_ex_alu_rs1_sel_o <= id_ex_alu_rs1_sel_i;
             id_ex_alu_rs2_sel_o <= id_ex_alu_rs2_sel_i;
+            id_ex_valid_o <= valid_i;
         end
-        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
+        // stall_i == 1 æ—¶ä¿æŒåŸå€¼ï¼ˆæš‚åœï¼‰
     end
 
     

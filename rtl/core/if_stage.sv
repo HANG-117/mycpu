@@ -1,14 +1,18 @@
 module if_stage(
-    input [31:0] pc_from_reg_i,   // À´×Ô PC ¼Ä´æÆ÷µÄµ±Ç° PC Öµ
-    output [31:0] if_pc_o,         // Í¸´«ÖÁ IF/ID ¼Ä´æÆ÷µÄ PC
+    input [31:0] pc_from_reg_i,   // æ¥è‡ª PC å¯„å­˜å™¨çš„å½“å‰ PC å€¼
+    output [31:0] if_pc_o,         // é€ä¼ è‡³ IF/ID å¯„å­˜å™¨çš„ PC
 
-    output [31:0] if_irom_addr_o,  // Ö¸Áî´æ´¢Æ÷µØÖ·
-    input [31:0] if_irom_data_i,   // ´ÓÖ¸Áî´æ´¢Æ÷¶Á³öµÄÖ¸Áî
+    output [31:0] if_irom_addr_o,  // æŒ‡ä»¤å­˜å‚¨å™¨åœ°å€
+    input [31:0] if_irom_data_i,   // ä»æŒ‡ä»¤å­˜å‚¨å™¨è¯»å‡ºçš„æŒ‡ä»¤
 
-    output [31:0] if_instr_o       // µ±Ç°ÖÜÆÚÈ¡µ½µÄÖ¸Áî
-
+    output [31:0] if_instr_o,      // å½“å‰å‘¨æœŸå–åˆ°çš„æŒ‡ä»¤
+    output logic if_is_nop_o       // IFé˜¶æ®µæ˜¯å¦ä¸ºç©ºæ“ä½œï¼ˆNOPï¼‰
 );
-    assign if_irom_addr_o = pc_from_reg_i; // ½« PC Ö±½ÓËÍ¸øÖ¸Áî ROM
-    assign if_instr_o = if_irom_data_i;    // ¶Á³öÊı¾İ¼´Îªµ±Ç°Ö¸Áî
-    assign if_pc_o = pc_from_reg_i;        // PC Í¸´«
+    assign if_irom_addr_o = pc_from_reg_i; // å°† PC ç›´æ¥é€ç»™æŒ‡ä»¤ ROM
+    assign if_instr_o = if_irom_data_i;    // è¯»å‡ºæ•°æ®å³ä¸ºå½“å‰æŒ‡ä»¤
+    assign if_pc_o = pc_from_reg_i;        // PC é€ä¼ 
+    
+    // IF é˜¶æ®µæ˜¯å¦ä¸º NOPï¼šå–å†³äºå–åˆ°çš„æŒ‡ä»¤æ˜¯å¦ä¸º NOP
+    // NOP æŒ‡ä»¤ç¼–ç ä¸º 32'h0000_0013 (ADDI x0, x0, 0)
+    assign if_is_nop_o = 0;
 endmodule

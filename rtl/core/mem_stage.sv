@@ -26,11 +26,12 @@ module mem_stage (
 
     output reg  [31:0] mem_result_o,      // 最终写回寄存器的数据
     output reg         addr_exception_o,  // 地址未对齐异常标志
-    output wire        mem_stall_o        // LSU 是否需要停顿流水线（当前恒为0）
+    output wire        mem_stall_o,       // LSU 是否需要停顿流水线（当前恒为0）
+    output logic        mem_is_nop_o       // MEM阶段是否为空操作（NOP）
 );
 
     // 地址计算（组合逻辑）
-    assign perip_addr_o = {alu_result_i[31:2], 2'b00}; // 强制字对齐
+    assign perip_addr_o = alu_result_i[31:0];
     assign perip_wen_o  = mem_write_i && !addr_exception_o;
     wire [1:0] addr_offset = alu_result_i[1:0]; // 字节地址偏移
     wire [2:0] funct3      = {mem_unsigned_i, mem_size_i}; // 拼接访问类型
@@ -108,5 +109,8 @@ module mem_stage (
     // mem_stall_o：当前为纯组合逻辑读取，无需停顿
     // 保留输出端口（恒为 0），保持接口兼容
     assign mem_stall_o = 1'b0;
+    
+    // MEM 阶段是否为 NOP：如果没有任何内存操作则为 NOP
+    assign mem_is_nop_o = !(mem_exec_i || mem_load_i || mem_store_i);
 
 endmodule

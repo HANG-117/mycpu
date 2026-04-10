@@ -43,7 +43,8 @@ module ex_stage(
     output logic [31:0] ex_rs2_val_o,
     output logic [31:0] ex_fwd_rs1_val_o,
     output logic [31:0] ex_alu_result_o,
-    output logic        ex_alu_zero_o
+    output logic        ex_alu_zero_o,
+    output logic        ex_is_nop_o      // EX阶段是否为空操作（NOP）
 );
     // ALU 操作数选择：0 = 寄存器值，1 = PC / 立即数
     always_comb begin 
@@ -78,6 +79,10 @@ module ex_stage(
     assign ex_wb_sel_o = ex_wb_sel_i;
     assign ex_rs2_val_o = ex_rs2_val_i;
     assign ex_fwd_rs1_val_o = ex_rs1_val_i; // 前递后的 rs1 值（用于分支无符号比较）
+    
+    // EX 阶段是否为 NOP：如果没有任何操作则为 NOP
+    assign ex_is_nop_o = !(ex_exec_i || ex_load_i || ex_store_i || 
+                          ex_branch_i || ex_jump_i);
 
     // 例化 ALU
     alu u_alu(

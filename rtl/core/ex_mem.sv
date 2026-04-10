@@ -3,6 +3,7 @@ module ex_mem_reg(
     input rst,
     input stall_i,
     input flush_i,
+    input valid_i,           // 输入指令是否有效（0 = NOP）
     
     // 数据信号
     input [31:0] ex_mem_pc_i,
@@ -46,7 +47,8 @@ module ex_mem_reg(
     output logic [1:0] ex_mem_mem_size_o,
     output logic [2:0] ex_mem_br_type_o,
     output logic [3:0] ex_mem_alu_op_o,
-    output logic [1:0] ex_mem_wb_sel_o
+    output logic [1:0] ex_mem_wb_sel_o,
+    output logic ex_mem_valid_o     // 当前输出指令是否有效（0 = NOP）
 );
 
     always_ff @(posedge clk or posedge rst) begin
@@ -71,6 +73,7 @@ module ex_mem_reg(
             ex_mem_br_type_o        <= 3'b0;
             ex_mem_alu_op_o         <= 4'b0;
             ex_mem_wb_sel_o         <= 2'b0;
+            ex_mem_valid_o          <= 1'b0;
         end 
         else if (flush_i) begin
             // 冲刷：必须清零写使能信号（rd_valid 和 store）
@@ -85,6 +88,7 @@ module ex_mem_reg(
             ex_mem_pc_o             <= 32'b0;
             ex_mem_alu_result_o     <= 32'b0;
             ex_mem_fwd_rs1_o        <= 32'b0;
+            ex_mem_valid_o          <= 1'b0;
         end 
         else if (!stall_i) begin
             // 正常采样：流水线流动
@@ -107,6 +111,7 @@ module ex_mem_reg(
             ex_mem_br_type_o        <= ex_mem_br_type_i;
             ex_mem_alu_op_o         <= ex_mem_alu_op_i;
             ex_mem_wb_sel_o         <= ex_mem_wb_sel_o_i;
+            ex_mem_valid_o          <= valid_i;
         end
         // stall_i == 1 时保持原值，不进行任何操作
     end

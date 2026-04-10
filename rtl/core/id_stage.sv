@@ -25,10 +25,10 @@ module id_stage(
     output logic [3:0] id_alu_op_o,
     output logic [1:0] id_wb_sel_o,
     output logic id_alu_rs1_sel_o,
-    output logic id_alu_rs2_sel_o
-
+    output logic id_alu_rs2_sel_o,
+    output logic id_is_nop_o     // IDé˜¶æ®µæ˜¯å¦ä¸ºç©ºæ“ä½œï¼ˆNOPï¼‰
 );
-    // Àı»¯Ö¸ÁîÒëÂëÆ÷
+    // ä¾‹åŒ–æŒ‡ä»¤è¯‘ç å™¨
     decoder u_decoder(
         .opcode_i(id_instr_i),
         .exec_o(id_exec_o),
@@ -46,18 +46,22 @@ module id_stage(
         .alu_rs2_sel_o(id_alu_rs2_sel_o)
     );
 
-    // Àı»¯Á¢¼´ÊıÉú³ÉÆ÷
+    // ä¾‹åŒ–ç«‹å³æ•°ç”Ÿæˆå™¨
     imm_gen u_imm_gen(
         .instr_i(id_instr_i),
         .imm_o(id_imm_o)
     );
 
-    // ´ÓÖ¸ÁîÖĞÌáÈ¡¼Ä´æÆ÷×Ö¶Î
+    // ä»æŒ‡ä»¤ä¸­æå–å¯„å­˜å™¨å­—æ®µ
     assign id_rs1_o = id_instr_i[19:15];
     assign id_rs2_o = id_instr_i[24:20];
     assign id_rd_o = id_instr_i[11:7];
-    assign id_br_type_o = id_instr_i[14:12]; // ·ÖÖ§ÀàĞÍ = funct3
+    assign id_br_type_o = id_instr_i[14:12]; // åˆ†æ”¯ç±»å‹ = funct3
     assign id_pc_o = id_pc_i;
     assign id_instr_o = id_instr_i;
+    
+    // ID é˜¶æ®µæ˜¯å¦ä¸º NOPï¼šå¦‚æœæ²¡æœ‰ä»»ä½•æ“ä½œåˆ™ä¸º NOP
+    assign id_is_nop_o = !(id_exec_o || id_load_o || id_store_o || 
+                           id_branch_o || id_jump_o);
 
 endmodule

@@ -1,25 +1,26 @@
 module wbu (
-    // À´×Ô MEM/WB Á÷Ë®Ïß¼Ä´æÆ÷
+    // æ¥è‡ª MEM/WB æµæ°´çº¿å¯„å­˜å™¨
     input  wire [4:0]  wb_rd_i,
     input  wire        wb_rd_valid_i,
-    input  wire [31:0] wb_alu_result_i,  // ALU ¼ÆËã½á¹û
-    input  wire [31:0] wb_mem_result_i,  // Load Êı¾İ
-    input  wire [31:0] wb_pc_plus4_i,    // PC+4£¨JAL/JALR ·µ»ØµØÖ·£©
-    input  wire [1:0]  wb_sel_i,         // Ğ´»ØÑ¡Ôñ£º2'b00=ALU£¬2'b01=MEM£¬2'b10=PC+4
+    input  wire [31:0] wb_alu_result_i,  // ALU è®¡ç®—ç»“æœ
+    input  wire [31:0] wb_mem_result_i,  // Load æ•°æ®
+    input  wire [31:0] wb_pc_plus4_i,    // PC+4ï¼ˆJAL/JALR è¿”å›åœ°å€ï¼‰
+    input  wire [1:0]  wb_sel_i,         // å†™å›é€‰æ‹©ï¼š2'b00=ALUï¼Œ2'b01=MEMï¼Œ2'b10=PC+4
 
-    // Ğ´»Ø¼Ä´æÆ÷¶Ñ
-    output wire [4:0]  reg_rd_addr_o,    // Ä¿µÄ¼Ä´æÆ÷µØÖ·
-    output wire        reg_rd_wen_o,     // ¼Ä´æÆ÷Ğ´Ê¹ÄÜ
-    output wire [31:0] reg_rd_wdata_o    // Ğ´»ØÊı¾İ
+    // å†™å›å¯„å­˜å™¨å †
+    output wire [4:0]  reg_rd_addr_o,    // ç›®çš„å¯„å­˜å™¨åœ°å€
+    output wire        reg_rd_wen_o,     // å¯„å­˜å™¨å†™ä½¿èƒ½
+    output wire [31:0] reg_rd_wdata_o,   // å†™å›æ•°æ®
+    output logic       wb_is_nop_o       // WBé˜¶æ®µæ˜¯å¦ä¸ºç©ºæ“ä½œï¼ˆNOPï¼‰
 );
 
-    // Ğ´»ØÊı¾İ¶àÂ·Ñ¡Ôñ
+    // å†™å›æ•°æ®å¤šè·¯é€‰æ‹©
     reg [31:0] wb_data;
     always @(*) begin
         case (wb_sel_i)
-            2'b00:   wb_data = wb_alu_result_i;  // R/I/S/U ĞÍÖ¸Áî£ºĞ´»Ø ALU ½á¹û
-            2'b01:   wb_data = wb_mem_result_i;  // Load Ö¸Áî£ºĞ´»ØÄÚ´æÊı¾İ
-            2'b10:   wb_data = wb_pc_plus4_i;    // JAL / JALR£ºĞ´»Ø PC+4£¨·µ»ØµØÖ·£©
+            2'b00:   wb_data = wb_alu_result_i;  // R/I/S/U å‹æŒ‡ä»¤ï¼šå†™å› ALU ç»“æœ
+            2'b01:   wb_data = wb_mem_result_i;  // Load æŒ‡ä»¤ï¼šå†™å›å†…å­˜æ•°æ®
+            2'b10:   wb_data = wb_pc_plus4_i;    // JAL / JALRï¼šå†™å› PC+4ï¼ˆè¿”å›åœ°å€ï¼‰
             default: wb_data = wb_alu_result_i;
         endcase
     end
@@ -27,5 +28,8 @@ module wbu (
     assign reg_rd_addr_o  = wb_rd_i;
     assign reg_rd_wen_o   = wb_rd_valid_i;
     assign reg_rd_wdata_o = wb_data;
+    
+    // WB é˜¶æ®µæ˜¯å¦ä¸º NOPï¼šå¦‚æœä¸éœ€è¦å†™å›å¯„å­˜å™¨åˆ™ä¸º NOP
+    assign wb_is_nop_o = !wb_rd_valid_i;
 
 endmodule
