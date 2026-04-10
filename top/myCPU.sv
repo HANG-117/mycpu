@@ -8,7 +8,7 @@ module myCPU(
     output        perip_wen,
     output [1:0]  perip_mask,
     output [31:0] perip_wdata,
-    input  [31:0] perip_rdata,
+    input  [31:0] perip_rdata
     
     
 );
