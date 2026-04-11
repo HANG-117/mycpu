@@ -50,7 +50,7 @@ module mem_stage (
 
     // perip_mask_o：直接等于 funct3[1:0]（即 mem_size_i），由 decoder 编码决定写入方式
     // 00=SB（字节），01=SH（半字），10=SW（字）
-    assign perip_mask_o = (mem_write_i && !addr_exception_o) ? funct3[1:0] : 2'b00;
+    assign perip_mask_o =funct3[1:0];
 
     // Store 写数据生成（字节/半字需复制填充整个字）
     always @(*) begin
@@ -69,40 +69,7 @@ module mem_stage (
     always @(*) begin
         mem_result_o = 32'b0;
         if (mem_read_i && !addr_exception_o) begin
-            case (funct3)
-                3'b000: begin // LB：有符号字节加载
-                    case (addr_offset)
-                        2'b00: mem_result_o = {{24{perip_rdata_i[7]}},  perip_rdata_i[7:0]};
-                        2'b01: mem_result_o = {{24{perip_rdata_i[15]}}, perip_rdata_i[15:8]};
-                        2'b10: mem_result_o = {{24{perip_rdata_i[23]}}, perip_rdata_i[23:16]};
-                        2'b11: mem_result_o = {{24{perip_rdata_i[31]}}, perip_rdata_i[31:24]};
-                    endcase
-                end
-                3'b001: begin // LH：有符号半字加载
-                    case (addr_offset[1])
-                        1'b0: mem_result_o = {{16{perip_rdata_i[15]}}, perip_rdata_i[15:0]};
-                        1'b1: mem_result_o = {{16{perip_rdata_i[31]}}, perip_rdata_i[31:16]};
-                    endcase
-                end
-                3'b010: begin // LW：字加载
-                    mem_result_o = perip_rdata_i;
-                end
-                3'b100: begin // LBU：无符号字节加载
-                    case (addr_offset)
-                        2'b00: mem_result_o = {24'b0, perip_rdata_i[7:0]};
-                        2'b01: mem_result_o = {24'b0, perip_rdata_i[15:8]};
-                        2'b10: mem_result_o = {24'b0, perip_rdata_i[23:16]};
-                        2'b11: mem_result_o = {24'b0, perip_rdata_i[31:24]};
-                    endcase
-                end
-                3'b101: begin // LHU：无符号半字加载
-                    case (addr_offset[1])
-                        1'b0: mem_result_o = {16'b0, perip_rdata_i[15:0]};
-                        1'b1: mem_result_o = {16'b0, perip_rdata_i[31:16]};
-                    endcase
-                end
-                default: mem_result_o = 32'b0;
-            endcase
+            mem_result_o = perip_rdata_i;    
         end
     end
 

@@ -9,7 +9,7 @@ module regfile (
     output [31:0] reg_rs2_rdata  // 读端口2 输出数据
 );
     // 使用纯SystemVerilog实现的寄存器堆（分布式LUT RAM）
-    riscv_regfile u_regfile(
+    riscv_xilinx_2r1w u_regfile(
         .clk_i           (clk),
         .reg_rd_wen_i    (reg_rd_wen),
         .reg_rd_addr_i   (reg_rd_addr),
