@@ -118,7 +118,6 @@ logic        ex_mem_valid;          // EX/MEM 流水线有效信号
 // ============================================================
 logic [31:0] mem_result_w;        // Load 数据
 logic        mem_stall_w;         // LSU 停顿请求
-logic        mem_addr_exc_w;      // 地址异常标志
 logic        mem_is_nop;           // MEM 阶段是NOP
 
 // ============================================================
@@ -456,7 +455,6 @@ mem_stage u_mem_stage(
     .perip_rdata_i  (perip_rdata),
 
     .mem_result_o   (mem_result_w),
-    .addr_exception_o (mem_addr_exc_w),
     .mem_stall_o    (mem_stall_w),
     .mem_is_nop_o   (mem_is_nop)
 );
