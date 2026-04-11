@@ -58,8 +58,8 @@ module dram_driver(
                 endcase
             2'b01: // lh/lhu
                 case (offset[1])
-                    1'b0:  dout = {24'b0, dram_rdata_raw[15:0]};
-                    1'b1:  dout = {24'b0, dram_rdata_raw[31:16]};
+                    1'b0:  dout = {16'b0, dram_rdata_raw[15:0]};
+                    1'b1:  dout = {16'b0, dram_rdata_raw[31:16]};
                 endcase
             2'b10: dout = dram_rdata_raw;
             default: dout = 0;
