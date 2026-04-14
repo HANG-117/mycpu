@@ -14,30 +14,36 @@ module myCPU(
 );
 
 // ============================================================
-// æ§åˆ¶ä¿¡å·ï¼ˆæ¥è‡ª control æ¨¡å—ï¼‰
+// ¿ØÖÆĞÅºÅ£¨À´×ÔcontrolÄ£¿é£©
 // ============================================================
-logic [1:0] fwd_a, fwd_b;        // æ•°æ®å‰é€’é€‰æ‹©
-logic pc_hold;                    // PC æš‚åœ
+logic [1:0] fwd_a, fwd_b;        // Êı¾İ×ª·¢Ñ¡Ôñ
+logic pc_hold;                    // PC ÔİÍ£
 logic if_id_hold, id_ex_hold, ex_mem_hold;
 logic if_id_flush, id_ex_flush, mem_wb_flush;
 
 // ============================================================
-// IF é˜¶æ®µä¿¡å·
+// IF ½×¶ÎĞÅºÅ
 // ============================================================
 logic [31:0] pc_curr;
 logic [31:0] pc_target_w;
-logic        pc_sel_w;            // 1 = è·³è½¬/åˆ†æ”¯
+logic        pc_sel_w;            // 1 = Ìø×ª/·ÖÖ§
 
 logic [31:0] if_pc;
 logic [31:0] if_instr;
-logic        if_is_nop;           // IF é˜¶æ®µæ˜¯NOP
+logic        if_is_nop;           // IF ½×¶ÎÊÇ·ñÎªNOP
 
 logic [31:0] if_id_pc;
 logic [31:0] if_id_instr;
-logic        if_id_valid;         // IF/ID æµæ°´çº¿æœ‰æ•ˆä¿¡å· åˆ¤æ–­if_id_valid=1'b1è¡¨ç¤ºå½“å‰IF/IDå¯„å­˜å™¨ä¸­çš„æŒ‡ä»¤æœ‰æ•ˆï¼ˆéé€šè¿‡flashæˆ–è€…stalläº§ç”Ÿçš„NOPï¼‰
+logic        if_id_valid;         // IF/ID Á÷Ë®ÏßÓĞĞ§ĞÅºÅ£ºÅĞ¶Ïif_id_valid=1±íÊ¾µ±Ç°IF/ID¼Ä´æÆ÷ÖĞµÄÖ¸ÁîÓĞĞ§£¨·ÇÍ¨¹ıflush»òstall²úÉúµÄNOP£©
+
+// ================= ĞÂÔö£º¶¯Ì¬·ÖÖ§Ô¤²âÁ¬ÏßÉùÃ÷ =================
+logic        if_pred_taken, if_id_pred_taken, id_ex_pred_taken;
+logic [31:0] if_pred_target, if_id_pred_target, id_ex_pred_target;
+logic        ex_mispredict;
+// ==============================================================
 
 // ============================================================
-// ID é˜¶æ®µä¿¡å·ï¼ˆid_stage è¾“å‡º â†’ id_ex_reg è¾“å…¥ç«¯ï¼‰
+// ID ½×¶ÎĞÅºÅ£¨Id_stage Êä³ö ¡ú id_ex_reg ÊäÈë¶Ë£©
 // ============================================================
 logic [31:0] id_pc;
 logic [31:0] id_instr;
@@ -52,11 +58,11 @@ logic [2:0]  id_br_type;
 logic [3:0]  id_alu_op;
 logic        id_alu_rs1_sel, id_alu_rs2_sel;
 logic [1:0]  id_wb_sel;
-logic        id_is_nop;            // ID é˜¶æ®µæ˜¯NOP
+logic        id_is_nop;            // ID ½×¶ÎÊÇ·ñÎªNOP
 
 
 // ============================================================
-// ID/EX å¯„å­˜å™¨è¾“å‡ºï¼ˆâ†’ EX é˜¶æ®µè¾“å…¥ï¼‰
+// ID/EX ¼Ä´æÆ÷Êä³ö£¨¡ú EX ½×¶ÎÊäÈë£©
 // ============================================================
 logic [31:0] id_ex_pc,   id_ex_instr;
 logic [4:0]  id_ex_rs1,  id_ex_rs2,   id_ex_rd;
@@ -71,10 +77,10 @@ logic [3:0]  id_ex_alu_op;
 logic [1:0]  id_ex_wb_sel;
 logic [31:0] id_ex_rs1_val, id_ex_rs2_val;
 logic        id_ex_alu_rs1_sel, id_ex_alu_rs2_sel;
-logic        id_ex_valid;          // ID/EX æµæ°´çº¿æœ‰æ•ˆä¿¡å·
+logic        id_ex_valid;          // ID/EX Á÷Ë®ÏßÓĞĞ§ĞÅºÅ
 
 // ============================================================
-// EX é˜¶æ®µä¿¡å·ï¼ˆex_stage è¾“å‡ºï¼‰
+// EX ½×¶ÎĞÅºÅ£¨Ex_stage Êä³ö£©
 // ============================================================
 logic [31:0] ex_pc,   ex_instr;
 logic [4:0]  ex_rd;
@@ -88,19 +94,19 @@ logic [2:0]  ex_br_type;
 logic [3:0]  ex_alu_op;
 logic [1:0]  ex_wb_sel;
 logic [31:0] ex_alu_rs1,   ex_alu_rs2;
-logic [31:0] ex_rs2_val;       // Store ä½¿ç”¨
-logic [31:0] ex_fwd_rs1_val;   // å‰é€’åçš„ rs1 å€¼ï¼ˆç”¨äºåˆ†æ”¯æ— ç¬¦å·æ¯”è¾ƒï¼‰
+logic [31:0] ex_rs2_val;       // ´æ´¢Ê¹ÓÃ
+logic [31:0] ex_fwd_rs1_val;   // ×ª·¢ºóµÄ rs1 Öµ£¨ÓÃÓÚ·ÖÖ§ÎŞ·ûºÅ±È½Ï£©
 logic [31:0] ex_alu_result;
 logic        ex_alu_zero;
-logic        ex_is_nop;             // EX é˜¶æ®µæ˜¯NOP
+logic        ex_is_nop;             // EX ½×¶ÎÊÇ·ñÎªNOP
 
 // ============================================================
-// EX/MEM æµæ°´çº¿å¯„å­˜å™¨è¾“å‡ºï¼ˆâ†’ MEM é˜¶æ®µè¾“å…¥ï¼‰
+// EX/MEM Á÷Ë®Ïß¼Ä´æÆ÷Êä³ö£¨¡ú MEM ½×¶ÎÊäÈë£©
 // ============================================================
 logic [31:0] ex_mem_pc,   ex_mem_instr;
 logic [31:0] ex_mem_alu_result;
 logic [31:0] ex_mem_rs2_val;
-logic [31:0] ex_mem_fwd_rs1;   // å‰é€’åçš„ rs1 å€¼ï¼ˆç”¨äºåˆ†æ”¯æ— ç¬¦å·æ¯”è¾ƒï¼‰
+logic [31:0] ex_mem_fwd_rs1;   // ×ª·¢ºóµÄ rs1 Öµ£¨ÓÃÓÚ·ÖÖ§ÎŞ·ûºÅ±È½Ï£©
 logic [4:0]  ex_mem_rd;
 logic [31:0] ex_mem_imm;
 logic        ex_mem_exec, ex_mem_load, ex_mem_store, ex_mem_branch;
@@ -111,17 +117,17 @@ logic [1:0]  ex_mem_mem_size;
 logic [2:0]  ex_mem_br_type;
 logic [3:0]  ex_mem_alu_op;
 logic [1:0]  ex_mem_wb_sel;
-logic        ex_mem_valid;          // EX/MEM æµæ°´çº¿æœ‰æ•ˆä¿¡å·
+logic        ex_mem_valid;          // EX/MEM Á÷Ë®ÏßÓĞĞ§ĞÅºÅ
 
 // ============================================================
-// MEM é˜¶æ®µä¿¡å·ï¼ˆmem_stage è¾“å‡ºï¼‰
+// MEM ½×¶ÎĞÅºÅ£¨Mem_stage Êä³ö£©
 // ============================================================
-logic [31:0] mem_result_w;        // Load æ•°æ®
-logic        mem_stall_w;         // LSU åœé¡¿è¯·æ±‚
-logic        mem_is_nop;           // MEM é˜¶æ®µæ˜¯NOP
+logic [31:0] mem_result_w;        // ¼ÓÔØÊı¾İ
+logic        mem_stall_w;         // LSU ÔİÍ£ÇëÇó
+logic        mem_is_nop;           // MEM ½×¶ÎÊÇ·ñÎªNOP
 
 // ============================================================
-// MEM/WB æµæ°´çº¿å¯„å­˜å™¨è¾“å‡ºï¼ˆâ†’ WBU è¾“å…¥ï¼‰
+// MEM/WB Á÷Ë®Ïß¼Ä´æÆ÷Êä³ö£¨¡ú WBU ÊäÈë£©
 // ============================================================
 logic [31:0] mem_wb_pc;
 logic [31:0] mem_wb_instr;
@@ -132,72 +138,101 @@ logic [31:0] mem_wb_mem_result;
 logic [31:0] mem_wb_pc_plus4;
 logic [1:0]  mem_wb_wb_sel;
 logic        mem_wb_load;
-logic        mem_wb_valid;          // MEM/WB æµæ°´çº¿æœ‰æ•ˆä¿¡å·
+logic        mem_wb_valid;          // MEM/WB Á÷Ë®ÏßÓĞĞ§ĞÅºÅ
 
 // ============================================================
-// WBU è¾“å‡ºï¼ˆâ†’ å¯„å­˜å™¨å †ï¼‰
+// WBU Êä³ö£¨¡ú ¼Ä´æÆ÷¶Ñ£©
 // ============================================================
 logic [4:0]  wb_rd_addr;
 logic        wb_rd_wen;
 logic [31:0] wb_rd_wdata;
-logic        wb_is_nop;             // WB é˜¶æ®µæ˜¯NOP
+logic        wb_is_nop;             // WB ½×¶ÎÊÇ·ñÎªNOP
 
 // ============================================================
-// å¯„å­˜å™¨å †ç«¯å£
+// ¼Ä´æÆ÷¶Ñ¶Ë¿Ú
 // ============================================================
 logic [31:0] reg_rdata1, reg_rdata2;
 
 // ============================================================
-// åˆ†æ”¯/è·³è½¬ç›®æ ‡åœ°å€è®¡ç®—ï¼ˆåœ¨ EX çº§åˆ¤æ–­æ˜¯å¦è·³è½¬ï¼‰
+// ·ÖÖ§/Ìø×ªÄ¿±êµØÖ·¼ÆËã Óë ¶¯Ì¬·ÖÖ§Ô¤²â¾À´íÂß¼­
 // ============================================================
-// ä½¿ç”¨ EX çº§åˆ¤æ–­ï¼ˆALU åœ¨å½“å‰å‘¨æœŸè®¡ç®—å®Œæˆï¼‰
-// Branch_Takenï¼šåˆ†æ”¯ç¡®å®è·³è½¬ or è·³è½¬æŒ‡ä»¤å‘ç”Ÿ
+
+// µÚÒ»²¿·Ö£º±£ÁôµÄÔ­Âß¼­ ¡ª¡ª ·ÖÖ§/Ìø×ªÊµ¼Ê½á¹ûÅĞ¶¨£¨²ÃÅĞÔ±£©
+// Ê¹ÓÃ EX ¼¶ÅĞ¶Ï£¨ALU ÔÚµ±Ç°ÖÜÆÚ¼ÆËãÍê³É£©
 logic branch_taken_w;
 
-// åˆ†æ”¯æ¡ä»¶åˆ¤æ–­ï¼ŒALU å¯¹åˆ†æ”¯æŒ‡ä»¤æ‰§è¡Œ SUB(rs1-rs2)
-// é¢„å…ˆæå–å…³é”®ä½ï¼Œè§„é¿ iverilog always_comb bit-select é™åˆ¶
-wire        br_result_msb  = ex_alu_result[31];    // SUB ç»“æœç¬¦å·ä½
-wire        br_result_zero = (ex_alu_result == 32'b0); // BEQ/BNE åˆ¤æ–­
-// BLTU/BGEU æ— ç¬¦å·æ¯”è¾ƒï¼šrs1_us < rs2_us
-// ä½¿ç”¨ ex_fwd_rs1_valï¼ˆEX çº§å‰é€’åçš„ rs1ï¼‰å’Œ ex_rs2_val åšæ— ç¬¦å·æ¯”è¾ƒ
-wire        br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val)); // rs1 < rs2 (unsigned)
-
-assign pc_sel_w = branch_taken_w;
+// ·ÖÖ§Ìõ¼şÅĞ¶Ï£ºALU ¶Ô·ÖÖ§Ö¸ÁîÖ´ĞĞ SUB(rs1-rs2)
+wire        br_result_msb  = ex_alu_result[31];          // SUB ½á¹û·ûºÅÎ»
+wire        br_result_zero = (ex_alu_result == 32'b0);   // BEQ/BNE ÅĞ¶Ï
+// BLTU/BGEU ÎŞ·ûºÅ±È½Ï£ºrs1_us < rs2_us
+wire        br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val)); 
 
 always_comb begin
     branch_taken_w = 1'b0;
     if (ex_jump) begin
-        branch_taken_w = 1'b1;                              // JAL / JALR æ— æ¡ä»¶è·³è½¬
+        branch_taken_w = 1'b1;                              // JAL / JALR ÎŞÌõ¼ş±ØÌø
     end else if (ex_branch) begin
         case (ex_br_type)
-            3'b000: branch_taken_w = br_result_zero;        // BEQï¼šrs1 == rs2
-            3'b001: branch_taken_w = !br_result_zero;       // BNEï¼šrs1 != rs2
-            3'b100: branch_taken_w = br_result_msb;         // BLT æœ‰ç¬¦å·ï¼šresult[31]=1 è¡¨ç¤º rs1 < rs2
-            3'b101: branch_taken_w = !br_result_msb;        // BGE æœ‰ç¬¦å·ï¼šrs1 >= rs2
-            3'b110: branch_taken_w = br_result_ltu;         // BLTU æ— ç¬¦å·ï¼šrs1 < rs2
-            3'b111: branch_taken_w = !br_result_ltu;        // BGEU æ— ç¬¦å·ï¼šrs1 >= rs2
+            3'b000: branch_taken_w = br_result_zero;        // BEQ£ºrs1 == rs2
+            3'b001: branch_taken_w = !br_result_zero;       // BNE£ºrs1 != rs2
+            3'b100: branch_taken_w = br_result_msb;         // BLT ÓĞ·ûºÅ
+            3'b101: branch_taken_w = !br_result_msb;        // BGE ÓĞ·ûºÅ
+            3'b110: branch_taken_w = br_result_ltu;         // BLTU ÎŞ·ûºÅ
+            3'b111: branch_taken_w = !br_result_ltu;        // BGEU ÎŞ·ûºÅ
             default: branch_taken_w = 1'b0;
         endcase
     end
 end
-// è·³è½¬ç›®æ ‡åœ°å€è®¡ç®—ï¼š
-//   JAL/JALRï¼šALU å·²è®¡ç®—å¥½ï¼ˆPC+imm æˆ– rs1+immï¼‰ï¼Œæ”¾åœ¨ ex_alu_result
-//   Branch   ï¼šç›®æ ‡ = PC + immï¼ˆALU åšçš„æ˜¯ rs1-rs2 ç”¨äºæ¡ä»¶åˆ¤æ–­ï¼‰
+
+// Ìø×ªÄ¿±êµØÖ·¼ÆËã£º
 wire [31:0] branch_target = ex_pc + ex_imm;
-assign pc_target_w = ex_jump ? ex_alu_result : branch_target;
+// ¡¾¸Ä¶¯×¢Òâ¡¿£ºÔ­À´µÄÃû×Ö½Ğ pc_target_w£¬ÏÖÔÚ¸ÄÃûÎª ex_actual_target_w¡£
+// Õâ¸ö±äÁ¿×¨ÃÅ´ú±í EX ½×¶ÎËã³öÀ´µÄ¡°ÕæÊµÓ¦ÌøµØÖ·¡±¡£
+wire [31:0] ex_actual_target_w = ex_jump ? ex_alu_result : branch_target;
+
+// 1. ²ğ½â 32 Î»µØÖ·±È½Ï£¬¼õÉÙÂß¼­²ã¼¶
+wire target_match = (ex_actual_target_w == id_ex_pred_target);
+assign ex_mispredict = (ex_branch || ex_jump) && 
+                       ( (branch_taken_w != id_ex_pred_taken) || 
+                         (branch_taken_w && !target_match) );
+
+// 2. Ô¤¼ÆËã»Ö¸´ PC£¬±ÜÃâÔÚ¸´ÔÓÅĞ¶Ïºó½øĞĞ¼Ó·¨ÔËËã
+wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
+wire [31:0] ex_recovery_pc = branch_taken_w ? ex_actual_target_w : ex_pc_plus4;
+
+// 3. Ô¤¼ÆËã²¢ĞĞÊ¹ÄÜĞÅºÅ
+wire sel_recovery = ex_mispredict;
+wire sel_predict  = !ex_mispredict && if_pred_taken;
+
+logic [31:0] pc_target_w_mux;
+
+always_comb begin
+    // ½«¶à²ã if-else ±âÆ½»¯£¬¼õÉÙ LUT ¼¶Áª
+    pc_sel_w = sel_recovery | sel_predict;
+    
+    if (sel_recovery) begin
+        pc_target_w_mux = ex_recovery_pc;
+    end else if (sel_predict) begin
+        pc_target_w_mux = if_pred_target;
+    end else begin
+        pc_target_w_mux = 32'b0; 
+    end
+end
+
+assign pc_target_w = pc_target_w_mux;
 
 // ============================================================
-// æ•°æ®å‰é€’ï¼šEX é˜¶æ®µ rs1/rs2 å®é™…ä½¿ç”¨å€¼
+// Êı¾İ×ª·¢£ºEX½×¶Îrs1/rs2Êµ¼ÊÊ¹ÓÃÖµ
 // ============================================================
-// wb_rd_wdata æ¥è‡ª WBUï¼ˆMEM/WB çº§å†™å›æ•°æ®ï¼‰
-// ex_mem_alu_result æ¥è‡ª EX/MEM çº§
+// wb_rd_wdata À´×ÔWBU£¨MEM/WB¼¶Ğ´»ØÊı¾İ£©
+// ex_mem_alu_result À´×ÔEX/MEM¼¶
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
 always_comb begin
     case (fwd_a)
-        2'b10:   fwd_rs1_val = ex_mem_alu_result; // EX/MEM å‰é€’ï¼ˆæ›´æ–°çš„æ•°æ®ä¼˜å…ˆï¼‰
-        2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB å‰é€’
-        default: fwd_rs1_val = id_ex_rs1_val;      // ä½¿ç”¨å¯„å­˜å™¨å †è¯»å‡ºå€¼
+        2'b10:   fwd_rs1_val = ex_mem_alu_result; // EX/MEM ×ª·¢£¨¸üĞÂÊı¾İÓÅÏÈ£©
+        2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB ×ª·¢
+        default: fwd_rs1_val = id_ex_rs1_val;      // Ê¹ÓÃ¼Ä´æÆ÷¶Ñ¶Á³öÖµ
     endcase
     case (fwd_b)
         2'b10:   fwd_rs2_val = ex_mem_alu_result;
@@ -207,10 +242,10 @@ always_comb begin
 end
 
 // ============================================================
-// æ¨¡å—ä¾‹åŒ–
+// Ä£¿éÀı»¯
 // ============================================================
 
-// --- PC å¯„å­˜å™¨ ---
+// --- PC ¼Ä´æÆ÷ ---
 pc_reg u_pc_reg(
     .clk        (cpu_clk),
     .rst        (cpu_rst),
@@ -220,7 +255,7 @@ pc_reg u_pc_reg(
     .pc_curr_o  (pc_curr)
 );
 
-// --- IF å–æŒ‡é˜¶æ®µ ---
+// --- IF È¡Ö¸½×¶Î ---
 if_stage u_if_stage(
     .pc_from_reg_i  (pc_curr),
     .if_pc_o        (if_pc),
@@ -230,21 +265,28 @@ if_stage u_if_stage(
     .if_is_nop_o    (if_is_nop)
 );
 
-// --- IF/ID æµæ°´çº¿å¯„å­˜å™¨ ---
+// --- IF/ID Á÷Ë®Ïß¼Ä´æÆ÷ ---
 if_id_reg u_if_id_reg(
     .clk          (cpu_clk),
     .rst          (cpu_rst),
     .stall_i      (if_id_hold),
     .flush_i      (if_id_flush),
-    .valid_i      (!if_is_nop),      // IF é˜¶æ®µæœ‰æ•ˆæ—¶ä¸º 1
+    .valid_i      (!if_is_nop),      // IF½×¶ÎÓĞĞ§Ê±Îª1
     .if_pc_i      (if_pc),
     .if_id_pc_o   (if_id_pc),
     .if_instr_i   (if_instr),
     .if_id_instr_o(if_id_instr),
-    .if_id_valid_o(if_id_valid)
+    .if_id_valid_o(if_id_valid),
+    
+    // ================= ĞÂÔöÔ¤²âĞÅºÅÁ¬Ïß =================
+    .if_pred_taken_i    (if_pred_taken),
+    .if_pred_target_i   (if_pred_target),
+    .if_id_pred_taken_o (if_id_pred_taken),
+    .if_id_pred_target_o(if_id_pred_target)
+    // ====================================================
 );
 
-// --- ID è¯‘ç é˜¶æ®µ ---
+// --- ID ÒëÂë½×¶Î ---
 id_stage u_id_stage(
     .id_pc_i            (if_id_pc),
     .id_instr_i         (if_id_instr),
@@ -271,13 +313,13 @@ id_stage u_id_stage(
     .id_is_nop_o        (id_is_nop)
 );
 
-// --- ID/EX æµæ°´çº¿å¯„å­˜å™¨ ---
+// --- ID/EX Á÷Ë®Ïß¼Ä´æÆ÷ ---
 id_ex_reg u_id_ex_reg(
     .clk                    (cpu_clk),
     .rst                    (cpu_rst),
     .stall_i                (id_ex_hold),
     .flush_i                (id_ex_flush),
-    .valid_i                (if_id_valid),  // ä¸Šä¸€çº§æœ‰æ•ˆä¸”å½“å‰ä¸ºé NOP
+    .valid_i                (if_id_valid),  // ÉÏÒ»¼¶ÓĞĞ§ÇÒµ±Ç°Îª·ÇNOP
     .id_ex_pc_i             (id_pc),
     .id_ex_instr_i          (id_instr),
     .id_ex_rs1_i            (id_rs1),
@@ -300,6 +342,11 @@ id_ex_reg u_id_ex_reg(
     .id_ex_rs2_val_i        (reg_rdata2),
     .id_ex_alu_rs1_sel_i    (id_alu_rs1_sel),
     .id_ex_alu_rs2_sel_i    (id_alu_rs2_sel),
+    
+    // ================= ½ÓÊÕ IF/ID ´«À´µÄÔ¤²âĞÅºÅ =================
+    .id_pred_taken_i        (if_id_pred_taken),
+    .id_pred_target_i       (if_id_pred_target),
+    // =============================================================
 
     .id_ex_pc_o             (id_ex_pc),
     .id_ex_instr_o          (id_ex_instr),
@@ -323,10 +370,15 @@ id_ex_reg u_id_ex_reg(
     .id_ex_rs2_val_o        (id_ex_rs2_val),
     .id_ex_alu_rs1_sel_o    (id_ex_alu_rs1_sel),
     .id_ex_alu_rs2_sel_o    (id_ex_alu_rs2_sel),
-    .id_ex_valid_o          (id_ex_valid)
+    .id_ex_valid_o          (id_ex_valid),
+    
+    // ================= Êä³öÔ¤²âĞÅºÅ¸ø EX ¼¶ =======================
+    .id_ex_pred_taken_o     (id_ex_pred_taken),
+    .id_ex_pred_target_o    (id_ex_pred_target)
+    // ==============================================================
 );
 
-// --- EX æ‰§è¡Œé˜¶æ®µ ---
+// --- EX Ö´ĞĞ½×¶Î ---
 ex_stage u_ex_stage(
     .ex_pc_i            (id_ex_pc),
     .ex_instr_i         (id_ex_instr),
@@ -348,7 +400,7 @@ ex_stage u_ex_stage(
     .ex_wb_sel_i        (id_ex_wb_sel),
     .ex_alu_rs1_sel_i   (id_ex_alu_rs1_sel),
     .ex_alu_rs2_sel_i   (id_ex_alu_rs2_sel),
-    // å‰é€’åçš„ rs1/rs2 å®é™…å€¼
+    // ×ª·¢ºóµÄrs1/rs2Êµ¼ÊÖµ
     .ex_rs1_val_i       (fwd_rs1_val),
     .ex_rs2_val_i       (fwd_rs2_val),
 
@@ -377,15 +429,15 @@ ex_stage u_ex_stage(
     .ex_is_nop_o        (ex_is_nop)
 );
 
-// --- EX/MEM æµæ°´çº¿å¯„å­˜å™¨ ---
-// æ³¨æ„ï¼šåˆ†æ”¯åœ¨ EX çº§åˆ¤æ–­ï¼Œæ‰€ä»¥å½“åˆ†æ”¯å‘ç”Ÿæ—¶ï¼ŒEX çº§çš„æŒ‡ä»¤ä¸åº”è¿›å…¥ MEM çº§
-// å› æ­¤ EX/MEM éœ€è¦å†²åˆ·
+// --- EX/MEM Á÷Ë®Ïß¼Ä´æÆ÷ ---
+// ×¢Òâ£º·ÖÖ§ÔÚEX¼¶ÅĞ¶Ï£¬ËùÒÔµ±·ÖÖ§·¢ÉúÊ±£¬EX¼¶µÄÖ¸Áî²»Ó¦½øÈëMEM¼¶
+// Òò´ËEX/MEMĞèÒªË¢ĞÂ
 ex_mem_reg u_ex_mem_reg(
     .clk                    (cpu_clk),
     .rst                    (cpu_rst),
     .stall_i                (ex_mem_hold),
-    .flush_i                (1'b0),          // åˆ†æ”¯å‘ç”Ÿæ—¶å†²åˆ· EX/MEM
-    .valid_i                (id_ex_valid),  // ä¸Šä¸€çº§æœ‰æ•ˆä¸”å½“å‰ä¸ºé NOP
+    .flush_i                (1'b0),          // ·ÖÖ§·¢ÉúÊ±Ë¢ĞÂEX/MEM
+    .valid_i                (id_ex_valid),  // ÉÏÒ»¼¶ÓĞĞ§ÇÒµ±Ç°Îª·ÇNOP
     .ex_mem_pc_i            (ex_pc),
     .ex_mem_instr_i         (ex_instr),
     .ex_mem_alu_result_i    (ex_alu_result),
@@ -401,7 +453,7 @@ ex_mem_reg u_ex_mem_reg(
     .ex_mem_jump_i          (ex_jump),
     .ex_mem_jump_base_rs1_i (ex_jump_base_rs1),
     .ex_mem_mem_unsigned_i  (ex_mem_unsigned),
-    .ex_mem_mem_size_i      (ex_mem_size),
+    .ex_mem_mem_size_i      (ex_mem_mem_size),
     .ex_mem_br_type_i       (ex_br_type),
     .ex_mem_alu_op_i        (ex_alu_op),
     .ex_mem_wb_sel_o_i      (ex_wb_sel),
@@ -428,7 +480,7 @@ ex_mem_reg u_ex_mem_reg(
     .ex_mem_valid_o         (ex_mem_valid)
 );
 
-// --- MEM å­˜å–é˜¶æ®µ ---
+// --- MEM ´æÈ¡½×¶Î ---
 mem_stage u_mem_stage(
     .clk            (cpu_clk),
     .rst            (cpu_rst),
@@ -459,13 +511,13 @@ mem_stage u_mem_stage(
     .mem_is_nop_o   (mem_is_nop)
 );
 
-// --- MEM/WB æµæ°´çº¿å¯„å­˜å™¨ ---
+// --- MEM/WB Á÷Ë®Ïß¼Ä´æÆ÷ ---
 mem_wb_reg u_mem_wb_reg(
     .clk                (cpu_clk),
     .rst                (cpu_rst),
     .stall_i            (mem_stall_w),
     .flush_i            (mem_wb_flush),
-    .valid_i            (ex_mem_valid),  // ä¸Šä¸€çº§æœ‰æ•ˆä¸”å½“å‰ä¸ºé NOP
+    .valid_i            (ex_mem_valid),  // ÉÏÒ»¼¶ÓĞĞ§ÇÒµ±Ç°Îª·ÇNOP
     .mem_wb_pc_i        (ex_mem_pc),
     .mem_wb_instr_i     (ex_mem_instr),
     .mem_wb_rd_i        (ex_mem_rd),
@@ -488,7 +540,7 @@ mem_wb_reg u_mem_wb_reg(
     .mem_wb_valid_o     (mem_wb_valid)
 );
 
-// --- WBU å†™å›å•å…ƒ ---
+// --- WBU Ğ´»Øµ¥Ôª ---
 wbu u_wbu(
     .wb_rd_i         (mem_wb_rd),
     .wb_rd_valid_i   (mem_wb_rd_valid),
@@ -503,7 +555,7 @@ wbu u_wbu(
     .wb_is_nop_o     (wb_is_nop)
 );
 
-// --- å¯„å­˜å™¨å † ---
+// --- ¼Ä´æÆ÷¶Ñ ---
 regfile u_regfile(
     .clk           (cpu_clk),
     .reg_rd_wen    (wb_rd_wen),
@@ -515,25 +567,45 @@ regfile u_regfile(
     .reg_rs2_rdata (reg_rdata2)
 );
 
+// --- ·ÖÖ§Ô¤²âÆ÷Ä£¿éÀı»¯ (´óÄÔ) ---
+branch_predictor u_bp (
+    .clk                (cpu_clk),
+    .rst                (cpu_rst),
 
-// --- æµæ°´çº¿æ§åˆ¶å™¨ï¼ˆå†’é™©æ£€æµ‹ + æ•°æ®å‰é€’ï¼‰---
+    // IF ½×¶Î£ºÊäÈëµ±Ç° PC£¬Êä³öÔ¤²â½á¹û
+    .if_pc_i            (pc_curr),           // À´×Ô pc_reg µÄµ±Ç°µØÖ·
+    .pred_taken_o       (if_pred_taken),     // Á¬Íù if_id_reg µÄÊäÈë
+    .pred_target_o      (if_pred_target),    // Á¬Íù if_id_reg µÄÊäÈë
+
+    // EX ½×¶Î£ºÊäÈë EX Ö¸ÁîĞÅÏ¢£¬¸üĞÂ×´Ì¬»ú
+    .ex_pc_i            (id_ex_pc),          // ´Ó id_ex_reg Á÷³öµÄÖ¸ÁîµØÖ·
+    .ex_is_branch_i     (id_ex_branch || id_ex_jump), // µ±Ç°Ö¸ÁîÊÇ·ñÎªÌø×ªÀà
+    .ex_actual_taken_i  (branch_taken_w),    // Äã¸Õ²Å±£ÁôµÄ¡°²ÃÅĞ¡±¼ÆËã½á¹û
+    .ex_actual_target_i (ex_actual_target_w) // Äã¸Õ²Å±£ÁôµÄ¡°²ÃÅĞ¡±¼ÆËã½á¹û
+);
+
+// --- Á÷Ë®Ïß¿ØÖÆÆ÷£¨³åÍ»¼ì²â + Êı¾İ×ª·¢£©---
 control u_control(
-    // IF/ID æµæ°´çº¿å¯„å­˜å™¨å¯„å­˜å™¨æ“ä½œæ•°ï¼ˆç”¨äº load-use å†’é™©æ£€æµ‹ï¼‰
+    // IF/IDÁ÷Ë®Ïß¼Ä´æÆ÷²Ù×÷Êı£¨ÓÃÓÚload-use³åÍ»¼ì²â£©
     .IF_ID_rs1      (id_rs1),
     .IF_ID_rs2      (id_rs2),
-    // ID/EX çº§
+    // ID/EX¼¶
     .ID_EX_rs1      (id_ex_rs1),
     .ID_EX_rs2      (id_ex_rs2),
     .ID_EX_rd       (id_ex_rd),
-    // EX/MEM çº§
+    // EX/MEM¼¶
     .EX_MEM_rd      (ex_mem_rd),
-    // MEM/WB çº§
+    // MEM/WB¼¶
     .MEM_WB_rd      (mem_wb_rd),
 
     .ID_EX_MemRead  (id_ex_load),
     .EX_MEM_RegWrite(ex_mem_rd_valid),
     .MEM_WB_RegWrite(mem_wb_rd_valid),
-    .Branch_Taken   (branch_taken_w),
+    
+    // ================= ĞŞ¸Äµã =================
+    .EX_Mispredict  (ex_mispredict), 
+    // ==========================================
+    
     .lsu_stall      (mem_stall_w),
 
     .ForwardA        (fwd_a),
@@ -547,32 +619,33 @@ control u_control(
     .IF_ID_flush     (if_id_flush),
     .MEM_WB_flush    (mem_wb_flush)
 );
-    `ifndef SYNTHESIS
+
+`ifndef SYNTHESIS
 always @(posedge cpu_clk) begin
-    if (!cpu_rst) begin // å‡è®¾ä½ç”µå¹³æ­£å¸¸å·¥ä½œ
+    if (!cpu_rst) begin // ¸´Î»ÎŞĞ§Ê±£¨µÍµçÆ½¸´Î»¹¤×÷£©
         
-        // 1. è¿½è¸ªå¯„å­˜å™¨å†™å› (WB é˜¶æ®µ)
+        // 1. ¼Ä´æÆ÷Ğ´»Ø£¨WB½×¶Î£©
         if (wb_rd_wen && wb_rd_addr != 5'd0) begin
             $display("[WB  ] PC=0x%08x | REG_WRITE: x%0d <- 0x%08x", 
                       mem_wb_pc, wb_rd_addr, wb_rd_wdata);
         end
         
-        // 2. è¿½è¸ªå†…å­˜è®¿é—® (MEM é˜¶æ®µ - åŒ…å«è¯»å’Œå†™)
+        // 2. ÄÚ´æ·ÃÎÊ£¨MEM½×¶Î - °üº¬¶ÁºÍĞ´£©
         if (perip_wen) begin
             $display("[MEM ] PC=0x%08x | MEM_STORE: Addr=0x%08x <- 0x%08x (Mask:%b)", 
                       ex_mem_pc, perip_addr, perip_wdata, perip_mask);
-        end else if (ex_mem_load) begin // å‡è®¾ä½ æœ‰è¯»ä½¿èƒ½ä¿¡å·
+        end else if (ex_mem_load) begin // ¼ÙÉèÄãÓĞ¶ÁÊ¹ÄÜĞÅºÅ
             $display("[MEM ] PC=0x%08x | MEM_LOAD : Addr=0x%08x -> 0x%08x", 
                       ex_mem_pc, perip_addr, mem_result_w);
         end
 
-        // 3. è¿½è¸ªåˆ†æ”¯è·³è½¬ (EX é˜¶æ®µ)
+        // 3. ·ÖÖ§Ìø×ª£¨EX½×¶Î£©
         if (branch_taken_w) begin
             $display("[EX  ] PC=0x%08x | BRANCH_TAKEN: Target=0x%08x", 
                       id_ex_pc, pc_target_w);
         end
 
-        // 4. è¿½è¸ªæµæ°´çº¿æ§åˆ¶å¼‚å¸¸ (Hazard Unit)
+        // 4. Á÷Ë®Ïß¿ØÖÆÒì³££¨³åÍ»µ¥Ôª£©
         if (id_ex_flush || if_id_flush) begin
             $display("[CTRL] PIPELINE FLUSH Triggered!");
         end
@@ -582,4 +655,38 @@ always @(posedge cpu_clk) begin
     end
 end
 `endif
+
+
+`ifndef SYNTHESIS
+    logic [31:0] cycle_cnt;
+    logic [31:0] inst_cnt;
+    logic [31:0] cond_branch_cnt;    // ½öÍ³¼Æ B-Type Ö¸Áî×ÜÊı
+    logic [31:0] cond_branch_miss;   // ½öÍ³¼Æ B-Type Ô¤²âÊ§°ÜÊı
+
+    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
+        if (cpu_rst) begin
+            cycle_cnt        <= 0;   // <--- Ö®Ç°Â©µôÁËÕâÁ½ĞĞ£¡
+            inst_cnt         <= 0;   // <--- Ö®Ç°Â©µôÁËÕâÁ½ĞĞ£¡
+            cond_branch_cnt  <= 0;
+            cond_branch_miss <= 0;
+        end else begin
+            cycle_cnt <= cycle_cnt + 1;
+            
+            // Í³¼Æ×ÜÖ¸ÁîÊı (±Ü¿ª X Ì¬)
+            if (mem_wb_valid === 1'b1) begin
+                inst_cnt <= inst_cnt + 1;
+            end
+            
+            // ½öÔÚÓĞĞ§ÇÒÎª B-Type ·ÖÖ§Ê±¼ÆÊı
+            if ((id_ex_valid === 1'b1) && (id_ex_branch === 1'b1)) begin 
+                cond_branch_cnt <= cond_branch_cnt + 1;
+                // Ö»ÓĞ·½ÏòÔ¤²â´í²ÅËã miss (ÅÅ³ı JAL/JALR ¸ÉÈÅ)
+                if (ex_mispredict === 1'b1) begin
+                    cond_branch_miss <= cond_branch_miss + 1;
+                end
+            end
+        end
+    end
+`endif
+
 endmodule

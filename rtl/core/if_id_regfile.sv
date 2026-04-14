@@ -1,35 +1,53 @@
 module if_id_reg(
     input clk,
     input rst,
-    input stall_i,           // æš‚åœä¿¡å·ï¼ˆ1 = ä¿æŒå½“å‰å€¼ï¼‰
-    input flush_i,           // å†²åˆ·ä¿¡å·ï¼ˆ1 = æ’å…¥ NOPï¼‰
-    input valid_i,           // è¾“å…¥æŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
+    input stall_i,           // ÔİÍ£ĞÅºÅ£¨1 = ±£³Öµ±Ç°Öµ£©
+    input flush_i,           // ³åË¢ĞÅºÅ£¨1 = ²åÈë NOP£©
+    input valid_i,           // ÊäÈëÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
     
     input [31:0] if_pc_i,
     output logic [31:0] if_id_pc_o,
 
     input [31:0] if_instr_i,
     output logic [31:0] if_id_instr_o,
-    output logic if_id_valid_o  // å½“å‰è¾“å‡ºæŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆï¼ˆ0 = NOPï¼‰
+ 
+    output logic if_id_valid_o,  // µ±Ç°Êä³öÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
+
+    // ================= ĞÂÔö£ºÔ¤²â½á¹ûÁ÷Ë®Ïß´«µİ =================
+    input  logic        if_pred_taken_i,    // IF ½×¶ÎÔ¤²âÊÇ·ñÌø×ª
+    input  logic [31:0] if_pred_target_i,   // IF ½×¶ÎÔ¤²âµÄÌø×ªÄ¿±ê
+    output logic        if_id_pred_taken_o, // ´«µİ¸ø ID ½×¶Î
+    output logic [31:0] if_id_pred_target_o // ´«µİ¸ø ID ½×¶Î
+    // ============================================================
 );
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // å¤ä½ï¼šPC å›åˆ°å¯åŠ¨åœ°å€ï¼ŒæŒ‡ä»¤æ¸…é›¶
+            // ¸´Î»£ºPC »Øµ½Æô¶¯µØÖ·£¬Ö¸ÁîÇåÁã
             if_id_pc_o <= 32'h8000_0000;
             if_id_instr_o <= 32'h0000_0000;
             if_id_valid_o <= 1'b0;
+            // ĞÂÔö£ºÔ¤²âĞÅºÅ¸´Î»
+            if_id_pred_taken_o  <= 1'b0;
+            if_id_pred_target_o <= 32'b0;
         end else if (flush_i) begin
-            // å†²åˆ·ï¼šæ’å…¥ NOPï¼Œæ¸…é™¤é”™è¯¯å–æŒ‡
+            // ³åË¢£º²åÈë NOP£¬Çå³ı´íÎóÈ¡Ö¸
             if_id_pc_o <= 32'h0000_0000;
             if_id_instr_o <= 32'h0000_0013;
             if_id_valid_o <= 1'b0;
+            // ĞÂÔö£º³åË¢Ê±±ØĞëÇå³ıÔ¤²â¼ÇÂ¼
+            if_id_pred_taken_o  <= 1'b0;
+            if_id_pred_target_o <= 32'b0;
         end else if (!stall_i) begin
-            // æ­£å¸¸æµåŠ¨ï¼šé”å­˜ IF é˜¶æ®µè¾“å‡º
+            // Õı³£Á÷¶¯£ºËø´æ IF ½×¶ÎÊä³ö
             if_id_pc_o <= if_pc_i;
             if_id_instr_o <= if_instr_i;
             if_id_valid_o <= valid_i;
+            // ĞÂÔö£ºÔ¤²âĞÅºÅËæÁ÷Ë®ÏßÁ÷¶¯
+            if_id_pred_taken_o  <= if_pred_taken_i;
+            if_id_pred_target_o <= if_pred_target_i;
         end
-        // stall_i == 1 æ—¶ä¿æŒåŸå€¼ï¼ˆæš‚åœï¼‰
+        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
     end
 
 endmodule

@@ -10,7 +10,10 @@ module control(
     input  ID_EX_MemRead,                   // ID/EX 级是否为 Load 指令
     input  EX_MEM_RegWrite,                 // EX/MEM 级是否写寄存器
     input  MEM_WB_RegWrite,                 // MEM/WB 级是否写寄存器
-    input  Branch_Taken,                    // 分支/跳转实际发生
+    
+    // ================= 修改：这里以前叫 Branch_Taken =================
+    input  EX_Mispredict,                   // EX阶段发现的预测失败信号
+    // ===============================================================
 
     input lsu_stall,                        // 访存停顿请求
 
@@ -21,36 +24,30 @@ module control(
     output reg IF_ID_hold,                   // IF/ID 寄存器暂停
     output reg ID_EX_hold,                   // ID/EX 寄存器暂停
     output reg EX_MEM_hold,                  // EX/MEM 寄存器暂停
-                  
+        
     output reg ID_EX_flush,                  // 冲刷 ID/EX 寄存器
     output reg IF_ID_flush,                  // 冲刷 IF/ID 寄存器
     output reg MEM_WB_flush                  // 冲刷 MEM/WB 寄存器
-
 );
 
     // ==========================================
-    // 1. 数据前递逻辑 (Forwarding Unit)
+    // 1. 数据前递逻辑 (Forwarding Unit) - 保持不变
     // ==========================================
     always @(*) begin
-        // 默认不前推
         ForwardA = 2'b00;
         ForwardB = 2'b00;
 
         // --- Forward A (rs1) ---
-        // EX/MEM 前递优先级更高
         if (EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs1)) begin
             ForwardA = 2'b10;
-        end
-        // MEM/WB 前递次之
-        else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs1)) begin
+        end else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs1)) begin
             ForwardA = 2'b01;
         end
 
         // --- Forward B (rs2) ---
         if (EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs2)) begin
             ForwardB = 2'b10;
-        end
-        else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs2)) begin
+        end else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs2)) begin
             ForwardB = 2'b01;
         end
     end
@@ -59,34 +56,37 @@ module control(
     // 2. 停顿与冲刷逻辑 (Hazard Detection Unit)
     // ==========================================
     always @(*) begin
-        PC_hold     = 1'b0;
-        IF_ID_hold  = 1'b0;
-        ID_EX_hold  = 1'b0;
-        EX_MEM_hold = 1'b0;
-        IF_ID_flush = 1'b0;
-        ID_EX_flush = 1'b0;
+        PC_hold      = 1'b0;
+        IF_ID_hold   = 1'b0;
+        ID_EX_hold   = 1'b0;
+        EX_MEM_hold  = 1'b0;
+        IF_ID_flush  = 1'b0;
+        ID_EX_flush  = 1'b0;
         MEM_WB_flush = 1'b0;
+
         // 结构冒险（LSU 访存停顿）
         if (lsu_stall) begin
-            PC_hold      = 1'b1; 
+            PC_hold      = 1'b1;
             IF_ID_hold   = 1'b1; 
             ID_EX_hold   = 1'b1; 
             EX_MEM_hold  = 1'b1; 
-            MEM_WB_flush = 1'b1; 
+            MEM_WB_flush = 1'b1;
         end
-        // 控制冒险（分支/跳转发生）
-        else if (Branch_Taken) begin
-            IF_ID_flush = 1'b1;     // 冲刷取指阶段错误指令
-            ID_EX_flush = 1'b1;     // 冲刷译码阶段错误指令
+        // ================= 修改点在这里 =================
+        // 控制冒险：只有发现预测错误时，才冲刷！
+        else if (EX_Mispredict) begin
+            IF_ID_flush = 1'b1; // 冲刷取错指令的 IF 阶段
+            ID_EX_flush = 1'b1; // 冲刷取错指令的 ID 阶段
             PC_hold     = 1'b0;
             IF_ID_hold  = 1'b0;
         end
+        // ================================================
         // 数据冒险（load-use 冒险，需插入气泡）
         else if (ID_EX_MemRead && (ID_EX_rd != 5'b0) && 
            ((ID_EX_rd == IF_ID_rs1) || (ID_EX_rd == IF_ID_rs2))) begin
-            PC_hold     = 1'b1;     // PC 暂停
-            IF_ID_hold  = 1'b1;     // IF/ID 暂停
-            ID_EX_flush = 1'b1;     // 插入气泡
+            PC_hold     = 1'b1; // PC 暂停
+            IF_ID_hold  = 1'b1; // IF/ID 暂停
+            ID_EX_flush = 1'b1; // 插入气泡
         end
     end
 
