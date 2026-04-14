@@ -186,15 +186,17 @@ end
 
 // 跳转目标地址计算：
 wire [31:0] branch_target = ex_pc + ex_imm;
-// 【改动注意】：原来的名字叫 pc_target_w，现在改名为 ex_actual_target_w。
-// 这个变量专门代表 EX 阶段算出来的“真实应跳地址”。
-wire [31:0] ex_actual_target_w = ex_jump ? ex_alu_result : branch_target;
+// 【致命 Bug 修复】：严格区分 JAL 和 JALR 的目标地址计算
+// 如果是 JALR (以 rs1 为基址)，目标才是 ALU 算出来的 rs1+imm
+// 否则 (普通的 JAL 和 B-Type 分支)，目标全都是专用加法器算出的 PC+imm
+wire [31:0] ex_actual_target_w = (ex_jump && ex_jump_base_rs1) ? ex_alu_result : branch_target;
 
 // 1. 拆解 32 位地址比较，减少逻辑层级
 wire target_match = (ex_actual_target_w == id_ex_pred_target);
-assign ex_mispredict = (ex_branch || ex_jump) && 
+// 增加 id_ex_valid 门控，防止上电时的随机信号劫持 PC
+assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
                        ( (branch_taken_w != id_ex_pred_taken) || 
-                         (branch_taken_w && !target_match) );
+                         (branch_taken_w && (ex_actual_target_w != id_ex_pred_target)) );
 
 // 2. 预计算恢复 PC，避免在复杂判断后进行加法运算
 wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
@@ -579,7 +581,7 @@ branch_predictor u_bp (
 
     // EX 阶段：输入 EX 指令信息，更新状态机
     .ex_pc_i            (id_ex_pc),          // 从 id_ex_reg 流出的指令地址
-    .ex_is_branch_i     (id_ex_branch || id_ex_jump), // 当前指令是否为跳转类
+    .ex_is_branch_i     (id_ex_valid && (id_ex_branch || id_ex_jump) && !ex_mem_hold), 
     .ex_actual_taken_i  (branch_taken_w),    // 你刚才保留的“裁判”计算结果
     .ex_actual_target_i (ex_actual_target_w) // 你刚才保留的“裁判”计算结果
 );
@@ -673,15 +675,14 @@ end
             cycle_cnt <= cycle_cnt + 1;
             
             // 统计总指令数 (避开 X 态)
-            if (mem_wb_valid === 1'b1) begin
+            if (mem_wb_valid == 1'b1) begin
                 inst_cnt <= inst_cnt + 1;
             end
             
-            // 仅在有效且为 B-Type 分支时计数
-            if ((id_ex_valid === 1'b1) && (id_ex_branch === 1'b1)) begin 
+            // 修正信号名，去掉那个 _o
+            if (id_ex_valid && id_ex_branch) begin 
                 cond_branch_cnt <= cond_branch_cnt + 1;
-                // 只有方向预测错才算 miss (排除 JAL/JALR 干扰)
-                if (ex_mispredict === 1'b1) begin
+                if (ex_mispredict) begin
                     cond_branch_miss <= cond_branch_miss + 1;
                 end
             end
