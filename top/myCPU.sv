@@ -455,7 +455,7 @@ ex_mem_reg u_ex_mem_reg(
     .ex_mem_jump_i          (ex_jump),
     .ex_mem_jump_base_rs1_i (ex_jump_base_rs1),
     .ex_mem_mem_unsigned_i  (ex_mem_unsigned),
-    .ex_mem_mem_size_i      (ex_mem_mem_size),
+    .ex_mem_mem_size_i      (ex_mem_size),
     .ex_mem_br_type_i       (ex_br_type),
     .ex_mem_alu_op_i        (ex_alu_op),
     .ex_mem_wb_sel_o_i      (ex_wb_sel),
