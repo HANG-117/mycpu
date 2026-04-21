@@ -63,8 +63,8 @@ module student_top#(
 
     // --- 指令存储器 (IROM) 例化 ---
     // 修改点：必须将原本异步的 Distributed ROM 替换为同步的 Block RAM (BRAM)
-    // 请在 Vivado 中生成该 IP 时将其命名为 BRAM_IROM
-    BRAM_IROM Mem_IROM (
+    // 请在 Vivado 中生成该 IP 时将其命名为 BRAM
+    BRAM Mem_IROM (
         .clka   (w_cpu_clk),    // BRAM 的读取受时钟驱动
         .ena    (1'b1),         // 常开使能
         .addra  (inst_addr),    // 12 位字地址
