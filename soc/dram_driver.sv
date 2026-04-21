@@ -1,90 +1,41 @@
 `timescale 1ns / 1ps
-//////////////////////////////////////////////////////////////////////////////////
-// Company: 
-// Engineer: 
-// 
-// Create Date: 04/22/2025 11:42:01 AM
-// Design Name: 
-// Module Name: dram_driver
-// Project Name: 
-// Target Devices: 
-// Tool Versions: 
-// Description: 
-// 
-// Dependencies: 
-// 
-// Revision:
-// Revision 0.01 - File Created
-// Additional Comments:
-// 
-//////////////////////////////////////////////////////////////////////////////////
-
 
 module dram_driver(
-    input  logic         clk				,
+    input  logic         clk                ,
 
-    input  logic [17:0]  perip_addr			,
-    input  logic [31:0]  perip_wdata		,
-	input  logic [1:0]	 perip_mask			,
-    input  logic         dram_wen           ,
-    output logic [31:0]  perip_rdata		
+    input  logic [17:0]  perip_addr         ,
+    input  logic [31:0]  perip_wdata        ,
+    input  logic [1:0]   perip_mask         , // 接收 CPU 传来的 2-bit 宽度掩码
+    input  logic         dram_wen           , 
+    output logic [31:0]  perip_rdata        
 );
-    logic [15:0] dram_addr;
-    logic [ 1:0] offset;
-    logic [31:0] dram_data, dram_rdata_raw, dout;
 
-    assign dram_addr = perip_addr[17:2];
-    assign offset = perip_addr[1:0];
-    assign perip_rdata = dout;
+    wire [1:0] offset = perip_addr[1:0];       // 提取字节偏移
+    wire [13:0] dram_addr = perip_addr[15:2];  // 提取字对齐地址给 BRAM
 
-    DRAM Mem_DRAM (
-        .clk        (clk),
-        .a          (dram_addr),
-        .spo        (dram_rdata_raw),
-        .we         (dram_wen),
-        .d          (dram_data)
+    // 核心改造：在这里把 2-bit 宽度解码为 Xilinx BRAM 所需的 4-bit 字节使能 (WEA)
+    logic [3:0] wea_decode;
+    always_comb begin
+        wea_decode = 4'b0000;
+        case (perip_mask)
+            2'b00: wea_decode = 4'b0001 << offset;                 // SB: 定位特定字节
+            2'b01: wea_decode = 4'b0011 << {offset[1], 1'b0};      // SH: 定位高/低半字
+            2'b10: wea_decode = 4'b1111;                           // SW: 4 字节全开
+            default: wea_decode = 4'b0000;
+        endcase
+    end
+
+    // 只有写使能有效时，才发出 4-bit 掩码
+    wire [3:0] actual_wea = dram_wen ? wea_decode : 4'b0000;
+
+    // 实例化你刚才生成的 BRAM 模块 (名称对应你的截图 "BRAM")
+    BRAM Mem_BRAM (
+        .clka   (clk),
+        .ena    (1'b1),            // 保持 BRAM 常开，随时响应读请求
+        .wea    (actual_wea),      // 接入生成的 4-bit 掩码
+        .addra  (dram_addr),       // 接入截断后的字地址
+        .dina   (perip_wdata),     // 写入铺满的数据（BRAM会根据wea自己抓取有效字节）
+        .douta  (perip_rdata)      // 读出原始 32 位数据，交回 mem_stage 去截取
     );
 
-    // dram_rdata_raw process, lh lb
-    always_comb begin
-        dout = 0;
-        case (perip_mask)
-            2'b00: // lb/lbu
-                case (offset)
-                    2'b00:  dout = {24'b0, dram_rdata_raw[7:0]};
-                    2'b01:  dout = {24'b0, dram_rdata_raw[15:8]};
-                    2'b10:  dout = {24'b0, dram_rdata_raw[23:16]};
-                    2'b11:  dout = {24'b0, dram_rdata_raw[31:24]};
-                endcase
-            2'b01: // lh/lhu
-                case (offset[1])
-                    1'b0:  dout = {16'b0, dram_rdata_raw[15:0]};
-                    1'b1:  dout = {16'b0, dram_rdata_raw[31:16]};
-                endcase
-            2'b10: dout = dram_rdata_raw;
-            default: dout = 0;
-        endcase
-    end
-
-    // dram_data_raw process, sh, sb
-    always_comb begin
-        case (perip_mask)
-            2'b10: dram_data = perip_wdata;  // sw
-            2'b01: begin           // sh
-                case (offset[1])
-                    1'b0: dram_data = {dram_rdata_raw[31:16], perip_wdata[15:0]};
-                    1'b1: dram_data = {perip_wdata[15:0], dram_rdata_raw[15:0]};
-                endcase
-            end
-            2'b00: begin           // sb
-                case (offset)
-                    2'b00: dram_data = {dram_rdata_raw[31:8], perip_wdata[7:0]};
-                    2'b01: dram_data = {dram_rdata_raw[31:16], perip_wdata[7:0], dram_rdata_raw[7:0]};
-                    2'b10: dram_data = {dram_rdata_raw[31:24], perip_wdata[7:0], dram_rdata_raw[15:0]};
-                    2'b11: dram_data = {perip_wdata[7:0], dram_rdata_raw[23:0]};
-                endcase
-            end
-            default: dram_data = perip_wdata;
-        endcase
-    end
 endmodule

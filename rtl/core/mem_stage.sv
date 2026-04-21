@@ -3,8 +3,8 @@ module mem_stage (
     input  wire        rst,
     input  wire [31:0] mem_pc_i,
     input  wire [31:0] mem_instr_i,
-    input  wire [31:0] alu_result_i,      // ALU è®¡ç®—ç»“æœï¼ˆè®¿å­˜åœ°ï¿½?ï¿½?
-    input  wire [31:0] mem_rs2_val_i,     // Store è¦å†™å…¥çš„æºæ•°ï¿½?
+    input  wire [31:0] alu_result_i,      
+    input  wire [31:0] mem_rs2_val_i,     
     input  wire [4:0]  mem_rd_i,
     input  wire [31:0] mem_imm_i,
     input  wire        mem_exec_i,
@@ -12,82 +12,100 @@ module mem_stage (
     input  wire        mem_store_i,
     input  wire        mem_branch_i,
     input  wire        mem_rd_valid_i,
-           
-    input  wire        mem_unsigned_i,    // æ— ç¬¦å·åŠ è½½æ ‡å¿—ï¼ˆå¯¹åº” ex_mem_mem_unsigned_oï¿½?
-    input  wire [1:0]  mem_size_i,        // è®¿å­˜å®½åº¦ï¼ˆå¯¹ï¿½? ex_mem_mem_size_oï¿½?
-    input  wire        mem_read_i,        // è¯»ä½¿ï¿½?
-    input  wire        mem_write_i,       // å†™ä½¿ï¿½?
+            
+    input  wire        mem_unsigned_i,    
+    input  wire [1:0]  mem_size_i,        
+    input  wire        mem_read_i,        
+    input  wire        mem_write_i,       
 
-    output wire [31:0] perip_addr_o,       // æ•°æ® RAM åœ°å€ï¼ˆå­—å¯¹é½ï¿½?
-    output reg  [31:0] perip_wdata_o,      // å†™å…¥ RAM çš„æ•°ï¿½?
-    output wire        perip_wen_o,         // RAM å†™ä½¿ï¿½?
-    output wire [1:0]  perip_mask_o,       // å†™å…¥æ–¹å¼ç¼–ç ï¼šç›´æ¥ç­‰ï¿½? funct3[1:0]ï¼ˆå³ mem_size_iï¿½?
-    input  wire [31:0] perip_rdata_i,      // ï¿½? RAM è¯»å‡ºçš„æ•°ï¿½?
-
-    output reg  [31:0] mem_result_o,      // ï¿½?ç»ˆå†™å›å¯„å­˜å™¨çš„æ•°ï¿½?
-    output reg         addr_exception_o,  // åœ°å€æœªå¯¹é½å¼‚å¸¸æ ‡ï¿½?
-    output wire        mem_stall_o,       // LSU æ˜¯å¦ï¿½?è¦åœé¡¿æµæ°´çº¿ï¼ˆå½“å‰æ’ï¿½?0ï¿½?
-    output logic        mem_is_nop_o       // MEMé˜¶æ®µæ˜¯å¦ä¸ºç©ºæ“ä½œï¼ˆNOPï¿½?
+    output wire [31:0] perip_addr_o,      
+    output reg  [31:0] perip_wdata_o,     
+    output wire        perip_wen_o,       
+    
+    // ¡¾ÓÅÑÅ»Øµ÷¡¿£º¸Ä»ØÔ­Ö­Ô­Î¶µÄ 2-bit ÑÚÂë£¬Ö»´«¿í¶ÈĞÅÏ¢£¬²»ÎÛÈ¾×ÜÏß
+    output wire [1:0]  perip_mask_o,       
+    
+    input  wire [31:0] perip_rdata_i,     // BRAM ¶Á³öµÄ 32 Î»Ô­Ê¼Êı¾İ
+    output reg  [31:0] mem_result_o,      
+    output reg         addr_exception_o,  
+    output wire        mem_stall_o,       
+    output logic       mem_is_nop_o       
 );
 
-    // åœ°å€è®¡ç®—ï¼ˆç»„åˆï¿½?ï¿½è¾‘ï¿½?
-    assign perip_addr_o = alu_result_i[31:0];
-    assign perip_wen_o  = mem_write_i && !addr_exception_o;
-    wire [1:0] addr_offset = alu_result_i[1:0]; // å­—èŠ‚åœ°å€åç§»
-    wire [2:0] funct3      = {mem_unsigned_i, mem_size_i}; // æ‹¼æ¥è®¿é—®ç±»å‹
+    wire [1:0] addr_offset = alu_result_i[1:0]; 
+    wire [2:0] funct3      = {mem_unsigned_i, mem_size_i}; 
 
-    // åœ°å€å¯¹é½ï¿½?ï¿½?
+    // 1. µØÖ·¶ÔÆë¼ì²éÂß¼­
     always @(*) begin
         addr_exception_o = 1'b0;
         if (mem_read_i || mem_write_i) begin
             case (funct3[1:0])
-                2'b10: if (addr_offset != 2'b00)  addr_exception_o = 1'b1; // å­—ï¼ˆ4 å­—èŠ‚ï¼‰éœ€å¯¹é½
-                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; // åŠå­—ï¿½?2 å­—èŠ‚ï¼‰éœ€å¯¹é½
+                2'b10: if (addr_offset != 2'b00)  addr_exception_o = 1'b1; 
+                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; 
                 default: ;
             endcase
         end
     end
 
-    // perip_mask_oï¼šç›´æ¥ç­‰ï¿½? funct3[1:0]ï¼ˆå³ mem_size_iï¼‰ï¼Œï¿½? decoder ç¼–ç å†³å®šå†™å…¥æ–¹å¼
-    // 00=SBï¼ˆå­—èŠ‚ï¼‰ï¿½?01=SHï¼ˆåŠå­—ï¼‰ï¿½?10=SWï¼ˆå­—ï¿½?
-    assign perip_mask_o =funct3[1:0];
+    // 2. Load Ö¸Áî 1ÅÄÑÓ³ÙÎüÊÕ×´Ì¬»ú (ÊÊÅä BRAM Í¬²½¶Á)
+    logic mem_wait_q;
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            mem_wait_q <= 1'b0;
+        end else if (mem_read_i && !addr_exception_o && !mem_wait_q) begin
+            mem_wait_q <= 1'b1; 
+        end else begin
+            mem_wait_q <= 1'b0; 
+        end
+    end
+    
+    assign mem_stall_o = mem_read_i && !addr_exception_o && !mem_wait_q;
 
-    // Store å†™æ•°æ®ç”Ÿæˆï¼ˆå­—èŠ‚/åŠå­—ï¿½?å¤åˆ¶å¡«å……æ•´ä¸ªå­—ï¼‰
+    // 3. ·Ã´æ¿ØÖÆĞÅºÅÉú³É
+    assign perip_addr_o = alu_result_i; 
+    assign perip_wen_o  = mem_write_i && !addr_exception_o;
+    
+    // Ö±½ÓÍ¸´« 2-bit ´óĞ¡¸ø×ÜÏß£¬°Ñ 4-bit ½âÂëÈÎÎñ½»¸ø dram_driver
+    assign perip_mask_o = funct3[1:0];
+
+    // 4. Store Ğ´Êı¾İÉú³É£¨×Ö½Ú/°ë×ÖÔÚÈ«×ÜÏßÉÏÆÌÂú¸´ÖÆ£©
     always @(*) begin
         perip_wdata_o = 32'b0;
         if (mem_write_i && !addr_exception_o) begin
-            case (funct3[1:0])  // åªç”¨å®½åº¦ï¿½?
-                2'b00: perip_wdata_o = {4{mem_rs2_val_i[7:0]}};   // SBï¼šå­—èŠ‚å¤ï¿½? Ã—4
-                2'b01: perip_wdata_o = {2{mem_rs2_val_i[15:0]}};  // SHï¼šåŠå­—å¤ï¿½? Ã—2
-                2'b10: perip_wdata_o = mem_rs2_val_i;              // SWï¼šç›´æ¥å†™
+            case (funct3[1:0])
+                2'b00: perip_wdata_o = {4{mem_rs2_val_i[7:0]}};   // SBÆÌÂú
+                2'b01: perip_wdata_o = {2{mem_rs2_val_i[15:0]}};  // SHÆÌÂú
+                2'b10: perip_wdata_o = mem_rs2_val_i;             // SWÖ±½ÓĞ´
                 default: ;
             endcase
         end
     end
     
-    // Load æ•°æ®é€‰æ‹©ä¸ç¬¦å·æ‰©å±•ï¼ˆçº¯ç»„åˆï¿½?ï¿½è¾‘ï¼ŒåŒï¿½?å‘¨æœŸå†…å®Œæˆï¼‰
+    // 5. Load Êı¾İ¶ÔÆëÓë·ûºÅÀ©Õ¹ (´¿Ó²¼şÎïÀíÊµÏÖ£¬±ØĞë±£Áô£¡)
+    logic [31:0] shifted_rdata;
+    always_comb begin
+        case (addr_offset)
+            2'b00: shifted_rdata = perip_rdata_i;
+            2'b01: shifted_rdata = perip_rdata_i >> 8;
+            2'b10: shifted_rdata = perip_rdata_i >> 16;
+            2'b11: shifted_rdata = perip_rdata_i >> 24;
+        endcase
+    end
+
     always_comb begin
         case (mem_size_i)
-            2'b00:
-                case(mem_unsigned_i)
-                    1'b1: mem_result_o = perip_rdata_i;
-                    1'b0: mem_result_o = {{24{perip_rdata_i[7]}} , perip_rdata_i[7:0]};
-                endcase
-            2'b01:
-                case(mem_unsigned_i)
-                    1'b1: mem_result_o = perip_rdata_i;
-                    1'b0: mem_result_o = {{16{perip_rdata_i[15]}} , perip_rdata_i[15:0]};
-                endcase
-            2'b10: mem_result_o = perip_rdata_i;
+            2'b00: // LB/LBU
+                if (mem_unsigned_i) mem_result_o = {24'b0, shifted_rdata[7:0]}; 
+                else                mem_result_o = {{24{shifted_rdata[7]}} , shifted_rdata[7:0]}; 
+            2'b01: // LH/LHU
+                if (mem_unsigned_i) mem_result_o = {16'b0, shifted_rdata[15:0]}; 
+                else                mem_result_o = {{16{shifted_rdata[15]}} , shifted_rdata[15:0]}; 
+            2'b10: // LW
+                mem_result_o = shifted_rdata; 
             default: mem_result_o = 32'b0;
         endcase
     end
 
-    // mem_stall_oï¼šå½“å‰ä¸ºçº¯ç»„åˆï¿½?ï¿½è¾‘è¯»å–ï¼Œæ— ï¿½?åœé¡¿
-    // ä¿ç•™è¾“å‡ºç«¯å£ï¼ˆæ’ï¿½? 0ï¼‰ï¼Œä¿æŒæ¥å£å…¼å®¹
-    assign mem_stall_o = 1'b0;
-    
-    // MEM é˜¶æ®µæ˜¯å¦ï¿½? NOPï¼šå¦‚æœæ²¡æœ‰ä»»ä½•å†…å­˜æ“ä½œåˆ™ï¿½? NOP
     assign mem_is_nop_o = !(mem_exec_i || mem_load_i || mem_store_i);
 
 endmodule
