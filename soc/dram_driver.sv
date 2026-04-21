@@ -11,7 +11,10 @@ module dram_driver(
 );
 
     wire [1:0] offset = perip_addr[1:0];       
-    wire [13:0] dram_addr = perip_addr[15:2];  
+    
+
+    wire [15:0] dram_addr = perip_addr[17:2];  
+
 
     // 解码为 Xilinx BRAM 所需的 4-bit 字节使能 (WEA)
     logic [3:0] wea_decode;
@@ -34,7 +37,7 @@ module dram_driver(
         .clka   (clk),
         .ena    (1'b1),            
         .wea    (actual_wea),      
-        .addra  (dram_addr),       
+        .addra  (dram_addr),       // 传入正确的 16 位地址
         .dina   (perip_wdata),     
         .douta  (perip_rdata)      
     );

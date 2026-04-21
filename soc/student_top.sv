@@ -63,10 +63,13 @@ module student_top#(
 
     /// --- 指令存储器 (IROM) 例化 ---
     // 既然 IROM 没动过，就必须用回它原本的异步接口 (.a 和 .spo)
-    IROM Mem_IROM (
-        .a          (inst_addr),
-        .spo        (instruction)
+    DRAM_IROM Mem_IROM (
+        .clka          (w_cpu_clk),
+        .addra         (inst_addr),
+        .douta         (instruction),
+        .ena          (1'b1)
     );
+    
     
     // --- 外设桥接器 (perip_bridge) 例化 ---
     perip_bridge bridge_inst (
