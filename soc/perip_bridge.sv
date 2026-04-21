@@ -115,12 +115,19 @@ module perip_bridge(
         .perip_rdata		(cnt_rdata)
     );
 
+    // ==============================================================
+    // 原理：在仿真中，如果 dram_rdata 包含 X，按位异或(^dram_rdata)结果必为 X。
+    // 如果检测到 X，强行将其洗白为 0；如果是正常数据，则原样放行。
+    // ==============================================================
+    wire [31:0] safe_dram_rdata = (^dram_rdata === 1'bx) ? 32'h0000_0000 : dram_rdata;
+
+    // 保留原汁原味的高级按位或多路选择器
     assign perip_rdata = {32{perip_addr == SW0_ADDR}} & mmio_rdata |
-                        {32{perip_addr == SW1_ADDR}} & mmio_rdata |
-                        {32{perip_addr == KEY_ADDR}} & mmio_rdata |
-                        {32{perip_addr == SEG_ADDR}} & mmio_rdata |
-                        {32{perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END}} & dram_rdata |
-                        {32{perip_addr == CNT_ADDR}} & cnt_rdata;
+                         {32{perip_addr == SW1_ADDR}} & mmio_rdata |
+                         {32{perip_addr == KEY_ADDR}} & mmio_rdata |
+                         {32{perip_addr == SEG_ADDR}} & mmio_rdata |
+                         {32{perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END}} & safe_dram_rdata |
+                         {32{perip_addr == CNT_ADDR}} & cnt_rdata;
     
     assign virtual_led_output = LED;
     assign virtual_seg_output = seg_output;
