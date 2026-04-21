@@ -14,7 +14,7 @@ module myCPU(
 );
 
 // ============================================================
-// 控制信号（来自control模块）
+// 控制信号（来自control模块�?
 // ============================================================
 logic [1:0] fwd_a, fwd_b;        // 数据转发选择
 logic pc_hold;                    // PC 暂停
@@ -34,16 +34,16 @@ logic        if_is_nop;           // IF 阶段是否为NOP
 
 logic [31:0] if_id_pc;
 logic [31:0] if_id_instr;
-logic        if_id_valid;         // IF/ID 流水线有效信号：判断if_id_valid=1表示当前IF/ID寄存器中的指令有效（非通过flush或stall产生的NOP）
+logic        if_id_valid;         // IF/ID 流水线有效信号：判断if_id_valid=1表示当前IF/ID寄存器中的指令有效（非通过flush或stall产生的NOP�?
 
-// ================= 新增：动态分支预测连线声明 =================
+// ================= 新增：动态分支预测连线声�? =================
 logic        if_pred_taken, if_id_pred_taken, id_ex_pred_taken;
 logic [31:0] if_pred_target, if_id_pred_target, id_ex_pred_target;
 logic        ex_mispredict;
 // ==============================================================
 
 // ============================================================
-// ID 阶段信号（Id_stage 输出 → id_ex_reg 输入端）
+// ID 阶段信号（Id_stage 输出 �? id_ex_reg 输入端）
 // ============================================================
 logic [31:0] id_pc;
 logic [31:0] id_instr;
@@ -62,7 +62,7 @@ logic        id_is_nop;            // ID 阶段是否为NOP
 
 
 // ============================================================
-// ID/EX 寄存器输出（→ EX 阶段输入）
+// ID/EX 寄存器输出（�? EX 阶段输入�?
 // ============================================================
 logic [31:0] id_ex_pc,   id_ex_instr;
 logic [4:0]  id_ex_rs1,  id_ex_rs2,   id_ex_rd;
@@ -77,10 +77,10 @@ logic [3:0]  id_ex_alu_op;
 logic [1:0]  id_ex_wb_sel;
 logic [31:0] id_ex_rs1_val, id_ex_rs2_val;
 logic        id_ex_alu_rs1_sel, id_ex_alu_rs2_sel;
-logic        id_ex_valid;          // ID/EX 流水线有效信号
+logic        id_ex_valid;          // ID/EX 流水线有效信�?
 
 // ============================================================
-// EX 阶段信号（Ex_stage 输出）
+// EX 阶段信号（Ex_stage 输出�?
 // ============================================================
 logic [31:0] ex_pc,   ex_instr;
 logic [4:0]  ex_rd;
@@ -101,7 +101,7 @@ logic        ex_alu_zero;
 logic        ex_is_nop;             // EX 阶段是否为NOP
 
 // ============================================================
-// EX/MEM 流水线寄存器输出（→ MEM 阶段输入）
+// EX/MEM 流水线寄存器输出（→ MEM 阶段输入�?
 // ============================================================
 logic [31:0] ex_mem_pc,   ex_mem_instr;
 logic [31:0] ex_mem_alu_result;
@@ -117,17 +117,21 @@ logic [1:0]  ex_mem_mem_size;
 logic [2:0]  ex_mem_br_type;
 logic [3:0]  ex_mem_alu_op;
 logic [1:0]  ex_mem_wb_sel;
-logic        ex_mem_valid;          // EX/MEM 流水线有效信号
+logic        ex_mem_valid;          // EX/MEM 流水线有效信�?
+
+/// ============================================================
+// MEM �׶��źţ�Mem_stage �����
+// ============================================================
+logic [31:0] mem_result_w;        // ��������
+logic        mem_stall_w;         // LSU ��ͣ����
+
+// ================= ������IF �׶�ͣ���ź� =====================
+logic        if_stall_w;          // IF �׶�(IROM)��ͣ����
+// ============================================================
+logic        mem_is_nop;          // MEM �׶��Ƿ�ΪNOP
 
 // ============================================================
-// MEM 阶段信号（Mem_stage 输出）
-// ============================================================
-logic [31:0] mem_result_w;        // 加载数据
-logic        mem_stall_w;         // LSU 暂停请求
-logic        mem_is_nop;           // MEM 阶段是否为NOP
-
-// ============================================================
-// MEM/WB 流水线寄存器输出（→ WBU 输入）
+// MEM/WB 流水线寄存器输出（→ WBU 输入�?
 // ============================================================
 logic [31:0] mem_wb_pc;
 logic [31:0] mem_wb_instr;
@@ -138,10 +142,10 @@ logic [31:0] mem_wb_mem_result;
 logic [31:0] mem_wb_pc_plus4;
 logic [1:0]  mem_wb_wb_sel;
 logic        mem_wb_load;
-logic        mem_wb_valid;          // MEM/WB 流水线有效信号
+logic        mem_wb_valid;          // MEM/WB 流水线有效信�?
 
 // ============================================================
-// WBU 输出（→ 寄存器堆）
+// WBU 输出（→ 寄存器堆�?
 // ============================================================
 logic [4:0]  wb_rd_addr;
 logic        wb_rd_wen;
@@ -154,15 +158,15 @@ logic        wb_is_nop;             // WB 阶段是否为NOP
 logic [31:0] reg_rdata1, reg_rdata2;
 
 // ============================================================
-// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑
+// 分支/跳转目标地址计算 �? 动态分支预测纠错逻辑
 // ============================================================
 
-// 第一部分：保留的原逻辑 —— 分支/跳转实际结果判定（裁判员）
+// 第一部分：保留的原逻辑 —�? 分支/跳转实际结果判定（裁判员�?
 // 使用 EX 级判断（ALU 在当前周期计算完成）
 logic branch_taken_w;
 
-// 分支条件判断：ALU 对分支指令执行 SUB(rs1-rs2)
-wire        br_result_msb  = ex_alu_result[31];          // SUB 结果符号位
+// 分支条件判断：ALU 对分支指令执�? SUB(rs1-rs2)
+wire        br_result_msb  = ex_alu_result[31];          // SUB 结果符号�?
 wire        br_result_zero = (ex_alu_result == 32'b0);   // BEQ/BNE 判断
 // BLTU/BGEU 无符号比较：rs1_us < rs2_us
 wire        br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val)); 
@@ -170,46 +174,46 @@ wire        br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val))
 always_comb begin
     branch_taken_w = 1'b0;
     if (ex_jump) begin
-        branch_taken_w = 1'b1;                              // JAL / JALR 无条件必跳
+        branch_taken_w = 1'b1;                              // JAL / JALR 无条件必�?
     end else if (ex_branch) begin
         case (ex_br_type)
             3'b000: branch_taken_w = br_result_zero;        // BEQ：rs1 == rs2
             3'b001: branch_taken_w = !br_result_zero;       // BNE：rs1 != rs2
-            3'b100: branch_taken_w = br_result_msb;         // BLT 有符号
-            3'b101: branch_taken_w = !br_result_msb;        // BGE 有符号
-            3'b110: branch_taken_w = br_result_ltu;         // BLTU 无符号
-            3'b111: branch_taken_w = !br_result_ltu;        // BGEU 无符号
+            3'b100: branch_taken_w = br_result_msb;         // BLT 有符�?
+            3'b101: branch_taken_w = !br_result_msb;        // BGE 有符�?
+            3'b110: branch_taken_w = br_result_ltu;         // BLTU 无符�?
+            3'b111: branch_taken_w = !br_result_ltu;        // BGEU 无符�?
             default: branch_taken_w = 1'b0;
         endcase
     end
 end
 
-// 跳转目标地址计算：
+// 跳转目标地址计算�?
 wire [31:0] branch_target = ex_pc + ex_imm;
-// 【致命 Bug 修复】：严格区分 JAL 和 JALR 的目标地址计算
-// 如果是 JALR (以 rs1 为基址)，目标才是 ALU 算出来的 rs1+imm
-// 否则 (普通的 JAL 和 B-Type 分支)，目标全都是专用加法器算出的 PC+imm
+// 【致�? Bug 修复】：严格区分 JAL �? JALR 的目标地址计算
+// 如果�? JALR (�? rs1 为基址)，目标才�? ALU 算出来的 rs1+imm
+// 否则 (普通的 JAL �? B-Type 分支)，目标全都是专用加法器算出的 PC+imm
 wire [31:0] ex_actual_target_w = (ex_jump && ex_jump_base_rs1) ? ex_alu_result : branch_target;
 
 // 1. 拆解 32 位地址比较，减少逻辑层级
 wire target_match = (ex_actual_target_w == id_ex_pred_target);
-// 增加 id_ex_valid 门控，防止上电时的随机信号劫持 PC
+// 增加 id_ex_valid 门控，防止上电时的随机信号劫�? PC
 assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
                        ( (branch_taken_w != id_ex_pred_taken) || 
                          (branch_taken_w && (ex_actual_target_w != id_ex_pred_target)) );
 
-// 2. 预计算恢复 PC，避免在复杂判断后进行加法运算
+// 2. 预计算恢�? PC，避免在复杂判断后进行加法运�?
 wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
 wire [31:0] ex_recovery_pc = branch_taken_w ? ex_actual_target_w : ex_pc_plus4;
 
-// 3. 预计算并行使能信号
+// 3. 预计算并行使能信�?
 wire sel_recovery = ex_mispredict;
 wire sel_predict  = !ex_mispredict && if_pred_taken;
 
 logic [31:0] pc_target_w_mux;
 
 always_comb begin
-    // 将多层 if-else 扁平化，减少 LUT 级联
+    // 将多�? if-else 扁平化，减少 LUT 级联
     pc_sel_w = sel_recovery | sel_predict;
     
     if (sel_recovery) begin
@@ -224,14 +228,14 @@ end
 assign pc_target_w = pc_target_w_mux;
 
 // ============================================================
-// 数据转发：EX阶段rs1/rs2实际使用值
+// 数据转发：EX阶段rs1/rs2实际使用�?
 // ============================================================
 // wb_rd_wdata 来自WBU（MEM/WB级写回数据）
-// ex_mem_alu_result 来自EX/MEM级
-// ex_mem_pc + 4 来自EX/MEM级（JAL/JALR 的返回地址）
+// ex_mem_alu_result 来自EX/MEM�?
+// ex_mem_pc + 4 来自EX/MEM级（JAL/JALR 的返回地址�?
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
-// JAL/JALR 写回的是 PC+4，不是 alu_result
+// JAL/JALR 写回的是 PC+4，不�? alu_result
 // 需要区分：EX/MEM 级是否是 JAL/JALR 指令
 wire ex_mem_jal_forward = ex_mem_jump && (ex_mem_wb_sel == 2'b10);
 
@@ -239,12 +243,12 @@ always_comb begin
     case (fwd_a)
         2'b10:   fwd_rs1_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; // EX/MEM 转发
         2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB 转发
-        default: fwd_rs1_val = id_ex_rs1_val;     // 使用寄存器堆读出值
+        default: fwd_rs1_val = id_ex_rs1_val;     // 使用寄存器堆读出�?
     endcase
     case (fwd_b)
         2'b10:   fwd_rs2_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; // EX/MEM 转发
         2'b01:   fwd_rs2_val = wb_rd_wdata;        // MEM/WB 转发
-        default: fwd_rs2_val = id_ex_rs2_val;      // 使用寄存器堆读出值
+        default: fwd_rs2_val = id_ex_rs2_val;      // 使用寄存器堆读出�?
     endcase
 end
 
@@ -252,7 +256,7 @@ end
 // 模块例化
 // ============================================================
 
-// --- PC 寄存器 ---
+// --- PC 寄存�? ---
 pc_reg u_pc_reg(
     .clk        (cpu_clk),
     .rst        (cpu_rst),
@@ -262,14 +266,20 @@ pc_reg u_pc_reg(
     .pc_curr_o  (pc_curr)
 );
 
-// --- IF 取指阶段 ---
+// --- IF ȡָ�׶� ---
 if_stage u_if_stage(
+    .clk            (cpu_clk),         // ���������� CPU ʱ��
+    .rst            (cpu_rst),         // ���������� CPU ��λ
+    .lsu_stall_i    (mem_stall_w),     // �������������� LSU ��ȫ��ͣ�٣�����IF״̬����
+
     .pc_from_reg_i  (pc_curr),
     .if_pc_o        (if_pc),
     .if_irom_addr_o (irom_addr),
     .if_irom_data_i (irom_data),
     .if_instr_o     (if_instr),
-    .if_is_nop_o    (if_is_nop)
+    .if_is_nop_o    (if_is_nop),
+    
+    .if_stall_o     (if_stall_w)       // ��������� IF ͣ�������������
 );
 
 // --- IF/ID 流水线寄存器 ---
@@ -350,7 +360,7 @@ id_ex_reg u_id_ex_reg(
     .id_ex_alu_rs1_sel_i    (id_alu_rs1_sel),
     .id_ex_alu_rs2_sel_i    (id_alu_rs2_sel),
     
-    // ================= 接收 IF/ID 传来的预测信号 =================
+    // ================= 接收 IF/ID 传来的预测信�? =================
     .id_pred_taken_i        (if_id_pred_taken),
     .id_pred_target_i       (if_id_pred_target),
     // =============================================================
@@ -379,7 +389,7 @@ id_ex_reg u_id_ex_reg(
     .id_ex_alu_rs2_sel_o    (id_ex_alu_rs2_sel),
     .id_ex_valid_o          (id_ex_valid),
     
-    // ================= 输出预测信号给 EX 级 =======================
+    // ================= 输出预测信号�? EX �? =======================
     .id_ex_pred_taken_o     (id_ex_pred_taken),
     .id_ex_pred_target_o    (id_ex_pred_target)
     // ==============================================================
@@ -407,7 +417,7 @@ ex_stage u_ex_stage(
     .ex_wb_sel_i        (id_ex_wb_sel),
     .ex_alu_rs1_sel_i   (id_ex_alu_rs1_sel),
     .ex_alu_rs2_sel_i   (id_ex_alu_rs2_sel),
-    // 转发后的rs1/rs2实际值
+    // 转发后的rs1/rs2实际�?
     .ex_rs1_val_i       (fwd_rs1_val),
     .ex_rs2_val_i       (fwd_rs2_val),
 
@@ -437,8 +447,8 @@ ex_stage u_ex_stage(
 );
 
 // --- EX/MEM 流水线寄存器 ---
-// 注意：分支在EX级判断，所以当分支发生时，EX级的指令不应进入MEM级
-// 因此EX/MEM需要刷新
+// 注意：分支在EX级判断，所以当分支发生时，EX级的指令不应进入MEM�?
+// 因此EX/MEM需要刷�?
 ex_mem_reg u_ex_mem_reg(
     .clk                    (cpu_clk),
     .rst                    (cpu_rst),
@@ -574,47 +584,45 @@ regfile u_regfile(
     .reg_rs2_rdata (reg_rdata2)
 );
 
-// --- 分支预测器模块例化 (大脑) ---
+// --- 分支预测器模块例�? (大脑) ---
 branch_predictor u_bp (
     .clk                (cpu_clk),
     .rst                (cpu_rst),
 
-    // IF 阶段：输入当前 PC，输出预测结果
+    // IF 阶段：输入当�? PC，输出预测结�?
     .if_pc_i            (pc_curr),           // 来自 pc_reg 的当前地址
-    .pred_taken_o       (if_pred_taken),     // 连往 if_id_reg 的输入
-    .pred_target_o      (if_pred_target),    // 连往 if_id_reg 的输入
+    .pred_taken_o       (if_pred_taken),     // 连往 if_id_reg 的输�?
+    .pred_target_o      (if_pred_target),    // 连往 if_id_reg 的输�?
 
-    // EX 阶段：输入 EX 指令信息，更新状态机
-    .ex_pc_i            (id_ex_pc),          // 从 id_ex_reg 流出的指令地址
+    // EX 阶段：输�? EX 指令信息，更新状态机
+    .ex_pc_i            (id_ex_pc),          // �? id_ex_reg 流出的指令地址
     .ex_is_branch_i     (id_ex_valid && (id_ex_branch || id_ex_jump) && !ex_mem_hold), 
-    .ex_actual_taken_i  (branch_taken_w),    // 你刚才保留的“裁判”计算结果
-    .ex_actual_target_i (ex_actual_target_w) // 你刚才保留的“裁判”计算结果
+    .ex_actual_taken_i  (branch_taken_w),    // 你刚才保留的“裁判”计算结�?
+    .ex_actual_target_i (ex_actual_target_w) // 你刚才保留的“裁判”计算结�?
 );
 
-// --- 流水线控制器（冲突检测 + 数据转发）---
+// --- ��ˮ�߿���������ͻ��� + ����ת����---
 control u_control(
     // IF/ID流水线寄存器操作数（用于load-use冲突检测）
     .IF_ID_rs1      (id_rs1),
     .IF_ID_rs2      (id_rs2),
-    // ID/EX级
+    // ID/EX�?
     .ID_EX_rs1      (id_ex_rs1),
     .ID_EX_rs2      (id_ex_rs2),
     .ID_EX_rd       (id_ex_rd),
-    // EX/MEM级
+    // EX/MEM�?
     .EX_MEM_rd      (ex_mem_rd),
-    // MEM/WB级
+    // MEM/WB�?
     .MEM_WB_rd      (mem_wb_rd),
 
     .ID_EX_MemRead  (id_ex_load),
     .EX_MEM_RegWrite(ex_mem_rd_valid),
     .MEM_WB_RegWrite(mem_wb_rd_valid),
     
-    // ================= 修改点 =================
-    .EX_Mispredict  (ex_mispredict), 
-    // ==========================================
+    .EX_Mispredict  (ex_mispredict), //修改�?
     
     .lsu_stall      (mem_stall_w),
-
+    .if_stall       (if_stall_w), // �������� IF ��ͣ��������������
     .ForwardA        (fwd_a),
     .ForwardB        (fwd_b),
 
@@ -631,7 +639,7 @@ control u_control(
 always @(posedge cpu_clk) begin
     if (!cpu_rst) begin // 复位无效时（低电平复位工作）
         
-        // 1. 寄存器写回（WB阶段）
+        // 1. 寄存器写回（WB阶段�?
         if (wb_rd_wen && wb_rd_addr != 5'd0) begin
             $display("[WB  ] PC=0x%08x | REG_WRITE: x%0d <- 0x%08x", 
                       mem_wb_pc, wb_rd_addr, wb_rd_wdata);
@@ -641,18 +649,18 @@ always @(posedge cpu_clk) begin
         if (perip_wen) begin
             $display("[MEM ] PC=0x%08x | MEM_STORE: Addr=0x%08x <- 0x%08x (Mask:%b)", 
                       ex_mem_pc, perip_addr, perip_wdata, perip_mask);
-        end else if (ex_mem_load) begin // 假设你有读使能信号
+        end else if (ex_mem_load) begin // 假设你有读使能信�?
             $display("[MEM ] PC=0x%08x | MEM_LOAD : Addr=0x%08x -> 0x%08x", 
                       ex_mem_pc, perip_addr, mem_result_w);
         end
 
-        // 3. 分支跳转（EX阶段）
+        // 3. 分支跳转（EX阶段�?
         if (branch_taken_w) begin
             $display("[EX  ] PC=0x%08x | BRANCH_TAKEN: Target=0x%08x", 
                       id_ex_pc, pc_target_w);
         end
 
-        // 4. 流水线控制异常（冲突单元）
+        // 4. 流水线控制异常（冲突单元�?
         if (id_ex_flush || if_id_flush) begin
             $display("[CTRL] PIPELINE FLUSH Triggered!");
         end
@@ -667,19 +675,19 @@ end
 `ifndef SYNTHESIS
     logic [31:0] cycle_cnt;
     logic [31:0] inst_cnt;
-    logic [31:0] cond_branch_cnt;    // 仅统计 B-Type 指令总数
-    logic [31:0] cond_branch_miss;   // 仅统计 B-Type 预测失败数
+    logic [31:0] cond_branch_cnt;    // 仅统�? B-Type 指令总数
+    logic [31:0] cond_branch_miss;   // 仅统�? B-Type 预测失败�?
 
     always_ff @(posedge cpu_clk or posedge cpu_rst) begin
         if (cpu_rst) begin
-            cycle_cnt        <= 0;   // <--- 之前漏掉了这两行！
-            inst_cnt         <= 0;   // <--- 之前漏掉了这两行！
+            cycle_cnt        <= 0;   // <--- 之前漏掉了这两行�?
+            inst_cnt         <= 0;   // <--- 之前漏掉了这两行�?
             cond_branch_cnt  <= 0;
             cond_branch_miss <= 0;
         end else begin
             cycle_cnt <= cycle_cnt + 1;
             
-            // 统计总指令数 (避开 X 态)
+            // 统计总指令数 (避开 X �?)
             if (mem_wb_valid == 1'b1) begin
                 inst_cnt <= inst_cnt + 1;
             end
