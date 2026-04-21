@@ -50,9 +50,12 @@ module perip_bridge(
     logic [39:0] seg_output;
 
     // we don't care perip_mask in LED, SEG, SW & KEY, only care in DRAM
-    // write process
+    // write process (加上复位清零逻辑)
     always_ff @(posedge clk) begin
-        if (perip_wen) begin
+        if (rst) begin
+            LED <= 32'd0;         // 复位时 LED 默认全灭
+            seg_wdata <= 32'd0;   // 复位时 数码管 默认清零
+        end else if (perip_wen) begin
             case (perip_addr)
                 LED_ADDR:   LED <= perip_wdata;
                 SEG_ADDR:   seg_wdata <= perip_wdata;

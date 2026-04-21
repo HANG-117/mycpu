@@ -61,14 +61,11 @@ module student_top#(
         .perip_rdata        (perip_rdata)     
     );
 
-    // --- 指令存储器 (IROM) 例化 ---
-    // 修改点：必须将原本异步的 Distributed ROM 替换为同步的 Block RAM (BRAM)
-    // 请在 Vivado 中生成该 IP 时将其命名为 BRAM
-    BRAM Mem_IROM (
-        .clka   (w_cpu_clk),    // BRAM 的读取受时钟驱动
-        .ena    (1'b1),         // 常开使能
-        .addra  (inst_addr),    // 12 位字地址
-        .douta  (instruction)   // 数据在地址给出后的下一拍上升沿吐出
+    /// --- 指令存储器 (IROM) 例化 ---
+    // 既然 IROM 没动过，就必须用回它原本的异步接口 (.a 和 .spo)
+    IROM Mem_IROM (
+        .a          (inst_addr),
+        .spo        (instruction)
     );
     
     // --- 外设桥接器 (perip_bridge) 例化 ---
