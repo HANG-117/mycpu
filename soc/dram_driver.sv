@@ -5,15 +5,15 @@ module dram_driver(
 
     input  logic [17:0]  perip_addr         ,
     input  logic [31:0]  perip_wdata        ,
-    input  logic [1:0]   perip_mask         , // ½ÓÊÕ 2-bit ÑÚÂë
+    input  logic [1:0]   perip_mask         , // ï¿½ï¿½ï¿½ï¿½ 2-bit ï¿½ï¿½ï¿½ï¿½
     input  logic         dram_wen           , 
     output logic [31:0]  perip_rdata        
 );
 
     wire [1:0] offset = perip_addr[1:0];       
-    wire [13:0] dram_addr = perip_addr[15:2];  
+    wire [15:0] dram_addr = perip_addr[17:2];  
 
-    // ½âÂëÎª Xilinx BRAM ËùÐèµÄ 4-bit ×Ö½ÚÊ¹ÄÜ (WEA)
+    // ï¿½ï¿½ï¿½ï¿½Îª Xilinx BRAM ï¿½ï¿½ï¿½ï¿½ï¿½ 4-bit ï¿½Ö½ï¿½Ê¹ï¿½ï¿½ (WEA)
     logic [3:0] wea_decode;
     always_comb begin
         wea_decode = 4'b0000;
@@ -28,7 +28,7 @@ module dram_driver(
     wire [3:0] actual_wea = dram_wen ? wea_decode : 4'b0000;
 
     // =========================================================
-    // ÊµÀý»¯ÐÂ½¨µÄ BRAM
+    // Êµï¿½ï¿½ï¿½ï¿½ï¿½Â½ï¿½ï¿½ï¿½ BRAM
     // =========================================================
     BRAM Mem_BRAM (
         .clka   (clk),
