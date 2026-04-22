@@ -27,7 +27,7 @@ module perip_bridge(
     input  logic [31:0]  perip_addr			,
     input  logic [31:0]  perip_wdata		,
     input  logic         perip_wen			,
-	input  logic [1:0]	 perip_mask			,
+	input  logic [3:0]   perip_be           ,
     output logic [31:0]  perip_rdata		,
 
     input  logic [63:0]  virtual_sw_input	,
@@ -101,7 +101,7 @@ module perip_bridge(
         .clk				(clk),
         .perip_addr			(perip_addr[17:0]),
         .perip_wdata		(perip_wdata),
-        .perip_mask			(perip_mask),
+        .perip_be           (perip_be),
         .dram_wen 			(perip_wen & (perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END)),
         .perip_rdata		(dram_rdata)
     );
@@ -115,11 +115,7 @@ module perip_bridge(
         .perip_rdata		(cnt_rdata)
     );
 
-    // ==============================================================
-    // 原理：在仿真中，如果 dram_rdata 包含 X，按位异或(^dram_rdata)结果必为 X。
-    // 如果检测到 X，强行将其洗白为 0；如果是正常数据，则原样放行。
-    // ==============================================================
-    wire [31:0] safe_dram_rdata = (^dram_rdata === 1'bx) ? 32'h0000_0000 : dram_rdata;
+    wire [31:0] safe_dram_rdata = dram_rdata;
 
     // 保留原汁原味的高级按位或多路选择器
     assign perip_rdata = {32{perip_addr == SW0_ADDR}} & mmio_rdata |

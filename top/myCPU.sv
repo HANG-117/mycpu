@@ -4,9 +4,10 @@ module myCPU(
     
     output [31:0] irom_addr,
     input  [31:0] irom_data,
+
     output [31:0] perip_addr,
     output        perip_wen,
-    output [1:0]  perip_mask,
+    output [3:0]  perip_be,    // 修改：改为 4-bit 字节掩码口
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata
     
@@ -125,10 +126,10 @@ logic        ex_mem_valid;          // EX/MEM 流水线有效信�?
 logic [31:0] mem_result_w;        // 加载数据
 logic        mem_stall_w;         // LSU 暂停请求
 
-// ================= 新增：IF 阶段停顿信号 =====================
 logic        if_stall_w;          // IF 阶段(IROM)暂停请求
-// ============================================================
 logic        mem_is_nop;          // MEM 阶段是否为NOP
+
+logic [1:0] perip_mask; // 纯内部连线无实际作用，涉及与哈工大验证平台调试器有关的历史遗留问题，不要动它
 
 // ============================================================
 // MEM/WB 流水线寄存器输出（→ WBU 输入�?
@@ -524,7 +525,8 @@ mem_stage u_mem_stage(
 
     .perip_addr_o   (perip_addr),
     .perip_wdata_o  (perip_wdata),
-    .perip_wen_o    (perip_wen),
+    .perip_wen_o    (perip_wen), //控制写使能的1位开关
+    .perip_wea_o    (perip_be),  //控制“具体写这32位里哪几个字节”的 4位精准掩码
     .perip_mask_o   (perip_mask),
     .perip_rdata_i  (perip_rdata),
 

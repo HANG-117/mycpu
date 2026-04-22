@@ -1,53 +1,57 @@
+// ============================================================
+// æ¨¡å—åç§°ï¼šif_id_reg
+// ç¼–ç æ ¼å¼ï¼šUTF-8 (æ— ä¹±ç å‡€åŒ–ç‰ˆ)
+// åŠŸèƒ½æè¿°ï¼šIF é˜¶æ®µåˆ° ID é˜¶æ®µçš„æµæ°´çº¿å¯„å­˜å™¨
+// ============================================================
+
 module if_id_reg(
-    input clk,
-    input rst,
-    input stall_i,           // ÔİÍ£ĞÅºÅ£¨1 = ±£³Öµ±Ç°Öµ£©
-    input flush_i,           // ³åË¢ĞÅºÅ£¨1 = ²åÈë NOP£©
-    input valid_i,           // ÊäÈëÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
-    
-    input [31:0] if_pc_i,
-    output logic [31:0] if_id_pc_o,
+    input  logic        clk,
+    input  logic        rst,
+    input  logic        stall_i,            // åœé¡¿ä¿¡å·ï¼š1 = ä¿æŒå½“å‰å€¼
+    input  logic        flush_i,            // å†²åˆ·ä¿¡å·ï¼š1 = æ¸…ç©ºä¸º NOP
+    input  logic        valid_i,            // è¾“å…¥æŒ‡ä»¤æ˜¯å¦æœ‰æ•ˆ
 
-    input [31:0] if_instr_i,
-    output logic [31:0] if_id_instr_o,
- 
-    output logic if_id_valid_o,  // µ±Ç°Êä³öÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
+    input  logic [31:0] if_pc_i,            // æ¥è‡ª IF é˜¶æ®µçš„ PC
+    output logic [31:0] if_id_pc_o,         // ä¼ ç»™ ID é˜¶æ®µçš„ PC
 
-    // ================= ĞÂÔö£ºÔ¤²â½á¹ûÁ÷Ë®Ïß´«µİ =================
-    input  logic        if_pred_taken_i,    // IF ½×¶ÎÔ¤²âÊÇ·ñÌø×ª
-    input  logic [31:0] if_pred_target_i,   // IF ½×¶ÎÔ¤²âµÄÌø×ªÄ¿±ê
-    output logic        if_id_pred_taken_o, // ´«µİ¸ø ID ½×¶Î
-    output logic [31:0] if_id_pred_target_o // ´«µİ¸ø ID ½×¶Î
+    input  logic [31:0] if_instr_i,         // æ¥è‡ª IF é˜¶æ®µçš„æŒ‡ä»¤
+    output logic [31:0] if_id_instr_o,      // ä¼ ç»™ ID é˜¶æ®µçš„æŒ‡ä»¤
+
+    output logic        if_id_valid_o,      // ä¼ ç»™ ID é˜¶æ®µçš„æœ‰æ•ˆä½
+
+    // ================= åˆ†æ”¯é¢„æµ‹ä¿¡å·æµæ°´çº¿ä¼ é€’ =================
+    input  logic        if_pred_taken_i,    // IF é˜¶æ®µé¢„æµ‹æ˜¯å¦è·³è½¬
+    input  logic [31:0] if_pred_target_i,   // IF é˜¶æ®µé¢„æµ‹è·³è½¬ç›®æ ‡
+    output logic        if_id_pred_taken_o, // ä¼ ç»™ ID é˜¶æ®µ
+    output logic [31:0] if_id_pred_target_o // ä¼ ç»™ ID é˜¶æ®µ
     // ============================================================
 );
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // ¸´Î»£ºPC »Øµ½Æô¶¯µØÖ·£¬Ö¸ÁîÇåÁã
-            if_id_pc_o <= 32'h8000_0000;
-            if_id_instr_o <= 32'h0000_0000;
-            if_id_valid_o <= 1'b0;
-            // ĞÂÔö£ºÔ¤²âĞÅºÅ¸´Î»
+            // å¤ä½ï¼šåˆå§‹ PC å»ºè®®è®¾ä¸ºèµ·å§‹åœ°å€ï¼ŒæŒ‡ä»¤è®¾ä¸º NOP
+            if_id_pc_o          <= 32'h0000_0000;
+            if_id_instr_o       <= 32'h0000_0013; // NOP: addi x0, x0, 0
+            if_id_valid_o       <= 1'b0;
             if_id_pred_taken_o  <= 1'b0;
             if_id_pred_target_o <= 32'b0;
         end else if (flush_i) begin
-            // ³åË¢£º²åÈë NOP£¬Çå³ı´íÎóÈ¡Ö¸
-            if_id_pc_o <= 32'h0000_0000;
-            if_id_instr_o <= 32'h0000_0013;
-            if_id_valid_o <= 1'b0;
-            // ĞÂÔö£º³åË¢Ê±±ØĞëÇå³ıÔ¤²â¼ÇÂ¼
+            // å†²åˆ·ï¼šäº§ç”Ÿä¸€ä¸ª NOP æ°”æ³¡
+            // æ³¨æ„ï¼šPC å»ºè®®ä¿æŒè¾“å…¥å€¼ if_pc_iï¼Œä»¥ä¾¿åçº§è®°å½•æ°”æ³¡å‘ç”Ÿçš„ä½ç½®
+            if_id_pc_o          <= if_pc_i; 
+            if_id_instr_o       <= 32'h0000_0013;
+            if_id_valid_o       <= 1'b0;
             if_id_pred_taken_o  <= 1'b0;
             if_id_pred_target_o <= 32'b0;
         end else if (!stall_i) begin
-            // Õı³£Á÷¶¯£ºËø´æ IF ½×¶ÎÊä³ö
-            if_id_pc_o <= if_pc_i;
-            if_id_instr_o <= if_instr_i;
-            if_id_valid_o <= valid_i;
-            // ĞÂÔö£ºÔ¤²âĞÅºÅËæÁ÷Ë®ÏßÁ÷¶¯
+            // æ­£å¸¸å·¥ä½œï¼šé‡‡æ · IF é˜¶æ®µçš„è¾“å‡º
+            if_id_pc_o          <= if_pc_i;
+            if_id_instr_o       <= if_instr_i;
+            if_id_valid_o       <= valid_i;
             if_id_pred_taken_o  <= if_pred_taken_i;
             if_id_pred_target_o <= if_pred_target_i;
         end
-        // stall_i == 1 Ê±±£³ÖÔ­Öµ£¨ÔİÍ££©
+        // å½“ stall_i == 1 æ—¶ï¼Œå¯„å­˜å™¨ä¿æŒåŸå€¼ï¼Œå®ç°æµæ°´çº¿ Hold
     end
 
 endmodule

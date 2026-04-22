@@ -29,7 +29,7 @@ module student_top#(
     // 外设 (Peripheral) 相关信号
     logic [31:0] perip_addr, perip_wdata, perip_rdata;
     logic        perip_wen;
-    logic [1:0]  perip_mask;    // 保持 2-bit 宽度掩码，解码由 dram_driver 完成
+    logic [3:0]  perip_be;  // 【修改1】：将 2-bit perip_mask 改为 4-bit perip_be
 
     // ============================================================
     // 地址映射逻辑
@@ -56,14 +56,14 @@ module student_top#(
         // 访存与外设接口 (DRAM & Peripheral Interface)
         .perip_addr         (perip_addr),     
         .perip_wen          (perip_wen),     
-        .perip_mask         (perip_mask),   
+        .perip_be           (perip_be),
         .perip_wdata        (perip_wdata),    
         .perip_rdata        (perip_rdata)     
     );
 
     /// --- 指令存储器 (IROM) 例化 ---
     // 既然 IROM 没动过，就必须用回它原本的异步接口 (.a 和 .spo)
-    DRAM_IROM Mem_IROM (
+    BRAM_IROM Mem_IROM (
         .clka          (w_cpu_clk),
         .addra         (inst_addr),
         .douta         (instruction),
@@ -79,7 +79,7 @@ module student_top#(
         .perip_addr         (perip_addr),
         .perip_wdata        (perip_wdata),
         .perip_wen          (perip_wen),
-        .perip_mask         (perip_mask),   // 维持 2-bit，内部解码为 4-bit WEA
+        .perip_be           (perip_be),   // 解码为 4-bit WEA
         .perip_rdata        (perip_rdata),
         .virtual_sw_input   (virtual_sw),
         .virtual_key_input  (virtual_key),  
