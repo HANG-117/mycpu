@@ -269,25 +269,13 @@ pc_reg u_pc_reg(
 
 // --- IF 取指阶段 ---
 if_stage u_if_stage(
-    .clk            (cpu_clk),
-    .rst            (cpu_rst),
-    
-    // ================= 修改点 =================
-    // 接入控制单元发出的 hold 和 flush 信号
-    .if_id_hold_i   (if_id_hold),    
-    .if_id_flush_i  (if_id_flush),   
-    // ==========================================
-
     .pc_from_reg_i  (pc_curr),
     .if_pc_o        (if_pc),
     .if_irom_addr_o (irom_addr),
     .if_irom_data_i (irom_data),
     .if_instr_o     (if_instr),
-    .if_is_nop_o    (if_is_nop),
-    
-    .if_stall_o     (if_stall_w)   // 现在的 IPC=1 架构下，此信号会恒为 0，不再拖慢流水线
+    .if_is_nop_o    (if_is_nop)
 );
-
 // --- IF/ID 流水线寄存器 ---
 if_id_reg u_if_id_reg(
     .clk          (cpu_clk),

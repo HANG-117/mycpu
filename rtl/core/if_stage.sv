@@ -1,69 +1,18 @@
 module if_stage(
-    input  wire        clk,
-    input  wire        rst,
-    input  wire        if_id_hold_i,
-    input  wire        if_id_flush_i,
+    input [31:0] pc_from_reg_i,   // æ¥è‡ª PC å¯„å­˜å™¨çš„å½“å‰ PC å€¼
+    output [31:0] if_pc_o,         // é€ä¼ è‡³ IF/ID å¯„å­˜å™¨çš„ PC
 
-    input  wire [31:0] pc_from_reg_i, // IF1: pc_reg ÍÂ³öµÄµ±Ç°µØÖ·
-    output wire [31:0] if_pc_o,        // IF2: ´«¸ø if_id_reg µÄ PC
+    output [31:0] if_irom_addr_o,  // æŒ‡ä»¤å­˜å‚¨å™¨åœ°å€
+    input [31:0] if_irom_data_i,   // ä»æŒ‡ä»¤å­˜å‚¨å™¨è¯»å‡ºçš„æŒ‡ä»¤
 
-    output wire [31:0] if_irom_addr_o, 
-    input  wire [31:0] if_irom_data_i, // BRAM ÑÓ³ÙÒ»ÅÄÍÂ³öµÄÊı¾İ
-
-    output wire [31:0] if_instr_o,
-    output wire        if_is_nop_o,
-    output wire        if_stall_o      // ºãÎª 0
+    output [31:0] if_instr_o,      // å½“å‰å‘¨æœŸå–åˆ°çš„æŒ‡ä»¤
+    output logic if_is_nop_o       // IFé˜¶æ®µæ˜¯å¦ä¸ºç©ºæ“ä½œï¼ˆNOPï¼‰
 );
-    assign if_stall_o = 1'b0;
-    assign if_irom_addr_o = pc_from_reg_i;
-
-    // --- PC °éËæ¼Ä´æÆ÷ (IF1 -> IF2) ---
-    // ÕâÒ»ÅÄ´æÏÂµØÖ·£¬ÏÂÒ»ÅÄÖ¸Áî³öÀ´Ê±£¬Ëü¸ÕºÃ¾ÍÊÇ¶ÔÓ¦µÄ PC
-    reg [31:0] pc_f2_q;
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            pc_f2_q <= 32'h8000_0000; 
-        end else if (!if_id_hold_i) begin
-            pc_f2_q <= pc_from_reg_i;
-        end
-    end
-
-    assign if_pc_o = pc_f2_q;
-
-    // --- ×´Ì¬¿ØÖÆ ---
-    reg flush_delay_q, rst_q;
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            flush_delay_q <= 1'b0;
-            rst_q         <= 1'b1;
-        end else begin
-            flush_delay_q <= if_id_flush_i;
-            rst_q         <= 1'b0;
-        end
-    end
-
-    // --- Skid Buffer (ÒõÓ°¼Ä´æÆ÷) ---
-    // ±ÈÈü±Ø±¸£º½â¾öµ±Á÷Ë®Ïß Stall Ê±£¬BRAM »¹ÔÚÂ·ÉÏµÄÄÇÌõÖ¸Áî²»¶ªÊ§
-    reg [31:0] shadow_instr_q;
-    reg        shadow_valid_q;
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            shadow_valid_q <= 1'b0;
-            shadow_instr_q <= 32'h0000_0013;
-        end else if (if_id_flush_i || flush_delay_q) begin
-            shadow_valid_q <= 1'b0;
-        end else if (if_id_hold_i && !shadow_valid_q) begin
-            shadow_valid_q <= 1'b1;
-            shadow_instr_q <= if_irom_data_i;
-        end else if (!if_id_hold_i) begin
-            shadow_valid_q <= 1'b0;
-        end
-    end
-
-    wire [31:0] actual_instr = shadow_valid_q ? shadow_instr_q : if_irom_data_i;
-    wire        is_bubble    = flush_delay_q || rst_q;
-
-    assign if_instr_o  = is_bubble ? 32'h0000_0013 : actual_instr;
-    assign if_is_nop_o = is_bubble;
-
+    assign if_irom_addr_o = pc_from_reg_i; // å°† PC ç›´æ¥é€ç»™æŒ‡ä»¤ ROM
+    assign if_instr_o = if_irom_data_i;    // è¯»å‡ºæ•°æ®å³ä¸ºå½“å‰æŒ‡ä»¤
+    assign if_pc_o = pc_from_reg_i;        // PC é€ä¼ 
+    
+    // IF é˜¶æ®µæ˜¯å¦ä¸º NOPï¼šå–å†³äºå–åˆ°çš„æŒ‡ä»¤æ˜¯å¦ä¸º NOP
+    // NOP æŒ‡ä»¤ç¼–ç ä¸º 32'h0000_0013 (ADDI x0, x0, 0)
+    assign if_is_nop_o = 0;
 endmodule

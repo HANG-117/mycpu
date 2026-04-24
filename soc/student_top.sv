@@ -71,11 +71,9 @@ module student_top#(
 
     /// --- 指令存储器 (IROM) 例化 ---
     // 既然 IROM 没动过，就必须用回它原本的异步接口 (.a 和 .spo)
-    BRAM_IROM Mem_IROM (
-        .clka          (w_cpu_clk),
-        .addra         (inst_addr),
-        .douta         (instruction),
-        .ena          (1'b1)
+    IROM IROM_inst (
+        .a                  (inst_addr),
+        .spo                (instruction)
     );
     
     
