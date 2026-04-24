@@ -49,7 +49,7 @@ module mem_stage (
     // 2. 物理内存基础连线
     // ====================================================================
     assign perip_addr_o = alu_result_i & 32'hfffffffc; // 地址 4 字节对齐
-    assign perip_wen_o  = mem_store_i;                 // 总写使能
+    assign perip_wen_o  = mem_store_i && !mem_stall_o; //防止停顿时重复触发外设写操作
     assign perip_mask_o = mem_size_i;                  // 原始 size 透传
 
     // ====================================================================

@@ -697,8 +697,8 @@ end
         end else begin
             cycle_cnt <= cycle_cnt + 1;
             
-            // 统计总指令数 (避开 X �?)
-            if (mem_wb_valid == 1'b1) begin
+            // 【核心修复】：只有在有效且未停顿时才计数（解决仿真日志 3A 问题的关键）
+            if (mem_wb_valid == 1'b1 && !mem_stall_w) begin
                 inst_cnt <= inst_cnt + 1;
             end
             

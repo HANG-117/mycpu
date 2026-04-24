@@ -35,10 +35,18 @@ module student_top#(
     // 地址映射逻辑
     // ============================================================
 
-    // 16KB IROM = 4096 条指令 = 2^12 * 32bit
-    // 抛弃 PC 的最低 2 位字节偏移，获取对应的字地址索引
-    // 注意：由于 PC 从 0x8000_0000 开始，截取 [13:2] 会将 0x8000_0000 映射到 BRAM 的地址 0
+    // 16KB = 2^12 * 32bit
     assign inst_addr = pc[13:2];
+
+    // ============================================================
+    // 新增：复位同步器 (消除复位撕裂)
+    // ============================================================
+    logic safe_cpu_rst;
+    logic rst_sync_d1;
+    always_ff @(posedge w_cpu_clk) begin
+        rst_sync_d1  <= w_clk_rst;
+        safe_cpu_rst <= rst_sync_d1;
+    end
 
     // ============================================================
     // 模块例化
@@ -46,7 +54,7 @@ module student_top#(
 
     // --- CPU 核心 (myCPU) 例化 ---
     myCPU Core_cpu (
-        .cpu_rst            (w_clk_rst),
+        .cpu_rst            (safe_cpu_rst),
         .cpu_clk            (w_cpu_clk),
 
         // 指令存储器接口 (IROM Interface)
