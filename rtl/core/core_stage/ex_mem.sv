@@ -23,7 +23,6 @@ module ex_mem_reg(
 
     output logic [31:0] ex_mem_alu_result_o,
     output logic [31:0] ex_mem_rs2_val_o,
-    output logic [31:0] ex_mem_fwd_rs1_o,
     output logic [31:0] ex_mem_imm_o,
 
     output logic        ex_mem_valid_o       // 当前输出指令是否有效（0 = NOP）
@@ -37,7 +36,6 @@ module ex_mem_reg(
             
             ex_mem_alu_result_o <= 32'b0;
             ex_mem_rs2_val_o    <= 32'b0;
-            ex_mem_fwd_rs1_o    <= 32'b0;
             ex_mem_imm_o        <= 32'b0;
             ex_mem_valid_o      <= 1'b0;
             
@@ -48,7 +46,6 @@ module ex_mem_reg(
             
             ex_mem_alu_result_o <= 32'b0;
             ex_mem_rs2_val_o    <= 32'b0;
-            ex_mem_fwd_rs1_o    <= 32'b0;
             ex_mem_imm_o        <= 32'b0;
             ex_mem_valid_o      <= 1'b0;
             
@@ -58,7 +55,6 @@ module ex_mem_reg(
             
             ex_mem_alu_result_o <= ex_mem_alu_result_i;
             ex_mem_rs2_val_o    <= ex_mem_rs2_val_i;
-            ex_mem_fwd_rs1_o    <= ex_mem_fwd_rs1_i;
             ex_mem_imm_o        <= ex_mem_imm_i;
             ex_mem_valid_o      <= valid_i;
         end

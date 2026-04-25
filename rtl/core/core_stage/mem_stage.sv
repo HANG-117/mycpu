@@ -29,9 +29,7 @@ module mem_stage (
     // 4. 【本阶段输出结果与状态】(保持原样)
     // ====================================================================
     output reg  [31:0] mem_result_o,      
-    output reg         addr_exception_o,  
-    output wire        mem_stall_o,       
-    output logic       mem_is_nop_o       
+    output wire        mem_stall_o      
 );
 
     wire [1:0] addr_offset = alu_result_i[1:0];
@@ -105,20 +103,6 @@ module mem_stage (
         end
     end
 
-    // ====================================================================
-    // 5. 异常判断与气泡标记
-    // ====================================================================
-    always_comb begin
-        addr_exception_o = 1'b0;
-        if (mem_ctrl_i.load || mem_ctrl_i.store) begin
-            case (mem_ctrl_i.mem_size)
-                2'b10: if (addr_offset != 2'b00)   addr_exception_o = 1'b1; 
-                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; 
-                default: ;
-            endcase
-        end
-    end
 
-    assign mem_is_nop_o = !(mem_ctrl_i.load || mem_ctrl_i.store);
 
 endmodule

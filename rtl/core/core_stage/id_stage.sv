@@ -10,10 +10,9 @@ module id_stage(
     output logic [31:0] id_imm_o,
 
     // 【打包输出】：原先的十几个控制信号和元数据全部融合进这个结构体
-    output ctrl_t       id_ctrl_o,
+    output ctrl_t       id_ctrl_o
 
     // 暂时保留的旧信号 (未来改握手后可删)
-    output logic        id_is_nop_o 
 );
 
     // ============================================================
@@ -62,11 +61,6 @@ module id_stage(
         id_ctrl_o.br_type = id_instr_i[14:12]; // 分支类型 = funct3
     end
     
-    // ============================================================
-    // 5. NOP 判定逻辑
-    // ============================================================
-    // 直接使用打包后的控制信号进行判断
-    assign id_is_nop_o = !(id_ctrl_o.exec   || id_ctrl_o.load || id_ctrl_o.store || 
-                           id_ctrl_o.branch || id_ctrl_o.jump);
+
 
 endmodule

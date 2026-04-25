@@ -18,9 +18,8 @@ module wbu (
     // =====================================================================
     output wire [4:0]  reg_rd_addr_o,    // 目的寄存器地址
     output wire        reg_rd_wen_o,     // 寄存器写使能
-    output wire [31:0] reg_rd_wdata_o,   // 写回数据
+    output wire [31:0] reg_rd_wdata_o   // 写回数据
     
-    output logic       wb_is_nop_o       // WB阶段是否为空操作
 );
 
     // 写回数据多路选择
@@ -38,9 +37,6 @@ module wbu (
     assign reg_rd_addr_o  = wb_ctrl_i.rd;
     assign reg_rd_wen_o   = wb_ctrl_i.rd_valid;
     assign reg_rd_wdata_o = wb_data;
-    
-    // 【修正Bug】：只有当执行、访存、分支、跳转等动作都不存在时，才是真正的 NOP
-    assign wb_is_nop_o = !(wb_ctrl_i.exec  || wb_ctrl_i.load || wb_ctrl_i.store || 
-                           wb_ctrl_i.branch|| wb_ctrl_i.jump);
+   
 
 endmodule
