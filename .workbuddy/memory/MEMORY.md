@@ -22,8 +22,10 @@
 
 ## 打包重构后连线错误修复记录（2026-04-25，已全部修复）
 1. 声明了 `ex_imm`、`wb_alu_result`、`wb_mem_result`、`wb_pc_plus4`、`reg_rdata1`、`reg_rdata2`、`mem_imm`
-2. `u_ex_stage` 补齐 `ex_imm_i` 连接；显式悬空 `ex_rs2_val_o`/`ex_fwd_rs1_val_o`/`ex_alu_rs1_o`/`ex_alu_rs2_o`
+2. `u_ex_stage` 补齐 `ex_imm_i` 连接；`ex_rs2_val_o` 连到 `ex_rs2_val`（MEM Store 透传），`ex_fwd_rs1_val_o` 连到 `ex_fwd_rs1_val`（BLTU/BGEU 无符号比较）
 3. `u_ex_mem_reg` 补齐 `ex_mem_imm_i(ex_imm)` / `ex_mem_imm_o(mem_imm)`
 4. `u_mem_wb_reg` 补齐 `mem_wb_pc_plus4_i(mem_ctrl_w.pc+4)` 及三个输出信号
 5. `u_wbu` 补齐 `wb_pc_plus4_i(wb_pc_plus4)`
 6. `branch_target` 改为 `ex_ctrl_w.pc + ex_imm`（修正跨级数据混用功能错误）
+7. 修复 `br_result_ltu` 比较信号：从 `fwd_rs1_val`（组合前递输出）改为 `ex_fwd_rs1_val`（ex_stage 透传输出），确保无符号分支比较使用 ALU 输入侧的值
+8. 恢复完整 `$display` 调试输出（WB/MEM_STORE/MEM_LOAD/BRANCH_TAKEN/FLUSH/STALL）和仿真计数器逻辑
