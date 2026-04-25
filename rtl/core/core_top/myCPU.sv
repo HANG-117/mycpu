@@ -14,7 +14,7 @@ module myCPU(
 );
 
 // ============================================================
-// 1. 全局控制信号 (来自 control 模块，保持原版)
+// 1. 全局控制信号 (来自 control 模块，保持原�??)
 // ============================================================
 logic [1:0] fwd_a, fwd_b;        
 logic       pc_hold;             
@@ -22,7 +22,7 @@ logic       if_id_hold, id_ex_hold, ex_mem_hold;
 logic       if_id_flush, id_ex_flush, mem_wb_flush;
 
 // ============================================================
-// 2. 流水线数据流包裹声明 (打包后的粗电缆)
+// 2. 流水线数据流包裹声明 (打包后的粗电�??)
 // ============================================================
 ctrl_t id_ctrl_w;   // ID 级产生的包裹
 ctrl_t ex_ctrl_w;   // 传到 EX 级的包裹
@@ -30,7 +30,7 @@ ctrl_t mem_ctrl_w;  // 传到 MEM 级的包裹
 ctrl_t wb_ctrl_w;   // 传到 WB 级的包裹
 
 // ============================================================
-// 3. 游离在包裹外的独立信号 (操作数、计算结果、预测流)
+// 3. 游离在包裹外的独立信�?? (操作数�?�计算结果�?�预测流)
 // ============================================================
 // IF 阶段
 logic [31:0] pc_curr, pc_target_w;
@@ -38,21 +38,57 @@ logic        pc_sel_w;
 logic [31:0] if_pc, if_instr;
 logic        if_is_nop;
 
-// 分支预测流信号
+// 分支预测流信�??
 logic        if_pred_taken, if_id_pred_taken, id_ex_pred_taken;
 logic [31:0] if_pred_target, if_id_pred_target, id_ex_pred_target;
 logic        ex_mispredict;
 
 // 寄存器堆读出数据
 logic [31:0] reg_rdata1, reg_rdata2;
+// ID 阶段独立数据
+logic [31:0] id_pc, id_instr;
+logic [4:0]  id_rs1, id_rs2;
+logic [31:0] id_imm;
+logic        if_id_valid; 
+
+// EX 阶段独立数据
+logic [4:0] ex_rs1, ex_rs2;
+logic [31:0] ex_rs1_val, ex_rs2_val;
+logic [31:0] fwd_rs1_val, fwd_rs2_val; // 前�?�后的真实�??
+logic [31:0] ex_fwd_rs1_val;            // ex_stage 输出的转发后 rs1 值（用于分支无符号比较）
+logic [31:0] ex_alu_result;
+logic        ex_alu_zero;
+logic        id_ex_valid;
+logic [31:0] ex_imm;        // �?? ex 流出的立即数
+// MEM 阶段独立数据
+logic [31:0] mem_fwd_rs1;
+logic [31:0] mem_rs2_val;
+logic [31:0] mem_alu_result;
+logic [31:0] mem_imm;         // �?? ex_mem_reg 流出的立即数（供 MEM/WB 阶段备用�??
+logic [31:0] mem_result_w;
+logic        mem_stall_w;
+logic        if_stall_w;
+logic        mem_is_nop;
+logic [1:0]  perip_mask;
+logic        ex_mem_valid;
+// WB 阶段独立数据
+logic [31:0] wb_rd_wdata;
+logic [4:0]  wb_rd_addr;
+logic        wb_rd_wen;
+logic        wb_is_nop;
+logic        mem_wb_valid;
+logic [31:0] wb_alu_result;   // mem_wb_reg 输出�?? ALU 结果
+logic [31:0] wb_mem_result;   // mem_wb_reg 输出�?? MEM 结果
+logic [31:0] wb_pc_plus4;     // mem_wb_reg 输出�?? PC+4
 
 // ============================================================
-// 4. 分支跳转实际结果判定与预测纠错 (保持原版逻辑)
+// 4. 分支跳转实际结果判定与预测纠�?? (保持原版逻辑)
 // ============================================================
 logic branch_taken_w;
-wire  br_result_msb  = ex_alu_result[31];
-wire  br_result_zero = (ex_alu_result == 32'b0);
-wire  br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val)); 
+
+wire  br_result_zero = (fwd_rs1_val == fwd_rs2_val); 
+wire  br_result_msb  = ($signed(fwd_rs1_val) < $signed(fwd_rs2_val)); 
+wire  br_result_ltu  = (fwd_rs1_val < fwd_rs2_val); 
 
 always_comb begin
     branch_taken_w = 1'b0;
@@ -71,8 +107,11 @@ always_comb begin
     end
 end
 
-wire [31:0] branch_target    = ex_ctrl_w.pc + ex_imm;  // EX 级指令 PC + EX 级立即数
-wire [31:0] ex_actual_target_w = (ex_ctrl_w.jump && ex_ctrl_w.jump_base_rs1) ? ex_alu_result : branch_target;
+// 独立加法器计�?? Target，不占用�?? ALU
+wire [31:0] branch_target = ex_ctrl_w.pc + ex_imm;  
+wire [31:0] jalr_target   = (fwd_rs1_val + ex_imm) & ~32'b1; // JALR 专用：直接用 rs1 加立即数并清零最低位
+
+wire [31:0] ex_actual_target_w = (ex_ctrl_w.jump && ex_ctrl_w.jump_base_rs1) ? jalr_target : branch_target;
 
 assign ex_mispredict = id_ex_valid && (ex_ctrl_w.branch || ex_ctrl_w.jump) && 
                        ( (branch_taken_w != id_ex_pred_taken) || 
@@ -94,7 +133,7 @@ end
 assign pc_target_w = pc_target_w_mux;
 
 // ============================================================
-// 5. 数据前递多路选择器 (保持原样)
+// 5. 数据前�?�多路�?�择�?? (保持原样)
 // ============================================================
 wire ex_mem_jal_forward = mem_ctrl_w.jump && (mem_ctrl_w.wb_sel == 2'b10);
 
@@ -110,15 +149,7 @@ always_comb begin
         default: fwd_rs2_val = id_ex_rs2_val;       
     endcase
 end
-// EX 阶段独立数据
-logic [4:0] ex_rs1, ex_rs2;
-logic [31:0] ex_rs1_val, ex_rs2_val;
-logic [31:0] fwd_rs1_val, fwd_rs2_val; // 前递后的真实值
-logic [31:0] ex_fwd_rs1_val;            // ex_stage 输出的转发后 rs1 值（用于分支无符号比较）
-logic [31:0] ex_alu_result;
-logic        ex_alu_zero;
-logic        id_ex_valid;
-logic [31:0] ex_imm;        // 从 ex 流出的立即数
+
 
 // ============================================================
 // 6. 模块例化
@@ -160,20 +191,15 @@ if_id_reg u_if_id_reg(
 );
 
 
-// ID 阶段独立数据
-logic [31:0] id_pc, id_instr;
-logic [4:0]  id_rs1, id_rs2;
-logic [31:0] id_imm;
-logic        if_id_valid; 
 
 id_stage u_id_stage(
     .id_pc_i            (id_pc),
     .id_instr_i         (id_instr),
     .id_rs1_o           (id_rs1),
     .id_rs2_o           (id_rs2),
-    .id_imm_o           (id_imm),     // 操作数单独输出
+    .id_imm_o           (id_imm),     // 操作数单独输�??
     
-    // 包裹输出：译码出的所有控制信号打包
+    // 包裹输出：译码出的所有控制信号打�??
     .id_ctrl_o          (id_ctrl_w)
     
 );
@@ -187,11 +213,11 @@ id_ex_reg u_id_ex_reg(
     .flush_i             (id_ex_flush),
     .valid_i             (if_id_valid),
     
-    // 包裹传递
+    // 包裹传�??
     .ctrl_i              (id_ctrl_w),
     .ctrl_o              (ex_ctrl_w),
     
-    // 独立操作数传递
+    // 独立操作数传�??
     .id_rs1_i            (id_rs1),
     .id_rs2_i            (id_rs2),
     .id_imm_i            (id_imm),
@@ -204,7 +230,7 @@ id_ex_reg u_id_ex_reg(
     .ex_rs1_val_o        (id_ex_rs1_val),
     .ex_rs2_val_o        (id_ex_rs2_val),
     
-    // 预测信号传递
+    // 预测信号传�??
     .id_pred_taken_i     (if_id_pred_taken),
     .id_pred_target_i    (if_id_pred_target),
     .ex_pred_taken_o     (id_ex_pred_taken),
@@ -221,12 +247,12 @@ ex_stage u_ex_stage(
     .ex_ctrl_i          (ex_ctrl_w),     
     .ex_rs1_val_i       (fwd_rs1_val),   
     .ex_rs2_val_i       (fwd_rs2_val),   
-    .ex_imm_i           (ex_imm),        // 从 id_ex_reg 流出的立即数
+    .ex_imm_i           (ex_imm),        // �?? id_ex_reg 流出的立即数
     
     .ex_alu_result_o    (ex_alu_result),
     .ex_alu_zero_o      (ex_alu_zero),
-    .ex_rs2_val_o       (ex_rs2_val),    // 透传给 MEM 做 Store
-    .ex_fwd_rs1_val_o   (ex_fwd_rs1_val)// 用于分支无符号比较
+    .ex_rs2_val_o       (ex_rs2_val),    // 透传�?? MEM �?? Store
+    .ex_fwd_rs1_val_o   (ex_fwd_rs1_val)// 用于分支无符号比�??
 );
 
 // --- 流水线寄存器 EX/MEM ---
@@ -238,34 +264,30 @@ ex_mem_reg u_ex_mem_reg(
     .flush_i            (1'b0),          
     .valid_i            (id_ex_valid),
     
-    // 包裹传递
+    // 包裹传�??
     .ctrl_i             (ex_ctrl_w),
     .ctrl_o             (mem_ctrl_w),
     
-    // 计算结果与操作数传递
+    // 计算结果与操作数传�??
     .ex_mem_alu_result_i(ex_alu_result),
     .ex_mem_rs2_val_i   (ex_rs2_val),    
-    .ex_mem_imm_i       (ex_imm),        // 传递立即数
+    .ex_mem_imm_i       (ex_imm),        // 传�?�立即数
+    
+        
+    .ex_actual_taken_i  (branch_taken_w),
+    .ex_actual_target_i (ex_actual_target_w),
+    .mem_actual_taken_o (mem_actual_taken_w),
+    .mem_actual_target_o(mem_actual_target_w),
     
     .ex_mem_alu_result_o(mem_alu_result),
     .ex_mem_rs2_val_o   (mem_rs2_val),
-    .ex_mem_imm_o       (mem_imm),       // 接收传递过来的立即数
+    .ex_mem_imm_o       (mem_imm),       // 接收传�?�过来的立即�??
     
     .ex_mem_valid_o     (ex_mem_valid)
 );
 
 // --- MEM 存取阶段 ---
-// MEM 阶段独立数据
-logic [31:0] mem_fwd_rs1;
-logic [31:0] mem_rs2_val;
-logic [31:0] mem_alu_result;
-logic [31:0] mem_imm;         // 从 ex_mem_reg 流出的立即数（供 MEM/WB 阶段备用）
-logic [31:0] mem_result_w;
-logic        mem_stall_w;
-logic        if_stall_w;
-logic        mem_is_nop;
-logic [1:0]  perip_mask;
-logic        ex_mem_valid;
+
 mem_stage u_mem_stage(
     .clk                (cpu_clk),
     .rst                (cpu_rst),
@@ -287,6 +309,10 @@ mem_stage u_mem_stage(
 );
 
 // --- 流水线寄存器 MEM/WB ---
+
+logic        mem_actual_taken_w;
+logic [31:0] mem_actual_target_w;
+
 mem_wb_reg u_mem_wb_reg(
     .clk                (cpu_clk),
     .rst                (cpu_rst),
@@ -294,37 +320,26 @@ mem_wb_reg u_mem_wb_reg(
     .flush_i            (mem_wb_flush),
     .valid_i            (ex_mem_valid),
     
-    // 包裹传递
+    // 包裹传�??
     .ctrl_i             (mem_ctrl_w),
     .ctrl_o             (wb_ctrl_w),
     
-    // 数据传递（pc+4 在此处用 mem_ctrl_w.pc+4 计算后打入寄存器）
+    // 数据传�?�（pc+4 在此处用 mem_ctrl_w.pc+4 计算后打入寄存器�??
     .mem_wb_alu_result_i(mem_alu_result),
     .mem_wb_mem_result_i(mem_result_w),
-    .mem_wb_pc_plus4_i  (mem_ctrl_w.pc + 32'd4),  // PC+4 由 MEM 级包裹中的 pc 计算
-    
     .mem_wb_alu_result_o(wb_alu_result),
+
+
     .mem_wb_mem_result_o(wb_mem_result),
-    .mem_wb_pc_plus4_o  (wb_pc_plus4),
     .mem_wb_valid_o     (mem_wb_valid)
 );
-
 // --- WBU 写回单元 ---
-// WB 阶段独立数据
-logic [31:0] wb_rd_wdata;
-logic [4:0]  wb_rd_addr;
-logic        wb_rd_wen;
-logic        wb_is_nop;
-logic        mem_wb_valid;
-logic [31:0] wb_alu_result;   // mem_wb_reg 输出的 ALU 结果
-logic [31:0] wb_mem_result;   // mem_wb_reg 输出的 MEM 结果
-logic [31:0] wb_pc_plus4;     // mem_wb_reg 输出的 PC+4
+
 
 wbu u_wbu(
     .wb_ctrl_i          (wb_ctrl_w),     // 传入包裹
     .wb_alu_result_i    (wb_alu_result),
     .wb_mem_result_i    (wb_mem_result),
-    .wb_pc_plus4_i      (wb_pc_plus4),   // JAL/JALR 返回地址
     
     .reg_rd_addr_o      (wb_rd_addr),
     .reg_rd_wen_o       (wb_rd_wen),
@@ -343,20 +358,20 @@ regfile u_regfile(
     .reg_rs2_rdata      (reg_rdata2)
 );
 
-// --- 分支预测器模块 (大脑) ---
+// --- 分支预测器模�?? (大脑) ---
 branch_predictor u_bp (
     .clk                (cpu_clk),
     .rst                (cpu_rst),
     .if_pc_i            (pc_curr),
     .pred_taken_o       (if_pred_taken),
     .pred_target_o      (if_pred_target),
-    .ex_pc_i            (ex_ctrl_w.pc),
-    .ex_is_branch_i     (id_ex_valid && (ex_ctrl_w.branch || ex_ctrl_w.jump) && !ex_mem_hold), 
-    .ex_actual_taken_i  (branch_taken_w),
-    .ex_actual_target_i (ex_actual_target_w)
+    .update_pc_i            (mem_ctrl_w.pc),
+    .update_is_branch_i     (ex_mem_valid && (mem_ctrl_w.branch || mem_ctrl_w.jump) && !mem_stall_w), 
+    .actual_taken_i  (mem_actual_taken_w),
+    .actual_target_i (ex_actual_target_w)
 );
 
-// --- 流水线控制器（冲突检测 + 数据转发）---
+// --- 流水线控制器（冲突检�?? + 数据转发�??---
 control u_control(
     .IF_ID_rs1          (id_rs1),
     .IF_ID_rs2          (id_rs2),

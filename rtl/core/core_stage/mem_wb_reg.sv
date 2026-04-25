@@ -18,11 +18,9 @@ module mem_wb_reg (
     // =====================================================================
     input  logic [31:0] mem_wb_alu_result_i,  // ALU 结果
     input  logic [31:0] mem_wb_mem_result_i,  // Load 结果
-    input  logic [31:0] mem_wb_pc_plus4_i,    // PC+4（其实可以直接在 WB 级用 ctrl_o.pc + 4 算出来，这里为了不动你原逻辑暂时保留）
 
     output logic [31:0] mem_wb_alu_result_o,
     output logic [31:0] mem_wb_mem_result_o,
-    output logic [31:0] mem_wb_pc_plus4_o,
     output logic        mem_wb_valid_o        // 当前输出指令是否有效
 );
 
@@ -34,7 +32,6 @@ module mem_wb_reg (
             
             mem_wb_alu_result_o <= 32'b0;
             mem_wb_mem_result_o <= 32'b0;
-            mem_wb_pc_plus4_o   <= 32'b0;
             mem_wb_valid_o      <= 1'b0;
             
         end else if (flush_i) begin
@@ -44,7 +41,6 @@ module mem_wb_reg (
             
             mem_wb_alu_result_o <= 32'b0;
             mem_wb_mem_result_o <= 32'b0;
-            mem_wb_pc_plus4_o   <= 32'b0;
             mem_wb_valid_o      <= 1'b0;
             
         end else if (!stall_i) begin
@@ -53,7 +49,6 @@ module mem_wb_reg (
             
             mem_wb_alu_result_o <= mem_wb_alu_result_i;
             mem_wb_mem_result_o <= mem_wb_mem_result_i;
-            mem_wb_pc_plus4_o   <= mem_wb_pc_plus4_i;
             mem_wb_valid_o      <= valid_i;
         end
     end

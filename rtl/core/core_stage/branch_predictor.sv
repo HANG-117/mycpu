@@ -1,27 +1,27 @@
 module branch_predictor #(
     // Branch History Table Address Width 
-    parameter BTB_AW = 6  // 64����� (2^6)
+    parameter BTB_AW = 6  // 64个表项 (2^6)
 )(
     input  logic        clk,
     input  logic        rst,
 
-    // IF �׶�Ԥ��ӿ� (����߼�)
-    input  logic [31:0] if_pc_i,          // ��ǰȡָ PC
-    output logic        pred_taken_o,     // Ԥ���Ƿ���ת
-    output logic [31:0] pred_target_o,    // Ԥ�����תĿ��
+    // IF 阶段预测接口 (组合逻辑)
+    input  logic [31:0] if_pc_i,          // 当前取指 PC
+    output logic        pred_taken_o,     // 预测是否跳转
+    output logic [31:0] pred_target_o,    // 预测跳转目标
 
-    // EX �׶θ��½ӿ� (ʱ���߼�)
-    input  logic [31:0] ex_pc_i,          // EX �׶�ָ��� PC
-    input  logic        ex_is_branch_i,   // EX �׶��Ƿ�Ϊ��֧/��תָ��
-    input  logic        ex_actual_taken_i,// ʵ���Ƿ���ת
-    input  logic [31:0] ex_actual_target_i// ʵ����תĿ��
+    // 更新阶段接口 (时序逻辑，现在通常来自 MEM 级)
+    input  logic [31:0] update_pc_i,        // 更新阶段指令 PC
+    input  logic        update_is_branch_i, // 是否为分支/跳转指令
+    input  logic        actual_taken_i,     // 实际是否跳转
+    input  logic [31:0] actual_target_i     // 实际跳转目标
 );
 
-    // �� 1 �����ƶ� BTB_AW λ���ұ��Զ��� 0���� 2 �� BTB_AW �η�
+    // 将 1 左移 BTB_AW 位，计算深度
     localparam BTB_DEPTH = 1 << BTB_AW;
 
     // ==========================================================
-    // 0. ״̬���������� (��� enum���������� Vivado ���� Bug)
+    // 0. 状态机参数定义 (避免 enum 带来的 Vivado 综合 Bug)
     // ==========================================================
     localparam logic [1:0]
         Not_Taken_Strongly = 2'b00,
@@ -30,31 +30,30 @@ module branch_predictor #(
         Taken_Strongly     = 2'b11;
 
     // ==========================================================
-    // 1. �洢�ṹ���� (�ϸ����� RAM �� ������)
+    // 1. 存储结构定义 (强制使用 RAM 节省资源和布线延迟)
     // ==========================================================
     
-    // �������塿��ǿ���� RAM��ʡ��Դ����� -1.4ns ʱ��Υ��
+    // 目标地址和标签：强制使用分布式 RAM 
     (* ram_style = "distributed" *) logic [31:0] btb_target [BTB_DEPTH];
     (* ram_style = "distributed" *) logic [23:0] btb_tag    [BTB_DEPTH];
 
-    // ������λ������ RAM ���ԣ��ۺϳɴ������� (Flip-Flops)
-    // ֻ�д����������ڸ�λʱһ�����㣬��ֹ�ϰ���ʱ PC ���ٳֵ� 0 �ռ�
+    // 有效位和状态机：通常会被综合成触发器 (Flip-Flops)
     logic       btb_valid [BTB_DEPTH];
-    logic [1:0] bht_state [BTB_DEPTH]; // ֱ��ʹ�� logic [1:0] ����
+    logic [1:0] bht_state [BTB_DEPTH]; 
 
     // ==========================================================
-    // 2. ��ַ�����߼� (��ȡ Index �� Tag)
+    // 2. 地址解析逻辑 (提取 Index 和 Tag)
     // ==========================================================
-    // IF �׶ζ�ȡ��ַ����
+    // IF 阶段读取地址解析
     wire [BTB_AW-1:0] if_idx = if_pc_i[BTB_AW+1:2];
     wire [23:0]       if_tag = if_pc_i[31:BTB_AW+2];
 
-    // EX �׶θ��µ�ַ����
-    wire [BTB_AW-1:0] ex_idx = ex_pc_i[BTB_AW+1:2];
-    wire [23:0]       ex_tag = ex_pc_i[31:BTB_AW+2];
+    // 更新阶段写入地址解析
+    wire [BTB_AW-1:0] update_idx = update_pc_i[BTB_AW+1:2];
+    wire [23:0]       update_tag = update_pc_i[31:BTB_AW+2];
 
     // ==========================================================
-    // 3. IF �׶Σ�Ԥ���߼� (����߼�)
+    // 3. IF 阶段：预测逻辑 (组合逻辑)
     // ==========================================================
     assign pred_taken_o  = btb_valid[if_idx] && (btb_tag[if_idx] == if_tag) && (bht_state[if_idx][1]);
     
@@ -63,50 +62,49 @@ module branch_predictor #(
     // ==============================================
 
     // ==========================================================
-    // 4. EX �׶Σ���λ������߼� (ʱ���߼�)
+    // 4. 更新阶段：状态写入逻辑 (时序逻辑)
     // ==========================================================
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             for (int i = 0; i < BTB_DEPTH; i++) begin
-                // ����λ����λ����������֤�ϵ���԰��������Բ���λ RAM��
+                // 复位有效位和状态，不复位目标地址RAM以节省资源
                 btb_valid[i] <= 1'b0;
                 bht_state[i] <= Not_Taken_Weakly; 
             end
         end
-        else if (ex_is_branch_i) begin
-            // 1. ���� BTB ��������Ч��д���ǩ��д��Ŀ���ַ��
-            btb_valid[ex_idx] <= 1'b1;
-            btb_tag[ex_idx]   <= ex_tag;
+        else if (update_is_branch_i) begin
+            // 1. 更新 BTB 表项（拉高有效位，写入标签和实际跳转目标）
+            btb_valid[update_idx] <= 1'b1;
+            btb_tag[update_idx]   <= update_tag;
             
-            if (ex_actual_taken_i) begin
-                btb_target[ex_idx] <= ex_actual_target_i;
+            if (actual_taken_i) begin
+                btb_target[update_idx] <= actual_target_i;
             end
 
-            // 2. ���� BHT��2 λ���ͼ�����״̬��
-            // չ��Ϊ������ if-else �飬��ʹ�� (? :) ��Ŀ���������ֹ Vivado ����ð��ʱ����
-            case (bht_state[ex_idx])
+            // 2. 更新 BHT 状态机（2位饱和计数器）
+            case (bht_state[update_idx])
                 Not_Taken_Strongly: begin
-                    if (ex_actual_taken_i) bht_state[ex_idx] <= Not_Taken_Weakly;
-                    else                   bht_state[ex_idx] <= Not_Taken_Strongly;
+                    if (actual_taken_i) bht_state[update_idx] <= Not_Taken_Weakly;
+                    else                bht_state[update_idx] <= Not_Taken_Strongly;
                 end
                 
                 Not_Taken_Weakly: begin
-                    if (ex_actual_taken_i) bht_state[ex_idx] <= Taken_Weakly;
-                    else                   bht_state[ex_idx] <= Not_Taken_Strongly;
+                    if (actual_taken_i) bht_state[update_idx] <= Taken_Weakly;
+                    else                bht_state[update_idx] <= Not_Taken_Strongly;
                 end
                 
                 Taken_Weakly: begin
-                    if (ex_actual_taken_i) bht_state[ex_idx] <= Taken_Strongly;
-                    else                   bht_state[ex_idx] <= Not_Taken_Weakly;
+                    if (actual_taken_i) bht_state[update_idx] <= Taken_Strongly;
+                    else                bht_state[update_idx] <= Not_Taken_Weakly;
                 end
                 
                 Taken_Strongly: begin
-                    if (ex_actual_taken_i) bht_state[ex_idx] <= Taken_Strongly;
-                    else                   bht_state[ex_idx] <= Taken_Weakly;
+                    if (actual_taken_i) bht_state[update_idx] <= Taken_Strongly;
+                    else                bht_state[update_idx] <= Taken_Weakly;
                 end
                 
                 default: begin
-                    bht_state[ex_idx] <= Not_Taken_Weakly;
+                    bht_state[update_idx] <= Not_Taken_Weakly;
                 end
             endcase
         end
