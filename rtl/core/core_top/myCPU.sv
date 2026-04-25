@@ -102,14 +102,23 @@ always_comb begin
     case (fwd_a)
         2'b10:   fwd_rs1_val = ex_mem_jal_forward ? (mem_ctrl_w.pc + 32'd4) : mem_alu_result; 
         2'b01:   fwd_rs1_val = wb_rd_wdata;        
-        default: fwd_rs1_val = ex_rs1_val;     
+        default: fwd_rs1_val = id_ex_rs1_val;     
     endcase
     case (fwd_b)
         2'b10:   fwd_rs2_val = ex_mem_jal_forward ? (mem_ctrl_w.pc + 32'd4) : mem_alu_result; 
         2'b01:   fwd_rs2_val = wb_rd_wdata;        
-        default: fwd_rs2_val = ex_rs2_val;       
+        default: fwd_rs2_val = id_ex_rs2_val;       
     endcase
 end
+// EX 阶段独立数据
+logic [4:0] ex_rs1, ex_rs2;
+logic [31:0] ex_rs1_val, ex_rs2_val;
+logic [31:0] fwd_rs1_val, fwd_rs2_val; // 前递后的真实值
+logic [31:0] ex_fwd_rs1_val;            // ex_stage 输出的转发后 rs1 值（用于分支无符号比较）
+logic [31:0] ex_alu_result;
+logic        ex_alu_zero;
+logic        id_ex_valid;
+logic [31:0] ex_imm;        // 从 ex 流出的立即数
 
 // ============================================================
 // 6. 模块例化
@@ -206,21 +215,12 @@ id_ex_reg u_id_ex_reg(
 
 // --- EX 执行阶段 ---
 
-// EX 阶段独立数据
-logic [4:0] ex_rs1, ex_rs2;
-logic [31:0] ex_imm;
-logic [31:0] ex_rs1_val, ex_rs2_val;
-logic [31:0] fwd_rs1_val, fwd_rs2_val; // 前递后的真实值
-logic [31:0] ex_fwd_rs1_val;            // ex_stage 输出的转发后 rs1 值（用于分支无符号比较）
-logic [31:0] ex_alu_result;
-logic        ex_alu_zero;
-logic        id_ex_valid;
-logic [31:0] ex_imm;        // 从 id_ex_reg 流出的立即数
+
 ex_stage u_ex_stage(
     // 传入包裹进行解析运算
     .ex_ctrl_i          (ex_ctrl_w),     
-    .ex_rs1_val_i       (id_ex_rs1_val),   
-    .ex_rs2_val_i       (id_ex_rs2_val),   
+    .ex_rs1_val_i       (fwd_rs1_val),   
+    .ex_rs2_val_i       (fwd_rs2_val),   
     .ex_imm_i           (ex_imm),        // 从 id_ex_reg 流出的立即数
     
     .ex_alu_result_o    (ex_alu_result),
