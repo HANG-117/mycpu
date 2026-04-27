@@ -38,7 +38,7 @@ module if_id_reg(
         end else if (flush_i) begin
             // 冲刷：产生一个 NOP 气泡
             // 注意：PC 建议保持输入值 if_pc_i，以便后级记录气泡发生的位置
-            if_id_pc_o          <= if_pc_i; 
+            if_id_pc_o          <= 32'h0000_0000; 
             if_id_instr_o       <= 32'h0000_0013;
             if_id_valid_o       <= 1'b0;
             if_id_pred_taken_o  <= 1'b0;
