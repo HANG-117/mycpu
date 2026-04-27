@@ -15,4 +15,12 @@ module if_stage(
     // IF 阶段是否为 NOP：取决于取到的指令是否为 NOP
     // NOP 指令编码为 32'h0000_0013 (ADDI x0, x0, 0)
     assign if_is_nop_o = 0;
+
+
+
+    //原来应该改为时序逻辑加入阴影寄存器等，
+    //但总是上板时报错就将if_stage和IROM改回原来的组合逻辑，反正也多不了多少时间和LUTS
+
+
+
 endmodule
