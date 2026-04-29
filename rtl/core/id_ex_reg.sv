@@ -3,7 +3,7 @@ module id_ex_reg(
     input rst,
     input stall_i,
     input flush_i,
-    input valid_i,           // ÊäÈëÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
+    input valid_i,           // ï¿½ï¿½ï¿½ï¿½Ö¸ï¿½ï¿½ï¿½Ç·ï¿½ï¿½ï¿½Ğ§ï¿½ï¿½0 = NOPï¿½ï¿½
     input [31:0] id_ex_pc_i,
     input [31:0] id_ex_instr_i,
     input [4:0] id_ex_rs1_i,
@@ -27,7 +27,11 @@ module id_ex_reg(
     input id_ex_alu_rs1_sel_i,
     input id_ex_alu_rs2_sel_i,
 
-    // ================= ĞÂÔö£º½ÓÊÕÉÏÒ»¼¶Ô¤²â½á¹û²¢´«¸ø EX =================
+    //
+    input  logic [31:0] id_ex_branch_target_i, // ã€æ–°å¢è¾“å…¥ã€‘æ¥æ”¶IDç®—å¥½çš„åœ°å€
+    //
+
+    // ================= ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ò»ï¿½ï¿½Ô¤ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ EX =================
     input  logic        id_pred_taken_i,    
     input  logic [31:0] id_pred_target_i,   
     // =====================================================================
@@ -54,9 +58,13 @@ module id_ex_reg(
     output logic [31:0] id_ex_rs2_val_o,
     output logic id_ex_alu_rs1_sel_o,
     output logic id_ex_alu_rs2_sel_o,
-    output logic id_ex_valid_o,     // µ±Ç°Êä³öÖ¸ÁîÊÇ·ñÓĞĞ§£¨0 = NOP£©
+    output logic id_ex_valid_o,     // ï¿½ï¿½Ç°ï¿½ï¿½ï¿½Ö¸ï¿½ï¿½ï¿½Ç·ï¿½ï¿½ï¿½Ğ§ï¿½ï¿½0 = NOPï¿½ï¿½
 
-    // ================= ĞÂÔö£ºÊä³ö¸ø EX ½×¶ÎµÄÔ¤²â¼ÇÂ¼ ====================
+    //
+    output logic [31:0] id_ex_branch_target_o, // ã€æ–°å¢è¾“å‡ºã€‘é€åˆ°EXé˜¶æ®µçš„åœ°å€
+    //
+
+    // ================= ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ EX ï¿½×¶Îµï¿½Ô¤ï¿½ï¿½ï¿½Â¼ ====================
     output logic        id_ex_pred_taken_o,
     output logic [31:0] id_ex_pred_target_o
     // =====================================================================
@@ -87,13 +95,14 @@ module id_ex_reg(
             id_ex_alu_rs1_sel_o <= 1'b0;
             id_ex_alu_rs2_sel_o <= 1'b0;
             id_ex_valid_o <= 1'b0;
-            // ĞÂÔö¸´Î»
+            // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Î»
             id_ex_pred_taken_o  <= 1'b0;
             id_ex_pred_target_o <= 32'b0;
+            id_ex_branch_target_o <= 32'b0; // ã€æ–°å¢æ¸…é›¶ã€‘
         end 
         else if (flush_i) begin
             id_ex_pc_o <= 32'h0000_0000;
-            id_ex_instr_o <= 32'h0000_0013; // ²åÈë NOP Ö¸Áî
+            id_ex_instr_o <= 32'h0000_0013; // ï¿½ï¿½ï¿½ï¿½ NOP Ö¸ï¿½ï¿½
             id_ex_rs1_o <= 5'b00000;
             id_ex_rs2_o <= 5'b00000;
             id_ex_rd_o <= 5'b00000;
@@ -115,9 +124,10 @@ module id_ex_reg(
             id_ex_alu_rs1_sel_o <= 1'b0;
             id_ex_alu_rs2_sel_o <= 1'b0;
             id_ex_valid_o <= 1'b0;
-            // ĞÂÔö³åË¢ÇåÁã
+            // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ë¢ï¿½ï¿½ï¿½ï¿½
             id_ex_pred_taken_o  <= 1'b0;
             id_ex_pred_target_o <= 32'b0;
+            id_ex_branch_target_o <= 32'b0; // ã€æ–°å¢æ¸…é›¶ã€‘
         end 
         else if (!stall_i) begin
             id_ex_pc_o <= id_ex_pc_i;
@@ -143,9 +153,10 @@ module id_ex_reg(
             id_ex_alu_rs1_sel_o <= id_ex_alu_rs1_sel_i;
             id_ex_alu_rs2_sel_o <= id_ex_alu_rs2_sel_i;
             id_ex_valid_o <= valid_i;
-            // ĞÂÔöÔ¤²âĞÅºÅ´òÅÄ
+            // ï¿½ï¿½ï¿½ï¿½Ô¤ï¿½ï¿½ï¿½ÅºÅ´ï¿½ï¿½ï¿½
             id_ex_pred_taken_o  <= id_pred_taken_i;
             id_ex_pred_target_o <= id_pred_target_i;
+            id_ex_branch_target_o <= id_ex_branch_target_i; // ã€æ–°å¢æ‰“æ‹ä¼ é€’ã€‘
         end
     end
 endmodule

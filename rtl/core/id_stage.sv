@@ -26,7 +26,9 @@ module id_stage(
     output logic [1:0] id_wb_sel_o,
     output logic id_alu_rs1_sel_o,
     output logic id_alu_rs2_sel_o,
-    output logic id_is_nop_o     // ID阶段是否为空操作（NOP）
+    output logic id_is_nop_o,     // ID阶段是否为空操作（NOP）
+
+    output logic [31:0] id_branch_target_o
 );
     // 例化指令译码器
     decoder u_decoder(
@@ -63,5 +65,8 @@ module id_stage(
     // ID 阶段是否为 NOP：如果没有任何操作则为 NOP
     assign id_is_nop_o = !(id_exec_o || id_load_o || id_store_o || 
                            id_branch_o || id_jump_o);
+
+    // 增加这个加法，把它打入流水线寄存器传给 EX
+    assign id_branch_target_o = id_pc_i + id_imm_o;
 
 endmodule

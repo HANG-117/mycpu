@@ -40,7 +40,6 @@ logic        if_id_valid;         // IF/ID 流水线有效信号：判断if_id_v
 // ================= 新增：动态分支预测连线声�? =================
 logic        if_pred_taken, if_id_pred_taken, id_ex_pred_taken;
 logic [31:0] if_pred_target, if_id_pred_target, id_ex_pred_target;
-logic        ex_mispredict;
 // ==============================================================
 
 // ============================================================
@@ -61,6 +60,9 @@ logic        id_alu_rs1_sel, id_alu_rs2_sel;
 logic [1:0]  id_wb_sel;
 logic        id_is_nop;            // ID 阶段是否为NOP
 
+logic        id_pred_taken;
+logic [31:0] id_branch_target;
+logic [31:0] id_pred_target;
 
 // ============================================================
 // ID/EX 寄存器输出（�? EX 阶段输入�?
@@ -100,6 +102,10 @@ logic [31:0] ex_fwd_rs1_val;   // 转发后的 rs1 值（用于分支无符号�
 logic [31:0] ex_alu_result;
 logic        ex_alu_zero;
 logic        ex_is_nop;             // EX 阶段是否为NOP
+
+logic        ex_pred_taken;
+logic [31:0] ex_branch_target; // 经过 ID/EX 寄存器打拍后的值
+logic [31:0] ex_pred_target;
 
 // ============================================================
 // EX/MEM 流水线寄存器输出（→ MEM 阶段输入�?
@@ -159,74 +165,24 @@ logic        wb_is_nop;             // WB 阶段是否为NOP
 logic [31:0] reg_rdata1, reg_rdata2;
 
 // ============================================================
-// 分支/跳转目标地址计算 �? 动态分支预测纠错逻辑
+// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑 (重构提速版)
 // ============================================================
 
-// 第一部分：保留的原逻辑 —�? 分支/跳转实际结果判定（裁判员�?
-// 使用 EX 级判断（ALU 在当前周期计算完成）
-logic branch_taken_w;
+//EX 级极速判定的真实结果 (去掉了之前的 _w 后缀)
+logic [31:0] ex_actual_target;   
+logic        ex_actual_taken;
+//预测比对与恢复信号 
+logic        ex_mispredict;      
+logic [31:0] ex_recovery_pc;
 
-// 分支条件判断：ALU 对分支指令执�? SUB(rs1-rs2)
-wire        br_result_msb  = ex_alu_result[31];          // SUB 结果符号�?
-wire        br_result_zero = (ex_alu_result == 32'b0);   // BEQ/BNE 判断
-// BLTU/BGEU 无符号比较：rs1_us < rs2_us
-wire        br_result_ltu  = ($unsigned(ex_fwd_rs1_val) < $unsigned(ex_rs2_val)); 
-
-always_comb begin
-    branch_taken_w = 1'b0;
-    if (ex_jump) begin
-        branch_taken_w = 1'b1;                              // JAL / JALR 无条件必�?
-    end else if (ex_branch) begin
-        case (ex_br_type)
-            3'b000: branch_taken_w = br_result_zero;        // BEQ：rs1 == rs2
-            3'b001: branch_taken_w = !br_result_zero;       // BNE：rs1 != rs2
-            3'b100: branch_taken_w = br_result_msb;         // BLT 有符�?
-            3'b101: branch_taken_w = !br_result_msb;        // BGE 有符�?
-            3'b110: branch_taken_w = br_result_ltu;         // BLTU 无符�?
-            3'b111: branch_taken_w = !br_result_ltu;        // BGEU 无符�?
-            default: branch_taken_w = 1'b0;
-        endcase
-    end
-end
-
-// 跳转目标地址计算�?
-wire [31:0] branch_target = ex_pc + ex_imm;
-// 【致�? Bug 修复】：严格区分 JAL �? JALR 的目标地址计算
-// 如果�? JALR (�? rs1 为基址)，目标才�? ALU 算出来的 rs1+imm
-// 否则 (普通的 JAL �? B-Type 分支)，目标全都是专用加法器算出的 PC+imm
-wire [31:0] ex_actual_target_w = (ex_jump && ex_jump_base_rs1) ? ex_alu_result : branch_target;
-
-// 1. 拆解 32 位地址比较，减少逻辑层级
-wire target_match = (ex_actual_target_w == id_ex_pred_target);
-// 增加 id_ex_valid 门控，防止上电时的随机信号劫�? PC
+// 1. 产生冲刷信号 (Mispredict)
 assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
-                       ( (branch_taken_w != id_ex_pred_taken) || 
-                         (branch_taken_w && (ex_actual_target_w != id_ex_pred_target)) );
+                       ( (ex_actual_taken != id_ex_pred_taken) || 
+                         (ex_actual_taken && (ex_actual_target != id_ex_pred_target)) );
 
-// 2. 预计算恢�? PC，避免在复杂判断后进行加法运�?
-wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
-wire [31:0] ex_recovery_pc = branch_taken_w ? ex_actual_target_w : ex_pc_plus4;
+// 2. 预计算恢复 PC
+assign ex_recovery_pc = ex_actual_taken ? ex_actual_target : (ex_pc + 32'd4);
 
-// 3. 预计算并行使能信�?
-wire sel_recovery = ex_mispredict;
-wire sel_predict  = !ex_mispredict && if_pred_taken;
-
-logic [31:0] pc_target_w_mux;
-
-always_comb begin
-    // 将多�? if-else 扁平化，减少 LUT 级联
-    pc_sel_w = sel_recovery | sel_predict;
-    
-    if (sel_recovery) begin
-        pc_target_w_mux = ex_recovery_pc;
-    end else if (sel_predict) begin
-        pc_target_w_mux = if_pred_target;
-    end else begin
-        pc_target_w_mux = 32'b0; 
-    end
-end
-
-assign pc_target_w = pc_target_w_mux;
 
 // ============================================================
 // 数据转发：EX阶段rs1/rs2实际使用�?
@@ -257,15 +213,21 @@ end
 // 模块例化
 // ============================================================
 
-// --- PC 寄存�? ---
-pc_reg u_pc_reg(
-    .clk        (cpu_clk),
-    .rst        (cpu_rst),
-    .stall_i    (pc_hold),
-    .pc_sel_i   (pc_sel_w),
-    .pc_target_i(pc_target_w),
-    .pc_curr_o  (pc_curr)
-);
+// --- PC 寄存器模块（含分支预测纠错接口） ---
+pc_reg u_pc_reg (
+    .clk                  (cpu_clk),
+    .rst                  (cpu_rst),
+    .stall_i              (pc_hold),
+        
+    // --- 接入全新的分支预测接口 ---
+    // 以下信号名需要对应你 myCPU.sv 里实际的 wire 名字
+    .ex_mispredict_i      (ex_mispredict),   // EX级送回的：预测失败/需要冲刷的信号
+    .ex_recovery_target_i (ex_recovery_pc),// EX级送回的：真实的正确跳转地址
+    .if_pred_taken_i      (if_pred_taken),     // IF级预测器说：要不要跳
+    .if_pred_target_i     (if_pred_target),    // IF级预测器说：跳去哪
+        
+    .pc_curr_o            (pc_curr)
+    );
 
 // --- IF 取指阶段 ---
 if_stage u_if_stage(
@@ -321,7 +283,9 @@ id_stage u_id_stage(
     .id_wb_sel_o        (id_wb_sel),
     .id_alu_rs1_sel_o   (id_alu_rs1_sel),
     .id_alu_rs2_sel_o   (id_alu_rs2_sel),
-    .id_is_nop_o        (id_is_nop)
+    .id_is_nop_o        (id_is_nop),
+
+    .id_branch_target_o (id_branch_target)      // 接上新线
 );
 
 // --- ID/EX 流水线寄存器 ---
@@ -383,6 +347,11 @@ id_ex_reg u_id_ex_reg(
     .id_ex_alu_rs2_sel_o    (id_ex_alu_rs2_sel),
     .id_ex_valid_o          (id_ex_valid),
     
+    //
+    .id_ex_branch_target_i (id_branch_target), // 输入端 _i 接 ID过来的线
+    .id_ex_branch_target_o (ex_branch_target),  // 输出端 _o 接 通往EX的线
+    //
+    
     // ================= 输出预测信号�? EX �? =======================
     .id_ex_pred_taken_o     (id_ex_pred_taken),
     .id_ex_pred_target_o    (id_ex_pred_target)
@@ -437,7 +406,11 @@ ex_stage u_ex_stage(
     .ex_fwd_rs1_val_o   (ex_fwd_rs1_val),
     .ex_alu_result_o    (ex_alu_result),
     .ex_alu_zero_o      (ex_alu_zero),
-    .ex_is_nop_o        (ex_is_nop)
+    .ex_is_nop_o        (ex_is_nop),
+
+    .ex_branch_target_i    (ex_branch_target), // 输入端 _i 接 流水线过来的线
+    .ex_actual_target_o    (ex_actual_target),
+    .ex_actual_taken_o     (ex_actual_taken)
 );
 
 // --- EX/MEM 流水线寄存器 ---
@@ -592,8 +565,9 @@ branch_predictor u_bp (
     // EX 阶段：输�? EX 指令信息，更新状态机
     .ex_pc_i            (id_ex_pc),          // �? id_ex_reg 流出的指令地址
     .ex_is_branch_i     (id_ex_valid && (id_ex_branch || id_ex_jump) && !ex_mem_hold), 
-    .ex_actual_taken_i  (branch_taken_w),    // 你刚才保留的“裁判”计算结�?
-    .ex_actual_target_i (ex_actual_target_w) // 你刚才保留的“裁判”计算结�?
+    // EX级传回的真实判定，用于更新预测器
+    .ex_actual_taken_i  (ex_actual_taken),      // 统一不用 _w
+    .ex_actual_target_i (ex_actual_target)      // 统一不用 _w
 );
 
 // --- 流水线控制器（冲突检测 + 数据转发）---
@@ -615,7 +589,7 @@ control u_control(
     .MEM_WB_RegWrite(mem_wb_rd_valid),
     
     // ================= 修改点 =================
-    .EX_Mispredict  (ex_mispredict), 
+    .EX_Mispredict  (ex_mispredict),
     // ==========================================
     
     .lsu_stall      (mem_stall_w),
@@ -653,9 +627,9 @@ always @(posedge cpu_clk) begin
         end
 
         // 3. 分支跳转（EX阶段�?
-        if (branch_taken_w) begin
+        if (ex_actual_taken) begin
             $display("[EX  ] PC=0x%08x | BRANCH_TAKEN: Target=0x%08x", 
-                      id_ex_pc, pc_target_w);
+                      id_ex_pc, ex_actual_target);
         end
 
         // 4. 流水线控制异常（冲突单元�?

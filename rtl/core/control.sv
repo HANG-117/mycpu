@@ -1,25 +1,25 @@
 module control(
-    // ÊäÈë£º¼Ä´æÆ÷±àºÅ£¨ÓÃÓÚÊı¾İÇ°µİºÍ Load-Use ³åÍ»¼ì²â£©
+    // ï¿½ï¿½ï¿½ë£ºï¿½Ä´ï¿½ï¿½ï¿½ï¿½ï¿½Å£ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ç°ï¿½İºï¿½ Load-Use ï¿½ï¿½Í»ï¿½ï¿½â£©
     input  [4:0] IF_ID_rs1, IF_ID_rs2,
     input  [4:0] ID_EX_rs1, ID_EX_rs2,
     input  [4:0] ID_EX_rd,
     input  [4:0] EX_MEM_rd,
     input  [4:0] MEM_WB_rd,
 
-    // ÊäÈë£º±ØÒªµÄ¿ØÖÆĞÅºÅ
+    // ï¿½ï¿½ï¿½ë£ºï¿½ï¿½Òªï¿½Ä¿ï¿½ï¿½ï¿½ï¿½Åºï¿½
     input  ID_EX_MemRead,
     input  EX_MEM_RegWrite,
     input  MEM_WB_RegWrite,
     
-    // ÊäÈë£ºÌø×ªÓëÍ£¶ÙĞÅºÅ
-    input  EX_Mispredict,    // ·ÖÖ§Ô¤²âÊ§°Ü
-    input  lsu_stall,        // MEM ½×¶Î BRAM ¶ÁÑÓ³ÙÍ£¶Ù
-    input  if_stall,         // IF ½×¶Î BRAM ¶ÁÑÓ³ÙÍ£¶Ù
+    // ï¿½ï¿½ï¿½ë£ºï¿½ï¿½×ªï¿½ï¿½Í£ï¿½ï¿½ï¿½Åºï¿½
+    input  EX_Mispredict,    // ï¿½ï¿½Ö§Ô¤ï¿½ï¿½Ê§ï¿½ï¿½
+    input  lsu_stall,        // MEM ï¿½×¶ï¿½ BRAM ï¿½ï¿½ï¿½Ó³ï¿½Í£ï¿½ï¿½
+    input  if_stall,         // IF ï¿½×¶ï¿½ BRAM ï¿½ï¿½ï¿½Ó³ï¿½Í£ï¿½ï¿½
 
-    // Êä³ö£ºÊı¾İÇ°µİĞÅºÅ (00:À´×Ô¼Ä´æÆ÷, 10:À´×ÔEX/MEM, 01:À´×ÔMEM/WB)
+    // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ç°ï¿½ï¿½ï¿½Åºï¿½ (00:ï¿½ï¿½ï¿½Ô¼Ä´ï¿½ï¿½ï¿½, 10:ï¿½ï¿½ï¿½ï¿½EX/MEM, 01:ï¿½ï¿½ï¿½ï¿½MEM/WB)
     output reg [1:0] ForwardA, ForwardB,
 
-    // Êä³ö£ºÁ÷Ë®Ïß¼Ä´æÆ÷¿ØÖÆĞÅºÅ
+    // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ë®ï¿½ß¼Ä´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Åºï¿½
     output reg PC_hold,
     output reg IF_ID_hold,
     output reg ID_EX_hold,
@@ -30,16 +30,16 @@ module control(
 );
 
     // ==========================================
-    // 1. Êı¾İÇ°µİ (Forwarding Unit)
+    // 1. ï¿½ï¿½ï¿½ï¿½Ç°ï¿½ï¿½ (Forwarding Unit)
     // ==========================================
     always @(*) begin
         ForwardA = 2'b00;
         ForwardB = 2'b00;
 
-        // ×ª·¢À´×Ô EX/MEM ¼¶µÄ½á¹û
+        // ×ªï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ EX/MEM ï¿½ï¿½ï¿½Ä½ï¿½ï¿½
         if (EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs1))
             ForwardA = 2'b10;
-        // ×ª·¢À´×Ô MEM/WB ¼¶µÄ½á¹û
+        // ×ªï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ MEM/WB ï¿½ï¿½ï¿½Ä½ï¿½ï¿½
         else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs1))
             ForwardA = 2'b01;
 
@@ -50,10 +50,10 @@ module control(
     end
 
     // ==========================================
-    // 2. Í£¶ÙÓë³åË¢¿ØÖÆ (Hazard Detection Unit)
+    // 2. Í£ï¿½ï¿½ï¿½ï¿½ï¿½Ë¢ï¿½ï¿½ï¿½ï¿½ (Hazard Detection Unit)
     // ==========================================
     always @(*) begin
-        // Ä¬ÈÏ²»ÔİÍ£¡¢²»³åË¢
+        // é»˜è®¤ä¸æš‚åœã€ä¸å†²åˆ·
         PC_hold      = 1'b0;
         IF_ID_hold   = 1'b0;
         ID_EX_hold   = 1'b0;
@@ -62,32 +62,31 @@ module control(
         ID_EX_flush  = 1'b0;
         MEM_WB_flush = 1'b0;
 
-        // --- ÓÅÏÈ¼¶ 1£ºLSU ·Ã´æÍ£¶Ù (BRAM Ä£Ê½ºËĞÄ) ---
-        // µ± MEM ½×¶ÎÕıÔÚµÈ´ı BRAM ·µ»Ø Load Êı¾İÊ±
+        // --- ä¼˜å…ˆçº§ 1ï¼šLSU è®¿å­˜åœé¡¿ (æœ€é«˜ä¼˜å…ˆçº§ï¼Œå¿…é¡»å†»ç»“å…¨çº¿) ---
         if (lsu_stall) begin
             PC_hold      = 1'b1;
             IF_ID_hold   = 1'b1; 
             ID_EX_hold   = 1'b1; 
-            EX_MEM_hold  = 1'b1; 
-            // ¹Ø¼ü£º¸ø WB ¼¶·¢ Flush£¬²úÉúÒ»¸öÆøÅİ£¬·ÀÖ¹ÔÚÕâÒ»ÅÄĞ´ÈëÎŞĞ§µÄ 0
-            MEM_WB_flush = 1'b1; 
+            EX_MEM_hold  = 1'b1;
+            MEM_WB_flush = 1'b1;
         end
         
-        // --- ÓÅÏÈ¼¶ 2£ºÈ¡Ö¸Í£¶Ù ---
-        else if (if_stall) begin
-            PC_hold      = 1'b1;
-            IF_ID_hold   = 1'b1;
-            ID_EX_flush  = 1'b1; // ¸ø ID/EX ·¢ÆøÅİ
-            if (EX_Mispredict) IF_ID_flush = 1'b1;
-        end
-
-        // --- ÓÅÏÈ¼¶ 3£º·ÖÖ§Ô¤²âÊ§°Ü¾À´í ---
+        // ä¼˜å…ˆçº§ 2ï¼šåˆ†æ”¯é¢„æµ‹å¤±è´¥çº é”™ (å¿…é¡»ææƒï¼)
         else if (EX_Mispredict) begin
+            // æ˜ç¡®æŠŠ PC_hold è®¾ä¸º 0ï¼Œå…è®¸ pc_reg åå…¥ ex_recovery_target_i
+            PC_hold      = 1'b0; 
             IF_ID_flush  = 1'b1;
             ID_EX_flush  = 1'b1;
         end
 
-        // --- ÓÅÏÈ¼¶ 4£ºLoad-Use Êı¾İÃ°ÏÕ ---
+        // ä¼˜å…ˆçº§ 3ï¼šå–æŒ‡åœé¡¿ (é™çº§)
+        else if (if_stall) begin
+            PC_hold      = 1'b1;
+            IF_ID_hold   = 1'b1;
+            ID_EX_flush  = 1'b1; // ç»™ ID/EX å‘æ°”æ³¡ï¼Œé¿å…æµæ°´çº¿é‡å¤æ‰§è¡Œ
+        end
+
+        // --- ä¼˜å…ˆçº§ 4ï¼šLoad-Use æ•°æ®å†’é™© ---
         else if (ID_EX_MemRead && (ID_EX_rd != 5'b0) && 
                 ((ID_EX_rd == IF_ID_rs1) || (ID_EX_rd == IF_ID_rs2))) begin
             PC_hold     = 1'b1;

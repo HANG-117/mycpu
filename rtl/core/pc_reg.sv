@@ -2,14 +2,36 @@ module pc_reg(
     input clk,
     input rst,
     input stall_i,            // 流水线暂停信号
-    input pc_sel_i,           // PC 来源选择
-    input [31:0] pc_target_i, // 跳转目标地址
-    output logic [31:0] pc_curr_o     // 当前 PC 值
+
+    // ==========================================================
+    // 新增：分支预测与异常恢复接口
+    // ==========================================================
+    input ex_mispredict_i,         // 最高优先级：EX级发出的预测失败/需要冲刷的信号
+    input [31:0] ex_recovery_target_i, // 预测失败时，真正应该跳转的恢复地址
+
+    input if_pred_taken_i,         // 次高优先级：IF级分支预测器说“预测要跳”
+    input [31:0] if_pred_target_i, // IF级分支预测器给出的预测地址
+
+    output logic [31:0] pc_curr_o  // 当前 PC 值
 );
 
     // 内部信号定义
     logic rst_done; 
-    wire [31:0] next_pc_val = (pc_sel_i) ? pc_target_i : (pc_curr_o + 32'd4);
+
+    // 【核心修改】：拍平的多路选择器 (扁平化，极大优化时序)
+    logic [31:0] next_pc_val;
+    always_comb begin
+        if (ex_mispredict_i) begin
+            // 优先级 1：发现预测错了，必须强行纠正回正确的路线
+            next_pc_val = ex_recovery_target_i; 
+        end else if (if_pred_taken_i) begin
+            // 优先级 2：目前没发现错误，且预测器说要跳，那就跟着预测走
+            next_pc_val = if_pred_target_i;     
+        end else begin
+            // 优先级 3：什么事都没有，老老实实执行下一条指令
+            next_pc_val = pc_curr_o + 32'd4;    
+        end
+    end
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -17,13 +39,11 @@ module pc_reg(
             rst_done  <= 1'b0;          // 复位期间标记为“未就绪”
         end else if (!stall_i) begin
             if (!rst_done) begin
-                // 【核心逻辑】：复位释放后的第一个有效时钟沿，
-                // 强制 PC 保持在 8000_0000 一拍。
-                // 这一拍是给 BRAM 读指令用的（BRAM 需要一拍出数）。
+                // 保留原有的优良设计：强制停顿一拍等待 BRAM 数据
                 pc_curr_o <= 32'h8000_0000; 
-                rst_done  <= 1'b1;      // 标记启动完成，下一拍开始加 4
+                rst_done  <= 1'b1;      
             end else begin
-                pc_curr_o <= next_pc_val;
+                pc_curr_o <= next_pc_val; // 接收全新的扁平化选择器结果
             end
         end
     end
