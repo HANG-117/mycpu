@@ -1,4 +1,5 @@
 import cpu_ctrl_pkg::*;
+import cpu_if_pkg::*;
 module myCPU(
     input cpu_clk,
     input cpu_rst,
@@ -22,7 +23,13 @@ stall_ctrl_t stall_ctrl; // 从 Hazard Unit 发出的流水线停顿控制信号
 flush_ctrl_t flush_ctrl; // 从 Jump Unit 发出的流水线冲刷控制信号
 // ============================================================
 
-
+// ============================================================
+//if 阶段信号定义
+if_id_data_t if_data;
+if_id_data_t if_id_data;
+logic [31:0] pc_curr;
+logic [31:0] pc_target_w;
+logic        pc_sel_w;            // 1 = 跳转/分支
 
 // ============================================================
 // 控制信号（来自control模块�?
@@ -35,17 +42,7 @@ logic if_id_flush, id_ex_flush, mem_wb_flush;
 // ============================================================
 // IF 阶段信号
 // ============================================================
-logic [31:0] pc_curr;
-logic [31:0] pc_target_w;
-logic        pc_sel_w;            // 1 = 跳转/分支
 
-logic [31:0] if_pc;
-logic [31:0] if_instr;
-logic        if_is_nop;           // IF 阶段是否为NOP
-
-logic [31:0] if_id_pc;
-logic [31:0] if_id_instr;
-logic        if_id_valid;         // IF/ID 流水线有效信号：判断if_id_valid=1表示当前IF/ID寄存器中的指令有效（非通过flush或stall产生的NOP�?
 
 // ================= 新增：动态分支预测连线声�? =================
 logic        if_pred_taken, if_id_pred_taken, id_ex_pred_taken;
@@ -287,37 +284,28 @@ pc_reg u_pc_reg (
 // --- IF 取指阶段 ---
 if_stage u_if_stage(
     .pc_from_reg_i  (pc_curr),
-    .if_pc_o        (if_pc),
-    .if_irom_addr_o (irom_addr),
     .if_irom_data_i (irom_data),
-    .if_instr_o     (if_instr),
-    .if_is_nop_o    (if_is_nop)
+    .if_pred_target_i(if_pred_target), // 来自预测器
+    .if_irom_addr_o (irom_addr),
+    .if_data_o      (if_data)       // 打包输出给下一级
 );
-// --- IF/ID 流水线寄存器 ---
+
 if_id_reg u_if_id_reg(
     .clk          (cpu_clk),
     .rst          (cpu_rst),
     .stall_i      (if_id_hold),
     .flush_i      (if_id_flush),
-    .valid_i      (!if_is_nop),      // IF阶段有效时为1
-    .if_pc_i      (if_pc),
-    .if_id_pc_o   (if_id_pc),
-    .if_instr_i   (if_instr),
-    .if_id_instr_o(if_id_instr),
+    .if_data_i    (if_data), // 直接打包传输
+    .if_pred_taken_i(if_pred_taken), // 来自预测器
+    .if_pred_taken_o(if_id_pred_taken),
     .if_id_valid_o(if_id_valid),
-    
-    // ================= 新增预测信号连线 =================
-    .if_pred_taken_i    (if_pred_taken),
-    .if_pred_target_i   (if_pred_target),
-    .if_id_pred_taken_o (if_id_pred_taken),
-    .if_id_pred_target_o(if_id_pred_target)
-    // ====================================================
-);
+    .if_id_data_o (if_id_data) // 直接打包传输
 
+);
 // --- ID 译码阶段 ---
 id_stage u_id_stage(
-    .id_pc_i            (if_id_pc),
-    .id_instr_i         (if_id_instr),
+    .id_pc_i            (if_id_data.pc),          // 直接从 if_id_data 里解包使用
+    .id_instr_i         (if_id_data.instr),
     .id_pc_o            (id_pc),
     .id_instr_o         (id_instr),
     .id_rs1_o           (id_rs1),
@@ -376,7 +364,7 @@ id_ex_reg u_id_ex_reg(
     
     // ================= 接收 IF/ID 传来的预测信�? =================
     .id_pred_taken_i        (if_id_pred_taken),
-    .id_pred_target_i       (if_id_pred_target),
+    .id_pred_target_i       (if_id_data.pred_target),
     // =============================================================
 
     .id_ex_pc_o             (id_ex_pc),
