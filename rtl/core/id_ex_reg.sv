@@ -121,26 +121,28 @@ module id_ex_reg(
             id_ex_pc_plus4_o      <= id_ex_pc_plus4_i;
 
             // ==========================================================
-            // 2. 控制通路：受 flush_i 控制 (只清零具有破坏性的使能信号)
+            // 2. 控制通路：只有这些信号受 flush_i 控制！
             // ==========================================================
             if (flush_i) begin
                 id_ex_valid_o      <= 1'b0;
-                id_ex_exec_o       <= 1'b0;
+                id_ex_rd_valid_o   <= 1'b0;  
+                id_ex_store_o      <= 1'b0;  
                 id_ex_load_o       <= 1'b0;
-                id_ex_store_o      <= 1'b0; // 绝对不能写内存
-                id_ex_branch_o     <= 1'b0; // 绝对不能触发跳转
-                id_ex_rd_valid_o   <= 1'b0; // 绝对不能写寄存器
-                id_ex_jump_o       <= 1'b0; // 绝对不能触发跳转
+                id_ex_branch_o     <= 1'b0;
+                id_ex_jump_o       <= 1'b0;
+                id_ex_exec_o       <= 1'b0;
                 id_ex_pred_taken_o <= 1'b0;
-            end else begin
+            end 
+            else begin
+                // 【核心修复：幽灵拦截门】必须用 valid_i 门控，彻底按死诈尸指令！
                 id_ex_valid_o      <= valid_i;
-                id_ex_exec_o       <= id_ex_exec_i;
-                id_ex_load_o       <= id_ex_load_i;
-                id_ex_store_o      <= id_ex_store_i;
-                id_ex_branch_o     <= id_ex_branch_i;
-                id_ex_rd_valid_o   <= id_ex_rd_valid_i;
-                id_ex_jump_o       <= id_ex_jump_i;
-                id_ex_pred_taken_o <= id_pred_taken_i;
+                id_ex_rd_valid_o   <= id_ex_rd_valid_i & valid_i;
+                id_ex_store_o      <= id_ex_store_i    & valid_i;
+                id_ex_load_o       <= id_ex_load_i     & valid_i;
+                id_ex_branch_o     <= id_ex_branch_i   & valid_i;
+                id_ex_jump_o       <= id_ex_jump_i     & valid_i;
+                id_ex_exec_o       <= id_ex_exec_i     & valid_i;
+                id_ex_pred_taken_o <= id_pred_taken_i  & valid_i; // 修正变量名对应你的代码
             end
         end
     end

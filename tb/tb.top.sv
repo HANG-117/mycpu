@@ -1,3 +1,4 @@
+
 `timescale 1ns / 1ps
 
 module tb_top();
@@ -23,20 +24,23 @@ module tb_top();
 
     // 3. 增强版仿真控制逻辑
     initial begin
-        // 初始化信号
         i_uart_rx = 1'b1;
 
-        // 【关键改动】：虽然 top.sv 内部有复位，但我们在 TB 启动瞬间
-        // 最好确保初态是确定的。
+        $display("==================================================");
         $display("[TB] Simulation Started.");
+        $display("==================================================");
         
-        // 监视 PC 的变化，方便你在控制台一眼看到 PC 是不是从 80000000 开始的
-        // 注意：这里的路径 "uut.Core_cpu.pc_curr" 需根据你实际层级检查
-        $monitor("Time: %t | PC: %h", $time, uut.student_top_inst.Core_cpu.pc_curr);
+        // 监视 PC 的变化
+        // 如果嫌输出太多导致仿真太慢，可以在这行前面加 // 注释掉！
+        $monitor("Time: %10t | PC: %h", $time, uut.student_top_inst.Core_cpu.pc_curr);
 
-        // 设定仿真运行总时长
-        #100000; 
+        // 设定仿真超时时间 (5,000,000 ns = 5 ms)
+        // 如果程序很大跑不完，继续加大这个数字
+        #100100; 
+        
+        $display("==================================================");
         $display("[TB] Simulation Timeout. Finishing...");
+        $display("==================================================");
         $finish;
     end
 

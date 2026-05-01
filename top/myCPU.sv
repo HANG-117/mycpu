@@ -210,50 +210,22 @@ end
 
 
 // ============================================================
-// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑 (1位并行降维终极版)
+// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑 (100% 物理真实比对)
 // ============================================================
 logic [31:0] ex_actual_target;
 logic        ex_actual_taken;
 logic        ex_mispredict;
 logic [31:0] ex_recovery_pc;
 
-// 1. 周期起点 0 延迟算出期待的 rs1
-wire [31:0] expected_rs1_for_jalr = id_ex_pred_target - id_ex_imm;
+// 撤销一切降维打击，回归最原始、最安全的 32 位地址比对
+wire target_is_matched = (ex_actual_target == id_ex_pred_target);
 
-// 2. 【核心魔术：先并行比较，后一键选路】
-// 提前把所有可能的前递源直接与 expected_rs1 进行 32 位比较，得到 1 bit 结果
-wire match_id_ex  = (id_ex_rs1_val[31:1]     == expected_rs1_for_jalr[31:1]);
-wire match_ex_mem = (ex_mem_alu_result[31:1] == expected_rs1_for_jalr[31:1]);
-wire match_ex_pc  = (ex_mem_pc_plus4[31:1]   == expected_rs1_for_jalr[31:1]);
-// WB阶段有两个数据源（ALU和MEM），分别并行比较！
-wire match_wb_alu = (mem_wb_alu_result[31:1] == expected_rs1_for_jalr[31:1]);
-wire match_wb_mem = (mem_wb_mem_result[31:1] == expected_rs1_for_jalr[31:1]);
-
-// 根据 WB 阶段当前是不是 Load 指令，选出 WB 阶段的最终 1 bit 比较结果
-wire match_wb_final = mem_wb_load ? match_wb_mem : match_wb_alu; 
-
-// 3. 将原本庞大的 32 位 Forward MUX 降维成 1 位 MUX！逻辑延迟暴降！
-logic jalr_target_match;
-always_comb begin
-    case (fwd_a)
-        2'b10:   jalr_target_match = ex_mem_jal_forward ? match_ex_pc : match_ex_mem;
-        2'b01:   jalr_target_match = match_wb_final;
-        default: jalr_target_match = match_id_ex;
-    endcase
-end
-
-// 4. 提前比对 B-Type/JAL 的地址是否猜对
-wire b_jal_target_match = (ex_branch_target == id_ex_pred_target);
-
-// 5. 根据指令类型选出最终 Match 结果
-wire target_is_matched = (ex_jump && ex_jump_base_rs1) ? jalr_target_match : b_jal_target_match;
-
-// 6. 生成最终冲刷信号
+// 生成最终冲刷信号
 assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
                        ( (ex_actual_taken != id_ex_pred_taken) || 
                          (ex_actual_taken && !target_is_matched) );
 
-// 7. 预计算恢复 PC
+// 预计算恢复 PC
 wire [31:0] real_target_pc = (ex_jump && ex_jump_base_rs1) ? ex_actual_target : ex_branch_target;
 wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
 assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : ex_pc_plus4;
@@ -261,23 +233,22 @@ assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : ex_pc_plus4;
 
 
 // ============================================================
-// 数据转发：EX阶段rs1/rs2实际使用值 (极致时序优化版)
+// 数据转发：EX阶段rs1/rs2实际使用值 (恢复 100% 安全的 32 位实体转发)
 // ============================================================
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
-// 需要区分：EX/MEM 级是否是 JAL/JALR 指令
+// 需要区分：EX/MEM 级是否是 JAL/JALR 指令，如果是，转发的是 PC+4
 wire ex_mem_jal_forward = ex_mem_jump && (ex_mem_wb_sel == 2'b10);
 
 always_comb begin
     case (fwd_a)
-        // 【核心修改】：如果转发的是 JAL/JALR 的返回地址，直接使用寄存器里的 ex_mem_pc_plus4！0 延迟！
-        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; 
         2'b01:   fwd_rs1_val = wb_rd_wdata;
         default: fwd_rs1_val = id_ex_rs1_val;     
     endcase
+    
     case (fwd_b)
-        // 【核心修改】：同理，无加法器！
-        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; 
         2'b01:   fwd_rs2_val = wb_rd_wdata;
         default: fwd_rs2_val = id_ex_rs2_val;      
     endcase
