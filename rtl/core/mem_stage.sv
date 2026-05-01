@@ -20,9 +20,9 @@ module mem_stage (
 
     output wire [31:0] perip_addr_o,      
     output reg  [31:0] perip_wdata_o,     
-    output wire        perip_wen_o,       // ¿ØÖÆ×ÜĞ´Ê¹ÄÜµÄ 1 Î»¿ª¹Ø
-    output logic [3:0] perip_wea_o,       // ¿ØÖÆ¾ßÌåĞ´ÄÄ¼¸¸ö×Ö½ÚµÄ 4 Î»¾«×¼ÑÚÂë
-    output wire  [1:0] perip_mask_o,      // ¼æÈİ¾É½Ó¿ÚµÄ 2 Î»ÑÚÂë£¨¸øÍâÉè±¸ÓÃ£©
+    output wire        perip_wen_o,       // å¤–è®¾å†™ä½¿èƒ½ä¿¡å·ï¼Œ1ä½æœ‰æ•ˆ
+    output logic [3:0] perip_wea_o,       // æ§åˆ¶å…·ä½“å†™çš„å“ªäº›å­—èŠ‚ï¼Œ4ä½æ ‡å‡†ä¿¡å·
+    output wire  [1:0] perip_mask_o,      // æ•°æ®æ—§æ¥å£çš„2ä½æ©ç ï¼ˆå…¼å®¹æ—§è®¾å¤‡ç”¨ï¼‰
     
     input  wire [31:0] perip_rdata_i,
     
@@ -35,7 +35,7 @@ module mem_stage (
     wire [1:0] addr_offset = alu_result_i[1:0];
 
     // ====================================================================
-    // 1. Í£¶Ù×´Ì¬»ú (´¦Àí BRAM µÄ 1 ÅÄ¶ÁÈ¡ÑÓ³Ù)
+    // 1. æš‚åœçŠ¶æ€æœºï¼ˆæ¨¡æ‹Ÿ BRAM çš„1å‘¨æœŸè¯»å–å»¶è¿Ÿï¼‰
     // ====================================================================
     logic mem_wait_q;
     always_ff @(posedge clk or posedge rst) begin
@@ -46,85 +46,86 @@ module mem_stage (
     assign mem_stall_o = mem_load_i && !mem_wait_q;
 
     // ====================================================================
-    // 2. ÎïÀíÄÚ´æ»ù´¡Á¬Ïß
+    // 2. ç”Ÿæˆå†…å­˜è®¿é—®ä¿¡å·
     // ====================================================================
-    assign perip_addr_o = alu_result_i & 32'hfffffffc; // µØÖ· 4 ×Ö½Ú¶ÔÆë
-    assign perip_wen_o  = mem_store_i && !mem_stall_o; //·ÀÖ¹Í£¶ÙÊ±ÖØ¸´´¥·¢ÍâÉèĞ´²Ù×÷
-    assign perip_mask_o = mem_size_i;                  // Ô­Ê¼ size Í¸´«
+    assign perip_addr_o = alu_result_i & 32'hfffffffc; // åœ°å€4å­—èŠ‚å¯¹é½
+    assign perip_wen_o  = mem_store_i && !mem_stall_o; // é˜²æ­¢æš‚åœæ—¶é‡å¤äº§ç”Ÿå†™ä¿¡å·
+    assign perip_mask_o = mem_size_i;                  // åŸå§‹ size é€ä¼ 
 
     // ====================================================================
-    // 3. Vivado Ó²¼şÖ±Á¬°æ: Store ²Ù×÷ (Ğ´ÄÚ´æ) 
-    // ³¹µ×ÇĞ¶Ï¶Ô perip_rdata_i µÄÒÀÀµ£¬Ê¹ÓÃ¡°ÑÚÂëÉú³É + Êı¾İ¹ã²¥¡±
+    // 3. Vivadoç¡¬ä»¶ç›´è¿æ–¹å¼ï¼šStoreæ“ä½œï¼ˆå†™å†…å­˜ï¼‰
+    // å…³é”®æ˜¯å¯¹ perip_rdata_i çš„è¯»å†™åŒæ—¶ä½¿ç”¨ã€‚å¹¿æ’­å†™æ•°æ® + æ•°æ®å¹¿æ’­
     // ====================================================================
 
-    // 3.1 Éú³É 4-bit ¾«×¼×Ö½ÚĞ´ÑÚÂë
+    // 3.1 ç”Ÿæˆ4-bitæ ‡å‡†å­—èŠ‚å†™ä½¿èƒ½
     always_comb begin
         perip_wea_o = 4'b0000;
         if (mem_store_i) begin
             case (mem_size_i)
-                2'b00: perip_wea_o = 4'b0001 << addr_offset;                 // SB: µãÁÁ 1 ¸ö×Ö½Ú
-                2'b01: perip_wea_o = 4'b0011 << {addr_offset[1], 1'b0};      // SH: µãÁÁ 2 ¸ö×Ö½Ú
-                2'b10: perip_wea_o = 4'b1111;                                // SW: 4 ×Ö½ÚÈ«¿ª
+                2'b00: perip_wea_o = 4'b0001 << addr_offset;                 // SB: å†™å…¥1ä¸ªå­—èŠ‚
+                2'b01: perip_wea_o = 4'b0011 << {addr_offset[1], 1'b0};      // SH: å†™å…¥2ä¸ªå­—èŠ‚
+                2'b10: perip_wea_o = 4'b1111;                                // SW: 4å­—èŠ‚å…¨å†™
                 default: perip_wea_o = 4'b0000;
             endcase
         end
     end
 
-    // 3.2 Êı¾İÎŞÄÔ¹ã²¥ (ÇĞ¶Ï¶Á¸ÄĞ´)
+    // 3.2 å¹¿æ’­å†™æ•°æ®ï¼ˆåŒæ—¶è¯»å†™ï¼‰
     always_comb begin
         case (mem_size_i)
-            // SB: °Ñ×îµÍ×Ö½Ú¸´ÖÆ 4 ·İÆÌÂú 32 Î»£¬BRAM »á¸ù¾İÑÚÂëÖ»´æÈë¶ÔÓ¦µÄÄÇ 1 ¸ö×Ö½Ú
+            // SB: æŠŠå•å­—èŠ‚å¤åˆ¶4ä»½åˆ°32ä½ï¼ŒBRAMç¡¬ä»¶åªä¼šå†™å…¥å¯¹åº”çš„1ä¸ªå­—èŠ‚
             2'b00: perip_wdata_o = {4{mem_rs2_val_i[7:0]}};
-            // SH: °ÑµÍ°ë×Ö¸´ÖÆ 2 ·İÆÌÂú 32 Î»£¬BRAM »á¸ù¾İÑÚÂëÖ»´æÈë¶ÔÓ¦µÄ 2 ¸ö×Ö½Ú
+            // SH: æŠŠä½åŠå­—å¤åˆ¶2ä»½åˆ°32ä½ï¼ŒBRAMç¡¬ä»¶åªä¼šå†™å…¥å¯¹åº”çš„2ä¸ªå­—èŠ‚
             2'b01: perip_wdata_o = {2{mem_rs2_val_i[15:0]}};
-            // SW: È«×ÖÔ­ÑùÊä³ö
+            // SW: å…¨ä¸­åŸæ ·ä¼ é€’
             default: perip_wdata_o = mem_rs2_val_i;
         endcase
     end
 
     // ====================================================================
-    // 4. Load ²Ù×÷ (¶ÁÄÚ´æ) - Êı¾İ½ØÈ¡Óë·ûºÅÀ©Õ¹
+    // 4. Load æ“ä½œ (è¯»å†…å­˜) - æš´åŠ›å•å±‚ LUT æ‹å¹³ç‰ˆ
     // ====================================================================
     logic [7:0]  selected_byte;
     logic [15:0] selected_half;
 
-    // ¶¯Ì¬½ØÈ¡×Ö½Ú
-    assign selected_byte = (addr_offset == 2'b00) ? perip_rdata_i[7:0]   :
-                           (addr_offset == 2'b01) ? perip_rdata_i[15:8]  :
-                           (addr_offset == 2'b10) ? perip_rdata_i[23:16] :
-                                                    perip_rdata_i[31:24];
-
-    // ¶¯Ì¬½ØÈ¡°ë×Ö
-    assign selected_half = (addr_offset[1] == 1'b0) ? perip_rdata_i[15:0] :
-                                                      perip_rdata_i[31:16];
-
+    // å¼ºè¿«ç»¼åˆå™¨ä½¿ç”¨å•çº§ LUT6 æå– Byteï¼Œæœç»ç§»ä½å™¨ç”Ÿæˆçš„ MUXF7/F8
     always_comb begin
-        if (mem_load_i) begin
-            case (mem_size_i)
-                2'b00: mem_result_o = mem_unsigned_i ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
-                2'b01: mem_result_o = mem_unsigned_i ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
-                default: mem_result_o = perip_rdata_i;
-            endcase
-        end else begin
-            mem_result_o = alu_result_i; // Èç¹û²»ÊÇ Load Ö¸Áî£¬Í¸´« ALU ½á¹û
-        end
+        case (addr_offset)
+            2'b00: selected_byte = perip_rdata_i[7:0];
+            2'b01: selected_byte = perip_rdata_i[15:8];
+            2'b10: selected_byte = perip_rdata_i[23:16];
+            2'b11: selected_byte = perip_rdata_i[31:24];
+        endcase
+    end
+
+    // å¼ºè¿«ç»¼åˆå™¨ä½¿ç”¨å•çº§ LUT æå– Half-word
+    assign selected_half = (addr_offset[1] == 1'b0) ? perip_rdata_i[15:0] : perip_rdata_i[31:16];
+
+    // ã€æ ¸å¿ƒé­”æœ¯ã€‘ï¼šæ— æ¡ä»¶æ ¼å¼åŒ–ï¼Œå½»åº•ç æ‰ if (mem_load_i) çš„æ§åˆ¶å±‚çº§å»¶è¿Ÿ
+    // å»é™¤ä¸ alu_result_i çš„å†—ä½™ MUXï¼ŒWBU ä¼šæ ¹æ®æŒ‡ä»¤ç±»å‹è‡ªè¡Œé€‰æ‹©æ‹¿å“ªæ ¹çº¿çš„æ•°æ®
+    always_comb begin
+        case (mem_size_i)
+            2'b00: mem_result_o = mem_unsigned_i ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
+            2'b01: mem_result_o = mem_unsigned_i ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
+            default: mem_result_o = perip_rdata_i; // SW æŒ‡ä»¤ç›´æ¥è¾“å‡ºï¼Œ0 å»¶è¿Ÿ
+        endcase
     end
 
     // ====================================================================
-    // 5. Òì³£ÅĞ¶ÏÓëÆøÅİ±ê¼Ç
+    // 5. å¼‚å¸¸æ£€æµ‹ä¸åœ°å€å¯¹é½
     // ====================================================================
     always_comb begin
         addr_exception_o = 1'b0;
         if (mem_load_i || mem_store_i) begin
             case (mem_size_i)
-                2'b10: if (addr_offset != 2'b00)   addr_exception_o = 1'b1; // Word Î´¶ÔÆë
-                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; // Half-word Î´¶ÔÆë
+                2'b10: if (addr_offset != 2'b00)   addr_exception_o = 1'b1; // Wordæœªå¯¹é½
+                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; // Half-wordæœªå¯¹é½
                 default: ;
             endcase
         end
     end
 
-    // ±ê¼Çµ±Ç°½×¶ÎÊÇ·ñÎª¿Õ²Ù×÷
+    // æ ‡è®°å½“å‰æŒ‡ä»¤æ˜¯å¦ä¸ºNOP
     assign mem_is_nop_o = !(mem_load_i || mem_store_i);
 
 endmodule

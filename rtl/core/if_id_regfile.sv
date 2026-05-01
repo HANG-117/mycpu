@@ -29,29 +29,36 @@ module if_id_reg(
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            // 复位：初始 PC 建议设为起始地址，指令设为 NOP
+            // 物理复位，全部初始化
             if_id_pc_o          <= 32'h0000_0000;
-            if_id_instr_o       <= 32'h0000_0013; // NOP: addi x0, x0, 0
+            if_id_instr_o       <= 32'h0000_0013; 
             if_id_valid_o       <= 1'b0;
             if_id_pred_taken_o  <= 1'b0;
             if_id_pred_target_o <= 32'b0;
-        end else if (flush_i) begin
-            // 冲刷：产生一个 NOP 气泡
-            // 注意：PC 建议保持输入值 if_pc_i，以便后级记录气泡发生的位置
-            if_id_pc_o          <= if_pc_i; 
-            if_id_instr_o       <= 32'h0000_0013;
-            if_id_valid_o       <= 1'b0;
-            if_id_pred_taken_o  <= 1'b0;
-            if_id_pred_target_o <= 32'b0;
-        end else if (!stall_i) begin
-            // 正常工作：采样 IF 阶段的输出
+        end 
+        else if (!stall_i) begin
+            
+            // ==========================================================
+            // 1. 数据通路：无条件透传 (极大降低 flush_i 的扇出，消除长尾时序)
+            // ==========================================================
             if_id_pc_o          <= if_pc_i;
-            if_id_instr_o       <= if_instr_i;
-            if_id_valid_o       <= valid_i;
-            if_id_pred_taken_o  <= if_pred_taken_i;
+            if_id_instr_o       <= if_instr_i;      // ← 图中 Path 23 违例的终点，现在不再被 flush 拖累！
             if_id_pred_target_o <= if_pred_target_i;
+
+            // ==========================================================
+            // 2. 控制通路：受 flush_i 控制
+            // ==========================================================
+            if (flush_i) begin
+                // 遇到冲刷，只杀这两个灵魂标志位，把指令变成无害气泡
+                if_id_valid_o       <= 1'b0;
+                if_id_pred_taken_o  <= 1'b0;
+            end 
+            else begin
+                // 正常流通
+                if_id_valid_o       <= valid_i;
+                if_id_pred_taken_o  <= if_pred_taken_i;
+            end
         end
-        // 当 stall_i == 1 时，寄存器保持原值，实现流水线 Hold
     end
 
 endmodule

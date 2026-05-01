@@ -64,6 +64,14 @@ logic        id_pred_taken;
 logic [31:0] id_branch_target;
 logic [31:0] id_pred_target;
 
+
+// ================= 新增：PC+4 全流水线透传专线 =================
+logic [31:0] id_pc_plus4;      // ID 级算好流出的 PC+4
+logic [31:0] id_ex_pc_plus4;   // 从 ID/EX 寄存器流出的 PC+4
+logic [31:0] ex_mem_pc_plus4;  // 从 EX/MEM 寄存器流出的 PC+4
+// ===============================================================
+
+
 // ============================================================
 // ID/EX 寄存器输出（�? EX 阶段输入�?
 // ============================================================
@@ -164,48 +172,114 @@ logic        wb_is_nop;             // WB 阶段是否为NOP
 // ============================================================
 logic [31:0] reg_rdata1, reg_rdata2;
 
-// ============================================================
-// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑 (重构提速版)
-// ============================================================
 
-//EX 级极速判定的真实结果 (去掉了之前的 _w 后缀)
-logic [31:0] ex_actual_target;   
+
+// ============================================================
+// 【终极物理隔离】：前递信号专用影子寄存器 (Shadow Registers)
+// 目的：将控制逻辑的扇出与数据写回(Regfile)的扇出彻底物理隔离，击碎 80% 的布线延迟！
+// ============================================================
+(* max_fanout = "4" *) logic [4:0] shadow_ex_mem_rd;
+(* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
+(* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
+(* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
+
+always_ff @(posedge cpu_clk) begin
+    if (cpu_rst) begin
+        shadow_ex_mem_rd       <= 5'b0;
+        shadow_ex_mem_rd_valid <= 1'b0;
+        shadow_mem_wb_rd       <= 5'b0;
+        shadow_mem_wb_rd_valid <= 1'b0;
+    end else begin
+        // 完美复刻 EX/MEM 流水线寄存器的动作，但它们只给 Control 模块用！
+        if (!ex_mem_hold) begin
+            shadow_ex_mem_rd       <= ex_rd;
+            shadow_ex_mem_rd_valid <= ex_rd_valid;
+        end
+        
+        // 完美复刻 MEM/WB 流水线寄存器的动作
+        if (mem_wb_flush) begin
+            shadow_mem_wb_rd       <= 5'b0;
+            shadow_mem_wb_rd_valid <= 1'b0;
+        end else if (!mem_stall_w) begin
+            shadow_mem_wb_rd       <= ex_mem_rd;
+            shadow_mem_wb_rd_valid <= ex_mem_rd_valid;
+        end
+    end
+end
+
+
+
+// ============================================================
+// 分支/跳转目标地址计算 与 动态分支预测纠错逻辑 (1位并行降维终极版)
+// ============================================================
+logic [31:0] ex_actual_target;
 logic        ex_actual_taken;
-//预测比对与恢复信号 
-logic        ex_mispredict;      
+logic        ex_mispredict;
 logic [31:0] ex_recovery_pc;
 
-// 1. 产生冲刷信号 (Mispredict)
+// 1. 周期起点 0 延迟算出期待的 rs1
+wire [31:0] expected_rs1_for_jalr = id_ex_pred_target - id_ex_imm;
+
+// 2. 【核心魔术：先并行比较，后一键选路】
+// 提前把所有可能的前递源直接与 expected_rs1 进行 32 位比较，得到 1 bit 结果
+wire match_id_ex  = (id_ex_rs1_val[31:1]     == expected_rs1_for_jalr[31:1]);
+wire match_ex_mem = (ex_mem_alu_result[31:1] == expected_rs1_for_jalr[31:1]);
+wire match_ex_pc  = (ex_mem_pc_plus4[31:1]   == expected_rs1_for_jalr[31:1]);
+// WB阶段有两个数据源（ALU和MEM），分别并行比较！
+wire match_wb_alu = (mem_wb_alu_result[31:1] == expected_rs1_for_jalr[31:1]);
+wire match_wb_mem = (mem_wb_mem_result[31:1] == expected_rs1_for_jalr[31:1]);
+
+// 根据 WB 阶段当前是不是 Load 指令，选出 WB 阶段的最终 1 bit 比较结果
+wire match_wb_final = mem_wb_load ? match_wb_mem : match_wb_alu; 
+
+// 3. 将原本庞大的 32 位 Forward MUX 降维成 1 位 MUX！逻辑延迟暴降！
+logic jalr_target_match;
+always_comb begin
+    case (fwd_a)
+        2'b10:   jalr_target_match = ex_mem_jal_forward ? match_ex_pc : match_ex_mem;
+        2'b01:   jalr_target_match = match_wb_final;
+        default: jalr_target_match = match_id_ex;
+    endcase
+end
+
+// 4. 提前比对 B-Type/JAL 的地址是否猜对
+wire b_jal_target_match = (ex_branch_target == id_ex_pred_target);
+
+// 5. 根据指令类型选出最终 Match 结果
+wire target_is_matched = (ex_jump && ex_jump_base_rs1) ? jalr_target_match : b_jal_target_match;
+
+// 6. 生成最终冲刷信号
 assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
                        ( (ex_actual_taken != id_ex_pred_taken) || 
-                         (ex_actual_taken && (ex_actual_target != id_ex_pred_target)) );
+                         (ex_actual_taken && !target_is_matched) );
 
-// 2. 预计算恢复 PC
-assign ex_recovery_pc = ex_actual_taken ? ex_actual_target : (ex_pc + 32'd4);
+// 7. 预计算恢复 PC
+wire [31:0] real_target_pc = (ex_jump && ex_jump_base_rs1) ? ex_actual_target : ex_branch_target;
+wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
+assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : ex_pc_plus4;
+
 
 
 // ============================================================
-// 数据转发：EX阶段rs1/rs2实际使用�?
+// 数据转发：EX阶段rs1/rs2实际使用值 (极致时序优化版)
 // ============================================================
-// wb_rd_wdata 来自WBU（MEM/WB级写回数据）
-// ex_mem_alu_result 来自EX/MEM�?
-// ex_mem_pc + 4 来自EX/MEM级（JAL/JALR 的返回地址�?
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
-// JAL/JALR 写回的是 PC+4，不�? alu_result
 // 需要区分：EX/MEM 级是否是 JAL/JALR 指令
 wire ex_mem_jal_forward = ex_mem_jump && (ex_mem_wb_sel == 2'b10);
 
 always_comb begin
     case (fwd_a)
-        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; // EX/MEM 转发
-        2'b01:   fwd_rs1_val = wb_rd_wdata;        // MEM/WB 转发
-        default: fwd_rs1_val = id_ex_rs1_val;     // 使用寄存器堆读出�?
+        // 【核心修改】：如果转发的是 JAL/JALR 的返回地址，直接使用寄存器里的 ex_mem_pc_plus4！0 延迟！
+        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+        2'b01:   fwd_rs1_val = wb_rd_wdata;
+        default: fwd_rs1_val = id_ex_rs1_val;     
     endcase
     case (fwd_b)
-        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; // EX/MEM 转发
-        2'b01:   fwd_rs2_val = wb_rd_wdata;        // MEM/WB 转发
-        default: fwd_rs2_val = id_ex_rs2_val;      // 使用寄存器堆读出�?
+        // 【核心修改】：同理，无加法器！
+        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+        2'b01:   fwd_rs2_val = wb_rd_wdata;
+        default: fwd_rs2_val = id_ex_rs2_val;      
     endcase
 end
 
@@ -285,7 +359,8 @@ id_stage u_id_stage(
     .id_alu_rs2_sel_o   (id_alu_rs2_sel),
     .id_is_nop_o        (id_is_nop),
 
-    .id_branch_target_o (id_branch_target)      // 接上新线
+    .id_branch_target_o (id_branch_target),      // 接上新线
+    .id_pc_plus4_o      (id_pc_plus4)           // 【新增】：接出在 ID 算好的 PC+4
 );
 
 // --- ID/EX 流水线寄存器 ---
@@ -351,7 +426,12 @@ id_ex_reg u_id_ex_reg(
     .id_ex_branch_target_i (id_branch_target), // 输入端 _i 接 ID过来的线
     .id_ex_branch_target_o (ex_branch_target),  // 输出端 _o 接 通往EX的线
     //
-    
+
+    //在ID预先计算PC+4并传递到EX级，供JAL/JALR指令直接使用，避免EX级再加一次导致的时序压力
+    .id_ex_pc_plus4_i       (id_pc_plus4),      // 【新增输入】：接收 ID 的 PC+4
+    .id_ex_pc_plus4_o       (id_ex_pc_plus4),    // 【新增输出】：输出到 EX
+    //
+
     // ================= 输出预测信号�? EX �? =======================
     .id_ex_pred_taken_o     (id_ex_pred_taken),
     .id_ex_pred_target_o    (id_ex_pred_target)
@@ -461,7 +541,10 @@ ex_mem_reg u_ex_mem_reg(
     .ex_mem_br_type_o       (ex_mem_br_type),
     .ex_mem_alu_op_o        (ex_mem_alu_op),
     .ex_mem_wb_sel_o        (ex_mem_wb_sel),
-    .ex_mem_valid_o         (ex_mem_valid)
+    .ex_mem_valid_o         (ex_mem_valid),
+
+    .ex_mem_pc_plus4_i      (id_ex_pc_plus4),   // 【新增输入】：接收来自上级的 PC+4
+    .ex_mem_pc_plus4_o      (ex_mem_pc_plus4)   // 【新增输出】：输出给 MEM 及 Forwarding
 );
 
 // --- MEM 存取阶段 ---
@@ -509,7 +592,7 @@ mem_wb_reg u_mem_wb_reg(
     .mem_wb_rd_valid_i  (ex_mem_rd_valid),
     .mem_wb_alu_result_i(ex_mem_alu_result),
     .mem_wb_mem_result_i(mem_result_w),
-    .mem_wb_pc_plus4_i  (ex_mem_pc + 32'd4),
+    .mem_wb_pc_plus4_i  (ex_mem_pc_plus4),  // 【新增输入】：接收 EX/MEM 传来的 PC+4
     .mem_wb_wb_sel_i    (ex_mem_wb_sel),
     .mem_wb_load_i      (ex_mem_load),
 
@@ -572,39 +655,41 @@ branch_predictor u_bp (
 
 // --- 流水线控制器（冲突检测 + 数据转发）---
 control u_control(
-    // IF/ID流水线寄存器操作数（用于load-use冲突检测）
+    // IF/ID 流水线寄存器操作数（用于 load-use 冲突检测）
     .IF_ID_rs1      (id_rs1),
     .IF_ID_rs2      (id_rs2),
-    // ID/EX级
+    // ID/EX 级
     .ID_EX_rs1      (id_ex_rs1),
     .ID_EX_rs2      (id_ex_rs2),
     .ID_EX_rd       (id_ex_rd),
-    // EX/MEM级
-    .EX_MEM_rd      (ex_mem_rd),
-    // MEM/WB级
-    .MEM_WB_rd      (mem_wb_rd),
+    // EX/MEM 级
+    .EX_MEM_rd      (shadow_ex_mem_rd), // 原来是: ex_mem_rd，替换为影子寄存器
+    // MEM/WB 级
+    .MEM_WB_rd      (shadow_mem_wb_rd),        // 原来是: mem_wb_rd，替换为影子寄存器
 
+    // 关键控制信号
     .ID_EX_MemRead  (id_ex_load),
-    .EX_MEM_RegWrite(ex_mem_rd_valid),
-    .MEM_WB_RegWrite(mem_wb_rd_valid),
+    .EX_MEM_RegWrite(shadow_ex_mem_rd_valid),  // 原来是: ex_mem_rd_valid，替换为影子寄存器
+    .MEM_WB_RegWrite(shadow_mem_wb_rd_valid),  // 原来是: mem_wb_rd_valid，替换为影子寄存器
     
-    // ================= 修改点 =================
-    .EX_Mispredict  (ex_mispredict),
-    // ==========================================
-    
-    .lsu_stall      (mem_stall_w),
-    .if_stall       (if_stall_w),      // 新增：将 IF 的停顿请求接入控制器
+    // ================= 异常与停顿信号 =================
+    .EX_Mispredict  (ex_mispredict),   // 接入极致优化后的并行误判信号
+    .lsu_stall      (mem_stall_w),     // MEM 阶段的 BRAM 延迟停顿
+    .if_stall       (if_stall_w),      // IF 阶段的 BRAM 延迟停顿
+    // ==================================================
 
-    .ForwardA        (fwd_a),
-    .ForwardB        (fwd_b),
+    // 转发选择输出
+    .ForwardA       (fwd_a),
+    .ForwardB       (fwd_b),
 
-    .PC_hold         (pc_hold),
-    .IF_ID_hold      (if_id_hold),
-    .ID_EX_hold      (id_ex_hold),
-    .EX_MEM_hold     (ex_mem_hold),
-    .ID_EX_flush     (id_ex_flush),
-    .IF_ID_flush     (if_id_flush),
-    .MEM_WB_flush    (mem_wb_flush)
+    // 扁平化解耦后的流水线控制输出
+    .PC_hold        (pc_hold),
+    .IF_ID_hold     (if_id_hold),
+    .ID_EX_hold     (id_ex_hold),
+    .EX_MEM_hold    (ex_mem_hold),
+    .ID_EX_flush    (id_ex_flush),
+    .IF_ID_flush    (if_id_flush),
+    .MEM_WB_flush   (mem_wb_flush)
 );
 
 `ifndef SYNTHESIS

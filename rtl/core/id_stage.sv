@@ -28,7 +28,8 @@ module id_stage(
     output logic id_alu_rs2_sel_o,
     output logic id_is_nop_o,     // ID阶段是否为空操作（NOP）
 
-    output logic [31:0] id_branch_target_o
+    output logic [31:0] id_branch_target_o,
+    output logic [31:0] id_pc_plus4_o       // 【本次新增】：算好的 PC+4
 );
     // 例化指令译码器
     decoder u_decoder(
@@ -68,5 +69,8 @@ module id_stage(
 
     // 增加这个加法，把它打入流水线寄存器传给 EX
     assign id_branch_target_o = id_pc_i + id_imm_o;
+
+    // 专门为流水线后端准备的 PC+4，只在这里算一次！
+    assign id_pc_plus4_o = id_pc_i + 32'd4;
 
 endmodule

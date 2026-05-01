@@ -13,6 +13,7 @@ module ex_mem_reg(
     input [31:0] ex_mem_fwd_rs1_i,    // 前递后的 rs1 值（用于分支无符号比较）
     input [4:0]  ex_mem_rd_i,
     input [31:0] ex_mem_imm_i,
+    input [31:0] ex_mem_pc_plus4_i,// 【新增输入】：接收上一级传来的 PC+4
     
     // 控制信号
     input ex_mem_exec_i,
@@ -48,7 +49,8 @@ module ex_mem_reg(
     output logic [2:0] ex_mem_br_type_o,
     output logic [3:0] ex_mem_alu_op_o,
     output logic [1:0] ex_mem_wb_sel_o,
-    output logic ex_mem_valid_o     // 当前输出指令是否有效（0 = NOP）
+    output logic ex_mem_valid_o,     // 当前输出指令是否有效（0 = NOP）
+    output logic [31:0] ex_mem_pc_plus4_o   // 【新增输出】：将 PC+4 传递给 MEM 级
 );
 
     always_ff @(posedge clk or posedge rst) begin
@@ -74,6 +76,7 @@ module ex_mem_reg(
             ex_mem_alu_op_o         <= 4'b0;
             ex_mem_wb_sel_o         <= 2'b0;
             ex_mem_valid_o          <= 1'b0;
+            ex_mem_pc_plus4_o       <= 32'b0;  // 【新增】：复位清零
         end 
         else if (flush_i) begin
             // 冲刷：必须清零写使能信号（rd_valid 和 store）
@@ -89,6 +92,7 @@ module ex_mem_reg(
             ex_mem_alu_result_o     <= 32'b0;
             ex_mem_fwd_rs1_o        <= 32'b0;
             ex_mem_valid_o          <= 1'b0;
+            ex_mem_pc_plus4_o       <= 32'b0;  // 【新增】：冲刷时清零
         end 
         else if (!stall_i) begin
             // 正常采样：流水线流动
@@ -112,6 +116,7 @@ module ex_mem_reg(
             ex_mem_alu_op_o         <= ex_mem_alu_op_i;
             ex_mem_wb_sel_o         <= ex_mem_wb_sel_o_i;
             ex_mem_valid_o          <= valid_i;
+            ex_mem_pc_plus4_o       <= ex_mem_pc_plus4_i; // 【新增】：打拍传递 PC+4
         end
         // stall_i == 1 时保持原值，不进行任何操作
     end
