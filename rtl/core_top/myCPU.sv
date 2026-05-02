@@ -2,6 +2,7 @@ import cpu_ctrl_pkg::*;
 import cpu_if_pkg::*;
 import cpu_id_pkg::*;
 import cpu_ex_pkg::*;
+import cpu_mem_pkg::*;
 module myCPU(
     input cpu_clk,
     input cpu_rst,
@@ -50,6 +51,16 @@ ex_mem_ctrl_t ex_mem_ctrl;
 ex_mem_ctrl_t ex_ctrl;
 logic        ex_mem_valid;          // EX/MEM 流水线有效信�??
 
+
+// ============================================================
+// mem 阶段信号定义
+// ============================================================
+mem_wb_data_t mem_wb_data;
+mem_wb_data_t mem_data;
+mem_wb_ctrl_t mem_wb_ctrl;
+mem_wb_ctrl_t mem_ctrl;
+logic        mem_wb_valid;          // MEM/WB 流水线有效信�??
+
 // ============================================================
 // 控制信号（来自control模块�??
 // ============================================================
@@ -71,21 +82,6 @@ logic        mem_stall_w;         // LSU 暂停请求
 logic        if_stall_w;          // IF 阶段(IROM)暂停请求
 logic        mem_is_nop;          // MEM 阶段是否为NOP
 
-logic [1:0] perip_mask; // 纯内部连线无实际作用，涉及与哈工大验证平台调试器有关的历史遗留问题，不要动它
-
-// ============================================================
-// MEM/WB 流水线寄存器输出（→ WBU 输入�??
-// ============================================================
-logic [31:0] mem_wb_pc;
-logic [31:0] mem_wb_instr;
-logic [4:0]  mem_wb_rd;
-logic        mem_wb_rd_valid;
-logic [31:0] mem_wb_alu_result;
-logic [31:0] mem_wb_mem_result;
-logic [31:0] mem_wb_pc_plus4;
-logic [1:0]  mem_wb_wb_sel;
-logic        mem_wb_load;
-logic        mem_wb_valid;          // MEM/WB 流水线有效信�??
 
 // ============================================================
 // WBU 输出（→ 寄存器堆�??
@@ -274,80 +270,48 @@ ex_mem_reg u_ex_mem_reg(
     .ctrl_o         (ex_mem_ctrl)
 );
 
-// --- MEM 存取阶段 ---
-mem_stage u_mem_stage(
+mem_stage u_mem(
     .clk            (cpu_clk),
     .rst            (cpu_rst),
-    .mem_pc_i       (ex_mem_data.pc),
-    .mem_instr_i    (ex_mem_data.instr),
-    .alu_result_i   (ex_mem_data.alu_result),
-    .mem_rs2_val_i  (ex_mem_data.rs2_val),
-    .mem_rd_i       (ex_mem_data.rd),
-    .mem_imm_i      (ex_mem_data.imm),
-    .mem_exec_i     (ex_mem_ctrl.exec),
-    .mem_load_i     (ex_mem_ctrl.load),
-    .mem_store_i    (ex_mem_ctrl.store),
-    .mem_branch_i   (ex_mem_ctrl.branch),
-    .mem_rd_valid_i (ex_mem_ctrl.rd_valid),
-    .mem_unsigned_i (ex_mem_ctrl.mem_unsigned),
-    .mem_size_i     (ex_mem_ctrl.mem_size),
-    .mem_read_i     (ex_mem_ctrl.load),
-    .mem_write_i    (ex_mem_ctrl.store),
-
-    .perip_addr_o   (perip_addr),
+    .ex_mem_valid_i (ex_mem_valid),
+    .data_i         (ex_mem_data),
+    .ctrl_i         (ex_mem_ctrl),
+    .data_o         (mem_data),
+    .ctrl_o         (mem_ctrl),
+    .perip_addr_o    (perip_addr),
     .perip_wdata_o  (perip_wdata),
-    .perip_wen_o    (perip_wen), //控制写使能的1位开�?
-    .perip_wea_o    (perip_be),  //控制“具体写�?32位里哪几个字节�?�的 4位精准掩�?
-    .perip_mask_o   (perip_mask),
+    .perip_wen_o    (perip_wen),
+    .perip_wea_o    (perip_be),
     .perip_rdata_i  (perip_rdata),
+    .mem_stall_o    (mem_stall_w)
 
-    .mem_result_o   (mem_result_w),
-    .mem_stall_o    (mem_stall_w),
-    .mem_is_nop_o   (mem_is_nop)
 );
 
-// --- MEM/WB 流水线寄存器 ---
 mem_wb_reg u_mem_wb_reg(
-    .clk                (cpu_clk),
-    .rst                (cpu_rst),
-    .stall_i            (mem_stall_w),
-    .flush_i            (mem_wb_flush),
-    .valid_i            (ex_mem_valid),  // 上一级有效且当前为非NOP
-    .mem_wb_pc_i        (ex_mem_data.pc),
-    .mem_wb_instr_i     (ex_mem_instr),
-    .mem_wb_rd_i        (ex_mem_data.rd),
-    .mem_wb_rd_valid_i  (ex_mem_ctrl.rd_valid),
-    .mem_wb_alu_result_i(ex_mem_data.alu_result),
-    .mem_wb_mem_result_i(mem_result_w),
-    .mem_wb_pc_plus4_i  (ex_mem_data.pc_plus4),  // 【新增输入?：接收 EX/MEM 传来? PC+4
-    .mem_wb_wb_sel_i    (ex_mem_ctrl.wb_sel),
-    .mem_wb_load_i      (ex_mem_ctrl.load),
-
-    .mem_wb_pc_o        (mem_wb_pc),
-    .mem_wb_instr_o     (mem_wb_instr),
-    .mem_wb_rd_o        (mem_wb_rd),
-    .mem_wb_rd_valid_o  (mem_wb_rd_valid),
-    .mem_wb_alu_result_o(mem_wb_alu_result),
-    .mem_wb_mem_result_o(mem_wb_mem_result),
-    .mem_wb_pc_plus4_o  (mem_wb_pc_plus4),
-    .mem_wb_wb_sel_o    (mem_wb_wb_sel),
-    .mem_wb_load_o      (mem_wb_load),
-    .mem_wb_valid_o     (mem_wb_valid)
+    .clk            (cpu_clk),
+    .rst            (cpu_rst),
+    .stall_i        (mem_stall_w),
+    .flush_i        (mem_wb_flush),
+    .valid_i    (ex_mem_valid),
+    .valid_o    (mem_wb_valid),
+    .data_i         (mem_data),
+    .ctrl_i         (mem_ctrl),
+    .data_o         (mem_wb_data),
+    .ctrl_o         (mem_wb_ctrl)
 );
 
 // --- WBU 写回单元 ---
 wbu u_wbu(
-    .wb_rd_i         (mem_wb_rd),
-    .wb_rd_valid_i   (mem_wb_rd_valid),
-    .wb_alu_result_i (mem_wb_alu_result),
-    .wb_mem_result_i (mem_wb_mem_result),
-    .wb_pc_plus4_i   (mem_wb_pc_plus4),
-    .wb_sel_i        (mem_wb_wb_sel),
+    .wb_rd_i         (mem_wb_data.rd),
+    .wb_rd_valid_i   (mem_wb_ctrl.rd_valid),
+    .wb_alu_result_i (mem_wb_data.alu_result),
+    .wb_mem_result_i (mem_wb_data.mem_result),
+    .wb_pc_plus4_i   (mem_wb_data.pc_plus4),
+    .wb_sel_i        (mem_wb_ctrl.wb_sel),
 
     .reg_rd_addr_o   (wb_rd_addr),
     .reg_rd_wen_o    (wb_rd_wen),
-    .reg_rd_wdata_o  (wb_rd_wdata),
-    .wb_is_nop_o     (wb_is_nop)
+    .reg_rd_wdata_o  (wb_rd_wdata)
 );
 
 // --- 寄存器堆 ---
@@ -428,16 +392,16 @@ always @(posedge cpu_clk) begin
         // 1. 寄存器写回（WB阶段�??
         if (wb_rd_wen && wb_rd_addr != 5'd0) begin
             $display("[WB  ] PC=0x%08x | REG_WRITE: x%0d <- 0x%08x", 
-                      mem_wb_pc, wb_rd_addr, wb_rd_wdata);
+                      mem_wb_data.pc, wb_rd_addr, wb_rd_wdata);
         end
         
         // 2. 内存访问（MEM阶段 - 包含读和写）
         if (perip_wen) begin
             $display("[MEM ] PC=0x%08x | MEM_STORE: Addr=0x%08x <- 0x%08x (Mask:%b)", 
-                      ex_mem_data.pc, perip_addr, perip_wdata, perip_mask);
+                      ex_mem_data.pc, perip_addr, perip_wdata, perip_be);
         end else if (ex_mem_ctrl.load) begin // 假设你有读使能信??
             $display("[MEM ] PC=0x%08x | MEM_LOAD : Addr=0x%08x -> 0x%08x", 
-                      ex_mem_data.pc, perip_addr, mem_result_w);
+                      ex_mem_data.pc, perip_addr, mem_data.mem_result);
         end
 
         // 3. 分支跳转（EX阶段??

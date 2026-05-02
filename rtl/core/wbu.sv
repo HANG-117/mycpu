@@ -10,8 +10,7 @@ module wbu (
     // 写回寄存器堆
     output wire [4:0]  reg_rd_addr_o,    // 目的寄存器地址
     output wire        reg_rd_wen_o,     // 寄存器写使能
-    output wire [31:0] reg_rd_wdata_o,   // 写回数据
-    output logic       wb_is_nop_o       // WB阶段是否为空操作（NOP）
+    output wire [31:0] reg_rd_wdata_o
 );
 
     // 写回数据多路选择
@@ -29,7 +28,5 @@ module wbu (
     assign reg_rd_wen_o   = wb_rd_valid_i;
     assign reg_rd_wdata_o = wb_data;
     
-    // WB 阶段是否为 NOP：如果不需要写回寄存器则为 NOP
-    assign wb_is_nop_o = !wb_rd_valid_i;
 
 endmodule
