@@ -117,7 +117,7 @@ always_ff @(posedge cpu_clk) begin
         // 完美复刻 EX/MEM 流水线寄存器的动作，但它们只�? Control 模块用！
         if (!ex_mem_hold) begin
             shadow_ex_mem_rd       <= ex_data.rd;
-            shadow_ex_mem_rd_valid <= ex_ctrl.rd_valid;
+            shadow_ex_mem_rd_valid <= ex_ctrl.rd_valid && id_ex_valid; // 只有当 ID/EX 有效时，EX/MEM 的 rd_valid 才有效
         end
         
         // 完美复刻 MEM/WB 流水线寄存器的动�?
@@ -126,7 +126,7 @@ always_ff @(posedge cpu_clk) begin
             shadow_mem_wb_rd_valid <= 1'b0;
         end else if (!mem_stall_w) begin
             shadow_mem_wb_rd       <= ex_mem_data.rd;
-            shadow_mem_wb_rd_valid <= ex_mem_ctrl.rd_valid;
+            shadow_mem_wb_rd_valid <= ex_mem_ctrl.rd_valid && ex_mem_valid;
         end
     end
 end
@@ -161,7 +161,7 @@ assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : id_ex_data.pc_pl
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
 // �?要区分：EX/MEM 级是否是 JAL/JALR 指令，如果是，转发的�? PC+4
-wire ex_mem_jal_forward = ex_mem_ctrl.jump && (ex_mem_ctrl.wb_sel == 2'b10);
+wire ex_mem_jal_forward = ex_mem_valid && ex_mem_ctrl.jump && (ex_mem_ctrl.wb_sel == 2'b10);
 
 always_comb begin
     case (fwd_a)
@@ -302,13 +302,15 @@ mem_wb_reg u_mem_wb_reg(
 
 // --- WBU 写回单元 ---
 wbu u_wbu(
+
     .wb_rd_i         (mem_wb_data.rd),
     .wb_rd_valid_i   (mem_wb_ctrl.rd_valid),
     .wb_alu_result_i (mem_wb_data.alu_result),
     .wb_mem_result_i (mem_wb_data.mem_result),
     .wb_pc_plus4_i   (mem_wb_data.pc_plus4),
     .wb_sel_i        (mem_wb_ctrl.wb_sel),
-
+    .mem_wb_valid_i  (mem_wb_valid),
+    
     .reg_rd_addr_o   (wb_rd_addr),
     .reg_rd_wen_o    (wb_rd_wen),
     .reg_rd_wdata_o  (wb_rd_wdata)

@@ -6,7 +6,7 @@ module wbu (
     input  wire [31:0] wb_mem_result_i,  // Load 数据
     input  wire [31:0] wb_pc_plus4_i,    // PC+4（JAL/JALR 返回地址）
     input  wire [1:0]  wb_sel_i,         // 写回选择：2'b00=ALU，2'b01=MEM，2'b10=PC+4
-
+    input  wire        mem_wb_valid_i,    // MEM/WB 级是否有效（用于控制冒险时的写回）
     // 写回寄存器堆
     output wire [4:0]  reg_rd_addr_o,    // 目的寄存器地址
     output wire        reg_rd_wen_o,     // 寄存器写使能
@@ -25,7 +25,7 @@ module wbu (
     end
 
     assign reg_rd_addr_o  = wb_rd_i;
-    assign reg_rd_wen_o   = wb_rd_valid_i;
+    assign reg_rd_wen_o   = wb_rd_valid_i & mem_wb_valid_i;
     assign reg_rd_wdata_o = wb_data;
     
 
