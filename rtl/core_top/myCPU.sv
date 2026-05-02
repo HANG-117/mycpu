@@ -1,6 +1,7 @@
 import cpu_ctrl_pkg::*;
 import cpu_if_pkg::*;
 import cpu_id_pkg::*;
+import cpu_ex_pkg::*;
 module myCPU(
     input cpu_clk,
     input cpu_rst,
@@ -29,6 +30,7 @@ flush_ctrl_t flush_ctrl; // �? Jump Unit 发出的流水线冲刷控制信号
 if_id_data_t if_data;
 if_id_data_t if_id_data;
 logic [31:0] pc_curr;
+logic if_id_valid;
 
 // ============================================================
 //id 阶段信号定义
@@ -37,6 +39,16 @@ id_ex_data_t id_ex_data;
 id_ex_ctrl_t id_ex_ctrl;
 id_ex_data_t id_data;
 id_ex_ctrl_t id_ctrl;
+logic        id_ex_valid;          // ID/EX 流水线有效信�??
+
+//============================================================
+// ex 阶段信号定义
+// ============================================================
+ex_mem_data_t ex_mem_data;
+ex_mem_data_t ex_data;
+ex_mem_ctrl_t ex_mem_ctrl;
+ex_mem_ctrl_t ex_ctrl;
+logic        ex_mem_valid;          // EX/MEM 流水线有效信�??
 
 // ============================================================
 // 控制信号（来自control模块�??
@@ -49,61 +61,7 @@ logic if_id_flush, id_ex_flush, mem_wb_flush;
 // ================= 新增：动态分支预测连线声�?? =================
 logic        if_pred_taken, if_id_pred_taken;
 logic [31:0] if_pred_target;
-// ID 阶段信号（Id_stage 输出 �?? id_ex_reg 输入端）
 // ============================================================
-// ================= 新增：PC+4 全流水线透传专线 =================
-logic [31:0] ex_mem_pc_plus4;  // �? EX/MEM 寄存器流出的 PC+4
-// ===============================================================
-
-
-// ============================================================
-// ID/EX 寄存器输出（�?? EX 阶段输入�??
-// ============================================================
-logic        id_ex_valid;          // ID/EX 流水线有效信�??
-
-// ============================================================
-// EX 阶段信号（Ex_stage 输出�??
-// ============================================================
-logic [31:0] ex_pc,   ex_instr;
-logic [4:0]  ex_rd;
-logic [31:0] ex_imm;
-logic        ex_exec,  ex_load,   ex_store,  ex_branch;
-logic        ex_rd_valid;
-logic        ex_jump,  ex_jump_base_rs1;
-logic        ex_mem_unsigned;
-logic [1:0]  ex_mem_size;
-logic [2:0]  ex_br_type;
-logic [3:0]  ex_alu_op;
-logic [1:0]  ex_wb_sel;
-logic [31:0] ex_alu_rs1,   ex_alu_rs2;
-logic [31:0] ex_rs2_val;       // 存储使用
-logic [31:0] ex_fwd_rs1_val;   // 转发后的 rs1 值（用于分支无符号比较）
-logic [31:0] ex_alu_result;
-logic        ex_alu_zero;
-logic        ex_is_nop;             // EX 阶段是否为NOP
-
-logic        ex_pred_taken;
-logic [31:0] ex_pred_target;
-
-// ============================================================
-// EX/MEM 流水线寄存器输出（→ MEM 阶段输入�??
-// ============================================================
-logic [31:0] ex_mem_pc,   ex_mem_instr;
-logic [31:0] ex_mem_alu_result;
-logic [31:0] ex_mem_rs2_val;
-logic [31:0] ex_mem_fwd_rs1;   // 转发后的 rs1 值（用于分支无符号比较）
-logic [4:0]  ex_mem_rd;
-logic [31:0] ex_mem_imm;
-logic        ex_mem_exec, ex_mem_load, ex_mem_store, ex_mem_branch;
-logic        ex_mem_rd_valid;
-logic        ex_mem_jump, ex_mem_jump_base_rs1;
-logic        ex_mem_mem_unsigned;
-logic [1:0]  ex_mem_mem_size;
-logic [2:0]  ex_mem_br_type;
-logic [3:0]  ex_mem_alu_op;
-logic [1:0]  ex_mem_wb_sel;
-logic        ex_mem_valid;          // EX/MEM 流水线有效信�??
-
 // ============================================================
 // MEM 阶段信号（Mem_stage 输出�?
 // ============================================================
@@ -162,8 +120,8 @@ always_ff @(posedge cpu_clk) begin
     end else begin
         // 完美复刻 EX/MEM 流水线寄存器的动作，但它们只�? Control 模块用！
         if (!ex_mem_hold) begin
-            shadow_ex_mem_rd       <= ex_rd;
-            shadow_ex_mem_rd_valid <= ex_rd_valid;
+            shadow_ex_mem_rd       <= ex_data.rd;
+            shadow_ex_mem_rd_valid <= ex_ctrl.rd_valid;
         end
         
         // 完美复刻 MEM/WB 流水线寄存器的动�?
@@ -171,8 +129,8 @@ always_ff @(posedge cpu_clk) begin
             shadow_mem_wb_rd       <= 5'b0;
             shadow_mem_wb_rd_valid <= 1'b0;
         end else if (!mem_stall_w) begin
-            shadow_mem_wb_rd       <= ex_mem_rd;
-            shadow_mem_wb_rd_valid <= ex_mem_rd_valid;
+            shadow_mem_wb_rd       <= ex_mem_data.rd;
+            shadow_mem_wb_rd_valid <= ex_mem_ctrl.rd_valid;
         end
     end
 end
@@ -191,14 +149,13 @@ logic [31:0] ex_recovery_pc;
 wire target_is_matched = (ex_actual_target == id_ex_data.pred_target);
 
 // 生成�?终冲刷信�?
-assign ex_mispredict = id_ex_valid && (ex_branch || ex_jump) && 
+assign ex_mispredict = id_ex_valid && (ex_ctrl.branch || ex_ctrl.jump) && 
                        ( (ex_actual_taken != id_ex_ctrl.pred_taken) || 
                          (ex_actual_taken && !target_is_matched) );
 
-// 预计算恢�? PC
-wire [31:0] real_target_pc = (ex_jump && ex_jump_base_rs1) ? ex_actual_target : id_ex_data.branch_target;
-wire [31:0] ex_pc_plus4    = ex_pc + 32'd4;
-assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : ex_pc_plus4;
+// 计算PC
+wire [31:0] real_target_pc = (ex_ctrl.jump && ex_ctrl.jump_base_rs1) ? ex_actual_target : id_ex_data.branch_target;
+assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : id_ex_data.pc_plus4;
 
 
 
@@ -208,17 +165,17 @@ assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : ex_pc_plus4;
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
 // �?要区分：EX/MEM 级是否是 JAL/JALR 指令，如果是，转发的�? PC+4
-wire ex_mem_jal_forward = ex_mem_jump && (ex_mem_wb_sel == 2'b10);
+wire ex_mem_jal_forward = ex_mem_ctrl.jump && (ex_mem_ctrl.wb_sel == 2'b10);
 
 always_comb begin
     case (fwd_a)
-        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; 
+        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? ex_mem_data.pc_plus4 : ex_mem_data.alu_result; 
         2'b01:   fwd_rs1_val = wb_rd_wdata;
         default: fwd_rs1_val = id_ex_data.rs1_val;     
     endcase
     
     case (fwd_b)
-        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? (ex_mem_pc + 32'd4) : ex_mem_alu_result; 
+        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? ex_mem_data.pc_plus4 : ex_mem_data.alu_result; 
         2'b01:   fwd_rs2_val = wb_rd_wdata;
         default: fwd_rs2_val = id_ex_data.rs2_val;      
     endcase
@@ -290,134 +247,52 @@ id_ex_reg u_id_ex_reg(
     .id_ex_data_o         (id_ex_data),
     .id_ex_ctrl_o         (id_ex_ctrl)
 );
-// --- EX 执行阶段 ---
+
 ex_stage u_ex_stage(
-    .ex_pc_i            (id_ex_data.pc),
-    .ex_instr_i         (id_ex_data.instr),
-    .ex_rs1_i           (id_ex_data.rs1),
-    .ex_rs2_i           (id_ex_data.rs2),
-    .ex_rd_i            (id_ex_data.rd),
-    .ex_imm_i           (id_ex_data.imm),
-    .ex_exec_i          (id_ex_ctrl.exec),
-    .ex_load_i          (id_ex_ctrl.load),
-    .ex_store_i         (id_ex_ctrl.store),
-    .ex_branch_i        (id_ex_ctrl.branch),
-    .ex_rd_valid_i      (id_ex_ctrl.rd_valid),
-    .ex_jump_i          (id_ex_ctrl.jump),
-    .ex_jump_base_rs1_i (id_ex_ctrl.jump_base_rs1),
-    .ex_mem_unsigned_i  (id_ex_ctrl.mem_unsigned),
-    .ex_mem_size_i      (id_ex_ctrl.mem_size),
-    .ex_br_type_i       (id_ex_ctrl.br_type),
-    .ex_alu_op_i        (id_ex_ctrl.alu_op),
-    .ex_wb_sel_i        (id_ex_ctrl.wb_sel),
-    .ex_alu_rs1_sel_i   (id_ex_ctrl.alu_rs1_sel),
-    .ex_alu_rs2_sel_i   (id_ex_ctrl.alu_rs2_sel),
-    // 转发后的rs1/rs2实际�??
-    .ex_rs1_val_i       (fwd_rs1_val),
-    .ex_rs2_val_i       (fwd_rs2_val),
-
-    .ex_pc_o            (ex_pc),
-    .ex_instr_o         (ex_instr),
-    .ex_rd_o            (ex_rd),
-    .ex_imm_o           (ex_imm),
-    .ex_exec_o          (ex_exec),
-    .ex_load_o          (ex_load),
-    .ex_store_o         (ex_store),
-    .ex_branch_o        (ex_branch),
-    .ex_rd_valid_o      (ex_rd_valid),
-    .ex_jump_o          (ex_jump),
-    .ex_jump_base_rs1_o (ex_jump_base_rs1),
-    .ex_mem_unsigned_o  (ex_mem_unsigned),
-    .ex_mem_size_o      (ex_mem_size),
-    .ex_br_type_o       (ex_br_type),
-    .ex_alu_op_o        (ex_alu_op),
-    .ex_wb_sel_o        (ex_wb_sel),
-    .ex_alu_rs1_o       (ex_alu_rs1),
-    .ex_alu_rs2_o       (ex_alu_rs2),
-    .ex_rs2_val_o       (ex_rs2_val),
-    .ex_fwd_rs1_val_o   (ex_fwd_rs1_val),
-    .ex_alu_result_o    (ex_alu_result),
-    .ex_alu_zero_o      (ex_alu_zero),
-    .ex_is_nop_o        (ex_is_nop),
-
-    .ex_branch_target_i    (id_ex_data.branch_target), // 输入�? _i �? 流水线过来的�?
+    .data_i                 (id_ex_data),
+    .ctrl_i                 (id_ex_ctrl),
+    .valid_i                (id_ex_valid),
+    .ex_rs1_val_i           (fwd_rs1_val),
+    .ex_rs2_val_i           (fwd_rs2_val),
+    .data_o                 (ex_data),
+    .ctrl_o                 (ex_ctrl),
     .ex_actual_target_o    (ex_actual_target),
-    .ex_actual_taken_o     (ex_actual_taken)
+    .ex_actual_taken_o     (ex_actual_taken),
+    .ex_alu_zero_o        (ex_alu_zero)
 );
 
-// --- EX/MEM 流水线寄存器 ---
-// 注意：分支在EX级判断，�?以当分支发生时，EX级的指令不应进入MEM�??
-// 因此EX/MEM�?要刷�??
 ex_mem_reg u_ex_mem_reg(
-    .clk                    (cpu_clk),
-    .rst                    (cpu_rst),
-    .stall_i                (ex_mem_hold),
-    .flush_i                (1'b0),          // 分支发生时刷新EX/MEM
-    .valid_i                (id_ex_valid),  // 上一级有效且当前为非NOP
-    .ex_mem_pc_i            (ex_pc),
-    .ex_mem_instr_i         (ex_instr),
-    .ex_mem_alu_result_i    (ex_alu_result),
-    .ex_mem_rs2_val_i       (ex_rs2_val),
-    .ex_mem_fwd_rs1_i       (ex_fwd_rs1_val),
-    .ex_mem_rd_i            (ex_rd),
-    .ex_mem_imm_i           (ex_imm),
-    .ex_mem_exec_i          (ex_exec),
-    .ex_mem_load_i          (ex_load),
-    .ex_mem_store_i         (ex_store),
-    .ex_mem_branch_i        (ex_branch),
-    .ex_mem_rd_valid_i      (ex_rd_valid),
-    .ex_mem_jump_i          (ex_jump),
-    .ex_mem_jump_base_rs1_i (ex_jump_base_rs1),
-    .ex_mem_mem_unsigned_i  (ex_mem_unsigned),
-    .ex_mem_mem_size_i      (ex_mem_size),
-    .ex_mem_br_type_i       (ex_br_type),
-    .ex_mem_alu_op_i        (ex_alu_op),
-    .ex_mem_wb_sel_o_i      (ex_wb_sel),
-
-    .ex_mem_pc_o            (ex_mem_pc),
-    .ex_mem_instr_o         (ex_mem_instr),
-    .ex_mem_alu_result_o    (ex_mem_alu_result),
-    .ex_mem_rs2_val_o       (ex_mem_rs2_val),
-    .ex_mem_fwd_rs1_o       (ex_mem_fwd_rs1),
-    .ex_mem_rd_o            (ex_mem_rd),
-    .ex_mem_imm_o           (ex_mem_imm),
-    .ex_mem_exec_o          (ex_mem_exec),
-    .ex_mem_load_o          (ex_mem_load),
-    .ex_mem_store_o         (ex_mem_store),
-    .ex_mem_branch_o        (ex_mem_branch),
-    .ex_mem_rd_valid_o      (ex_mem_rd_valid),
-    .ex_mem_jump_o          (ex_mem_jump),
-    .ex_mem_jump_base_rs1_o (ex_mem_jump_base_rs1),
-    .ex_mem_mem_unsigned_o  (ex_mem_mem_unsigned),
-    .ex_mem_mem_size_o      (ex_mem_mem_size),
-    .ex_mem_br_type_o       (ex_mem_br_type),
-    .ex_mem_alu_op_o        (ex_mem_alu_op),
-    .ex_mem_wb_sel_o        (ex_mem_wb_sel),
-    .ex_mem_valid_o         (ex_mem_valid),
-
-    .ex_mem_pc_plus4_i      (id_ex_data.pc_plus4),   // 【新增输入�?�：接收来自上级�? PC+4
-    .ex_mem_pc_plus4_o      (ex_mem_pc_plus4)   // 【新增输出�?�：输出�? MEM �? Forwarding
+    .clk            (cpu_clk),
+    .rst            (cpu_rst),
+    .stall_i        (ex_mem_hold),
+    .flush_i        (1'b0),
+    .valid_i        (id_ex_valid),
+    .data_i         (ex_data),
+    .ctrl_i         (ex_ctrl),
+    .valid_o        (ex_mem_valid),
+    .data_o         (ex_mem_data),
+    .ctrl_o         (ex_mem_ctrl)
 );
 
 // --- MEM 存取阶段 ---
 mem_stage u_mem_stage(
     .clk            (cpu_clk),
     .rst            (cpu_rst),
-    .mem_pc_i       (ex_mem_pc),
-    .mem_instr_i    (ex_mem_instr),
-    .alu_result_i   (ex_mem_alu_result),
-    .mem_rs2_val_i  (ex_mem_rs2_val),
-    .mem_rd_i       (ex_mem_rd),
-    .mem_imm_i      (ex_mem_imm),
-    .mem_exec_i     (ex_mem_exec),
-    .mem_load_i     (ex_mem_load),
-    .mem_store_i    (ex_mem_store),
-    .mem_branch_i   (ex_mem_branch),
-    .mem_rd_valid_i (ex_mem_rd_valid),
-    .mem_unsigned_i (ex_mem_mem_unsigned),
-    .mem_size_i     (ex_mem_mem_size),
-    .mem_read_i     (ex_mem_load),
-    .mem_write_i    (ex_mem_store),
+    .mem_pc_i       (ex_mem_data.pc),
+    .mem_instr_i    (ex_mem_data.instr),
+    .alu_result_i   (ex_mem_data.alu_result),
+    .mem_rs2_val_i  (ex_mem_data.rs2_val),
+    .mem_rd_i       (ex_mem_data.rd),
+    .mem_imm_i      (ex_mem_data.imm),
+    .mem_exec_i     (ex_mem_ctrl.exec),
+    .mem_load_i     (ex_mem_ctrl.load),
+    .mem_store_i    (ex_mem_ctrl.store),
+    .mem_branch_i   (ex_mem_ctrl.branch),
+    .mem_rd_valid_i (ex_mem_ctrl.rd_valid),
+    .mem_unsigned_i (ex_mem_ctrl.mem_unsigned),
+    .mem_size_i     (ex_mem_ctrl.mem_size),
+    .mem_read_i     (ex_mem_ctrl.load),
+    .mem_write_i    (ex_mem_ctrl.store),
 
     .perip_addr_o   (perip_addr),
     .perip_wdata_o  (perip_wdata),
@@ -438,15 +313,15 @@ mem_wb_reg u_mem_wb_reg(
     .stall_i            (mem_stall_w),
     .flush_i            (mem_wb_flush),
     .valid_i            (ex_mem_valid),  // 上一级有效且当前为非NOP
-    .mem_wb_pc_i        (ex_mem_pc),
+    .mem_wb_pc_i        (ex_mem_data.pc),
     .mem_wb_instr_i     (ex_mem_instr),
-    .mem_wb_rd_i        (ex_mem_rd),
-    .mem_wb_rd_valid_i  (ex_mem_rd_valid),
-    .mem_wb_alu_result_i(ex_mem_alu_result),
+    .mem_wb_rd_i        (ex_mem_data.rd),
+    .mem_wb_rd_valid_i  (ex_mem_ctrl.rd_valid),
+    .mem_wb_alu_result_i(ex_mem_data.alu_result),
     .mem_wb_mem_result_i(mem_result_w),
-    .mem_wb_pc_plus4_i  (ex_mem_pc_plus4),  // 【新增输入�?�：接收 EX/MEM 传来�? PC+4
-    .mem_wb_wb_sel_i    (ex_mem_wb_sel),
-    .mem_wb_load_i      (ex_mem_load),
+    .mem_wb_pc_plus4_i  (ex_mem_data.pc_plus4),  // 【新增输入?：接收 EX/MEM 传来? PC+4
+    .mem_wb_wb_sel_i    (ex_mem_ctrl.wb_sel),
+    .mem_wb_load_i      (ex_mem_ctrl.load),
 
     .mem_wb_pc_o        (mem_wb_pc),
     .mem_wb_instr_o     (mem_wb_instr),
@@ -559,13 +434,13 @@ always @(posedge cpu_clk) begin
         // 2. 内存访问（MEM阶段 - 包含读和写）
         if (perip_wen) begin
             $display("[MEM ] PC=0x%08x | MEM_STORE: Addr=0x%08x <- 0x%08x (Mask:%b)", 
-                      ex_mem_pc, perip_addr, perip_wdata, perip_mask);
-        end else if (ex_mem_load) begin // 假设你有读使能信�??
+                      ex_mem_data.pc, perip_addr, perip_wdata, perip_mask);
+        end else if (ex_mem_ctrl.load) begin // 假设你有读使能信??
             $display("[MEM ] PC=0x%08x | MEM_LOAD : Addr=0x%08x -> 0x%08x", 
-                      ex_mem_pc, perip_addr, mem_result_w);
+                      ex_mem_data.pc, perip_addr, mem_result_w);
         end
 
-        // 3. 分支跳转（EX阶段�??
+        // 3. 分支跳转（EX阶段??
         if (ex_actual_taken) begin
             $display("[EX  ] PC=0x%08x | BRANCH_TAKEN: Target=0x%08x", 
                       id_ex_data.pc, ex_actual_target);
