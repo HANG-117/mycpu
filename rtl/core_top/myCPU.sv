@@ -310,7 +310,7 @@ wbu u_wbu(
     .wb_pc_plus4_i   (mem_wb_data.pc_plus4),
     .wb_sel_i        (mem_wb_ctrl.wb_sel),
     .mem_wb_valid_i  (mem_wb_valid),
-    
+
     .reg_rd_addr_o   (wb_rd_addr),
     .reg_rd_wen_o    (wb_rd_wen),
     .reg_rd_wdata_o  (wb_rd_wdata)
@@ -372,7 +372,10 @@ control u_control(
     .lsu_stall      (mem_stall_w),     // MEM 阶段�? BRAM 延迟停顿
     .if_stall       (if_stall_w),      // IF 阶段�? BRAM 延迟停顿
     // ==================================================
-
+    .IF_ID_Valid    (if_id_valid),     // IF/ID 级是否有效
+    .ID_EX_Valid    (id_ex_valid),
+    .EX_MEM_Valid    (ex_mem_valid),
+    .MEM_WB_Valid    (mem_wb_valid),
     // 转发选择输出
     .ForwardA       (fwd_a),
     .ForwardB       (fwd_b),

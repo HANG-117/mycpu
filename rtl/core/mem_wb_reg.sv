@@ -28,19 +28,12 @@ module mem_wb_reg (
     always_ff @(posedge clk) begin // 推荐移除 or posedge rst，采用同步复位更好，但如果你整个工程都是异步复位，可以保留。
         if (rst) begin
             valid_o <= 1'b0;
-            ctrl_o.rd_valid <= 1'b0;
-            ctrl_o.wb_sel   <= 2'b0;
-            ctrl_o.load     <= 1'b0;
-            // data_o 无需显式清零，节省资源
         end 
         else if (flush_i) begin
             // ----------------------------------------------------
             // 冲刷：清零有效位和核心写使能
             // ----------------------------------------------------
             valid_o <= 1'b0;
-            ctrl_o.rd_valid <= 1'b0;
-            
-            // 【核心优化】：绝对不要碰 data_o 的内部信号 (pc, instr, alu_result 等)
         end 
         else if (!stall_i) begin
             valid_o <= valid_i;

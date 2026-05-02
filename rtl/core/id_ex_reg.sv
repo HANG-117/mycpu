@@ -15,19 +15,15 @@ module id_ex_reg import cpu_id_pkg::*;(
     always_ff @(posedge clk)begin
         if(rst) begin
             valid_o <= 1'b0;
-            id_ex_ctrl_o <= '0;
-            id_ex_data_o <= '0;
-            id_ex_data_o.instr <= 32'h0000_0013;        
         end
         else if(!stall_i)begin 
             id_ex_data_o <= id_data_i;
             if(flush_i)begin
                 valid_o <= 1'b0;
-                id_ex_ctrl_o <= '0;
             end
             else begin
                 valid_o <= valid_i;
-                id_ex_ctrl_o <= valid_i ? id_ctrl_i : '0;
+                id_ex_ctrl_o <= id_ctrl_i;
             end
 
         end
