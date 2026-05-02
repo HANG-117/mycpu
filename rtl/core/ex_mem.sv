@@ -26,7 +26,6 @@ module ex_mem_reg(
 );
 
     always_ff @(posedge clk) begin
-        data_o <= data_i;
         if (rst) begin
             // ----------------------------------------------------
             // 复位：所有控制信号清零，数据包无需关心
@@ -47,6 +46,7 @@ module ex_mem_reg(
             // 正常流动：数据和控制信号整体打拍
             // 代码极其干净优雅
             // ----------------------------------------------------
+            data_o <= data_i;
             valid_o <= valid_i;
             ctrl_o  <= ctrl_i;
         end
