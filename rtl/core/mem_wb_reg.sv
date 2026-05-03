@@ -25,22 +25,27 @@ module mem_wb_reg (
     output mem_wb_ctrl_t ctrl_o
 );
 
-    always_ff @(posedge clk) begin // 推荐移除 or posedge rst，采用同步复位更好，但如果你整个工程都是异步复位，可以保留。
+    always_ff @(posedge clk) begin 
         if (rst) begin
             valid_o <= 1'b0;
-        end 
-        else if (flush_i) begin
-            // ----------------------------------------------------
-            // 冲刷：清零有效位和核心写使能
-            // ----------------------------------------------------
-            valid_o <= 1'b0;
-        end 
-        else if (!stall_i) begin
-            valid_o <= valid_i;
-            data_o  <= data_i;
-            ctrl_o  <= ctrl_i;
+        end else begin
+            // ------------------------------------------------
+            // 路径 A：数据包和控制包，只受 stall 管控无脑流
+            // ------------------------------------------------
+            if (!stall_i) begin
+                data_o  <= data_i;
+                ctrl_o  <= ctrl_i;
+            end
+            
+            // ------------------------------------------------
+            // 路径 B：Valid 标签，flush 一票否决撕掉标签
+            // ------------------------------------------------
+            if (flush_i) begin
+                valid_o <= 1'b0;
+            end else if (!stall_i) begin
+                valid_o <= valid_i;
+            end
         end
-        // stall_i == 1 时，天然保持原值
     end
 
 endmodule

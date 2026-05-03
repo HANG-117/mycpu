@@ -328,22 +328,26 @@ regfile u_regfile(
     .reg_rs2_rdata (reg_rdata2)
 );
 
-// --- 分支预测器模块例�?? (大脑) ---
+// --- 分支预测器模块例化 (大脑) ---
 branch_predictor u_bp (
     .clk                (cpu_clk),
     .rst                (cpu_rst),
 
-    // IF 阶段：输入当�?? PC，输出预测结�??
-    .if_pc_i            (pc_curr),           // 来自 pc_reg 的当前地�?
-    .pred_taken_o       (if_pred_taken),     // 连往 if_id_reg 的输�??
-    .pred_target_o      (if_pred_target),    // 连往 if_id_reg 的输�??
+    // IF 阶段：输入当前 PC，输出预测结果 (不变)
+    .if_pc_i            (pc_curr),           
+    .pred_taken_o       (if_pred_taken),     
+    .pred_target_o      (if_pred_target),    
 
-    // EX 阶段：输�?? EX 指令信息，更新状态机
-    .ex_pc_i            (id_ex_data.pc),    
-    .ex_is_branch_i     (id_ex_valid && (id_ex_ctrl.branch || id_ex_ctrl.jump) && !ex_mem_hold), 
-    // EX级传回的真实判定，用于更新预测器
-    .ex_actual_taken_i  (ex_actual_taken),      // 统一不用 _w
-    .ex_actual_target_i (ex_actual_target)      // 统一不用 _w
+    //  --- 核心修改：更新动作转移到 MEM 阶段的寄存器数据 --- 
+    // 提取流水线排线中的指令 PC
+    .mem_pc_i            (ex_mem_data.pc),    
+    
+    // 触发条件：当前处于 MEM 级的分支指令有效，且没有被 BRAM 停顿卡住
+    .mem_is_branch_i     (ex_mem_valid && (ex_mem_ctrl.branch || ex_mem_ctrl.jump) && !mem_stall_w), 
+    
+    // 直接从排线中提取刚才新增的“物证”
+    .mem_actual_taken_i  (ex_mem_data.actual_taken),     
+    .mem_actual_target_i (ex_mem_data.actual_target)      
 );
 
 // --- 流水线控制器（冲突检�? + 数据转发�?---

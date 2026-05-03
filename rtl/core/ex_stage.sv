@@ -94,8 +94,13 @@ module ex_stage(
     assign data_o.rs2_val  = ex_rs2_val_i; // 供 MEM 阶段的 Store 指令写内存使用
     assign data_o.rs1_val  = ex_rs1_val_i; // (如果后续需要的话)
     assign data_o.pc_plus4 = data_i.pc_plus4; // 透传 PC+4 (假设 ID 传过来了)
+    
+    // --- 新增的两行，将信号无缝接入你改好的结构体中 --- 
+    assign data_o.actual_taken  = ex_actual_taken_o;  
+    assign data_o.actual_target = ex_actual_target_o; 
+    // ----------------------------------------------- 
 
-    // -- 控制包填充 --
+    // -- 控制包填充 (保持原样不变) --
     assign ctrl_o.exec           = ctrl_i.exec;
     assign ctrl_o.load           = ctrl_i.load;
     assign ctrl_o.store          = ctrl_i.store;
