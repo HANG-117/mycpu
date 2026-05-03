@@ -29,18 +29,19 @@ module mem_wb_reg (
         if (rst) begin
             valid_o <= 1'b0;
         end 
-        else if (flush_i) begin
-            // ----------------------------------------------------
-            // 冲刷：清零有效位和核心写使能
-            // ----------------------------------------------------
-            valid_o <= 1'b0;
-        end 
         else if (!stall_i) begin
-            valid_o <= valid_i;
+            // 核心修改：数据和控制无脑下流，干掉几百个触发器的 CE 扇出
             data_o  <= data_i;
             ctrl_o  <= ctrl_i;
+            
+            // 只有 valid 受冲刷控制
+            if (flush_i) begin
+                valid_o <= 1'b0;
+            end 
+            else begin
+                valid_o <= valid_i;
+            end
         end
-        // stall_i == 1 时，天然保持原值
     end
 
 endmodule

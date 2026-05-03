@@ -18,12 +18,12 @@ module id_ex_reg import cpu_id_pkg::*;(
         end
         else if(!stall_i)begin 
             id_ex_data_o <= id_data_i;
+            id_ex_ctrl_o <= id_ctrl_i;
             if(flush_i)begin
                 valid_o <= 1'b0;
             end
             else begin
                 valid_o <= valid_i;
-                id_ex_ctrl_o <= id_ctrl_i;
             end
 
         end

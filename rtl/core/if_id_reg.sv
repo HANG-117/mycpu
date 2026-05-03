@@ -25,14 +25,13 @@ module if_id_reg import cpu_if_pkg::*;(
         end 
         else if (!stall_i) begin
             if_id_data_o <= if_data_i;
+            if_pred_taken_o <= if_pred_taken_i;
             if (flush_i) begin
                 if_id_valid_o       <= 1'b0;
-                if_pred_taken_o <= 1'b0;
             end 
             else begin
                 // 正常流通
                 if_id_valid_o       <= 1'b1;
-                if_pred_taken_o <= if_pred_taken_i;
             end
         end
     end
