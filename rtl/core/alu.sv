@@ -4,12 +4,10 @@ module alu(
     input  wire [3:0]  alu_op,
     input  wire [31:0] alu_a,
     input  wire [31:0] alu_b,
-    output reg  [31:0] alu_result,
-    output wire        alu_zero
+    output reg  [31:0] alu_result
 );
 
 
-assign alu_zero = (alu_result == 32'b0);
 
     always @(*) begin
         case(alu_op)

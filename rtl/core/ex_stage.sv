@@ -25,9 +25,8 @@ module ex_stage(
     // ==========================================
     // 输出：分支判定与目标地址 (供顶层纠错逻辑使用)
     // ==========================================
-    output logic [31:0] ex_actual_target_o,
-    output logic        ex_actual_taken_o,
-    output logic        ex_alu_zero_o
+    output ex_mispredict_o, // 这个信号可以直接由 ex_actual_taken_o 和 ID 阶段的预测结果 XOR 得到
+    output logic [31:0] ex_recovery_pc_o // 直接透传 ID 阶段的预测目标
 );
     logic [31:0] ex_alu_rs1_o, ex_alu_rs2_o;
     // ==========================================
@@ -54,8 +53,7 @@ module ex_stage(
         .alu_op     (ctrl_i.alu_op),
         .alu_a      (ex_alu_rs1_o),
         .alu_b      (ex_alu_rs2_o),
-        .alu_result (data_o.alu_result), // ALU 结果打包输出
-        .alu_zero   (ex_alu_zero_o)
+        .alu_result (data_o.alu_result) // ALU 结果打包输出
     );
 
     // ==========================================
@@ -73,15 +71,21 @@ module ex_stage(
             default: condition_met = 1'b0;
         endcase
     end
+    //
+    assign ex_actual_taken = valid_i && ((ctrl_i.branch & condition_met) | ctrl_i.jump);
 
-    // 裁判员：最终是否跳转
-    assign ex_actual_taken_o = valid_i && ((ctrl_i.branch & condition_met) | ctrl_i.jump);
-
-    // 裁判员：最终跳转目标 (JALR 需要现算，JAL/B-Type 用 ID 算好的)
-    assign ex_actual_target_o = (ctrl_i.jump & ctrl_i.jump_base_rs1) ? 
+    assign ex_actual_target = (ctrl_i.jump & ctrl_i.jump_base_rs1) ? 
                                 ((ex_rs1_val_i + data_i.imm) & 32'hfffffffe) : 
                                 data_i.branch_target;
 
+    wire target_is_matched = (ex_actual_target == data_i.pred_target);
+
+    assign ex_mispredict_o = valid_i && (ctrl_o.branch || ctrl_o.jump) && 
+                       ( (ex_actual_taken != ctrl_o.pred_taken) || 
+                         (ex_actual_taken && !target_is_matched) );
+
+    wire [31:0] real_target_pc = (ctrl_o.jump && ctrl_o.jump_base_rs1) ? ex_actual_target : data_i.branch_target;
+    assign ex_recovery_pc_o      = ex_actual_taken ? real_target_pc : data_i.pc_plus4;
 
     // ==========================================
     // 4. 将透传数据打包到输出结构体
@@ -96,8 +100,8 @@ module ex_stage(
     assign data_o.pc_plus4 = data_i.pc_plus4; // 透传 PC+4 (假设 ID 传过来了)
     
     // --- 新增的两行，将信号无缝接入你改好的结构体中 --- 
-    assign data_o.actual_taken  = ex_actual_taken_o;  
-    assign data_o.actual_target = ex_actual_target_o; 
+    assign data_o.actual_taken  = ex_actual_taken;  
+    assign data_o.actual_target = ex_actual_target; 
     // ----------------------------------------------- 
 
     // -- 控制包填充 (保持原样不变) --

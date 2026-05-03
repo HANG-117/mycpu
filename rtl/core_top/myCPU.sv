@@ -103,29 +103,11 @@ logic       shadow_ex_mem_rd_valid;
 logic [4:0] shadow_mem_wb_rd;
 logic        shadow_mem_wb_rd_valid;
 
-
-
 // ============================================================
 // 分支/跳转目标地址计算 �? 动�?�分支预测纠错�?�辑 (100% 物理真实比对)
 // ============================================================
-logic [31:0] ex_actual_target;
-logic        ex_actual_taken;
 logic        ex_mispredict;
 logic [31:0] ex_recovery_pc;
-
-// 撤销�?切降维打击，回归�?原始、最安全�? 32 位地�?比对
-wire target_is_matched = (ex_actual_target == id_ex_data.pred_target);
-
-// 生成�?终冲刷信�?
-assign ex_mispredict = id_ex_valid && (ex_ctrl.branch || ex_ctrl.jump) && 
-                       ( (ex_actual_taken != id_ex_ctrl.pred_taken) || 
-                         (ex_actual_taken && !target_is_matched) );
-
-// 计算PC
-wire [31:0] real_target_pc = (ex_ctrl.jump && ex_ctrl.jump_base_rs1) ? ex_actual_target : id_ex_data.branch_target;
-assign ex_recovery_pc      = ex_actual_taken ? real_target_pc : id_ex_data.pc_plus4;
-
-
 
 // ============================================================
 // 数据转发：EX阶段rs1/rs2实际使用�? (恢复 100% 安全�? 32 位实体转�?)
@@ -224,9 +206,9 @@ ex_stage u_ex_stage(
     .ex_rs2_val_i           (fwd_rs2_val),
     .data_o                 (ex_data),
     .ctrl_o                 (ex_ctrl),
-    .ex_actual_target_o    (ex_actual_target),
-    .ex_actual_taken_o     (ex_actual_taken),
-    .ex_alu_zero_o        (ex_alu_zero)
+    .ex_mispredict_o       (ex_mispredict),
+    .ex_recovery_pc_o      (ex_recovery_pc)
+
 );
 
 ex_mem_reg u_ex_mem_reg(
@@ -370,72 +352,6 @@ control u_control(
     .MEM_WB_flush   (mem_wb_flush)
 );
 
-`ifndef SYNTHESIS
-always @(posedge cpu_clk) begin
-    if (!cpu_rst) begin // 复位无效时（低电平复位工作）
-        
-        // 1. 寄存器写回（WB阶段�??
-        if (wb_rd_wen && wb_rd_addr != 5'd0) begin
-            $display("[WB  ] PC=0x%08x | REG_WRITE: x%0d <- 0x%08x", 
-                      mem_wb_data.pc, wb_rd_addr, wb_rd_wdata);
-        end
-        
-        // 2. 内存访问（MEM阶段 - 包含读和写）
-        if (perip_wen) begin
-            $display("[MEM ] PC=0x%08x | MEM_STORE: Addr=0x%08x <- 0x%08x (Mask:%b)", 
-                      ex_mem_data.pc, perip_addr, perip_wdata, perip_be);
-        end else if (ex_mem_ctrl.load) begin // 假设你有读使能信??
-            $display("[MEM ] PC=0x%08x | MEM_LOAD : Addr=0x%08x -> 0x%08x", 
-                      ex_mem_data.pc, perip_addr, mem_data.mem_result);
-        end
 
-        // 3. 分支跳转（EX阶段??
-        if (ex_actual_taken) begin
-            $display("[EX  ] PC=0x%08x | BRANCH_TAKEN: Target=0x%08x", 
-                      id_ex_data.pc, ex_actual_target);
-        end
-
-        // 4. 流水线控制异常（冲突单元�??
-        if (id_ex_flush || if_id_flush) begin
-            $display("[CTRL] PIPELINE FLUSH Triggered!");
-        end
-        if (pc_hold) begin
-            $display("[CTRL] PIPELINE STALL (Hold) Triggered!");
-        end
-    end
-end
-`endif
-
-
-`ifndef SYNTHESIS
-    logic [31:0] cycle_cnt;
-    logic [31:0] inst_cnt;
-    logic [31:0] cond_branch_cnt;    // 仅统�?? B-Type 指令总数
-    logic [31:0] cond_branch_miss;   // 仅统�?? B-Type 预测失败�??
-
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            cycle_cnt        <= 0;   // <--- 之前漏掉了这两行�??
-            inst_cnt         <= 0;   // <--- 之前漏掉了这两行�??
-            cond_branch_cnt  <= 0;
-            cond_branch_miss <= 0;
-        end else begin
-            cycle_cnt <= cycle_cnt + 1;
-            
-            // 【核心修复�?�：只有在有效且未停顿时才计数（解决仿真日志 3A 问题的关键）
-            if (mem_wb_valid == 1'b1 && !mem_stall_w) begin
-                inst_cnt <= inst_cnt + 1;
-            end
-            
-            // 修正信号名，去掉那个 _o
-            if (id_ex_valid && id_ex_ctrl.branch) begin 
-                cond_branch_cnt <= cond_branch_cnt + 1;
-                if (ex_mispredict) begin
-                    cond_branch_miss <= cond_branch_miss + 1;
-                end
-            end
-        end
-    end
-`endif
 
 endmodule
