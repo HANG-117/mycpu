@@ -5,9 +5,14 @@ module control import cpu_ctrl_pkg::*; (
     input  ID_EX_MemRead, EX_MEM_RegWrite, MEM_WB_RegWrite,
     input  EX_Mispredict, lsu_stall, if_stall,
     input  IF_ID_Valid, ID_EX_Valid, EX_MEM_Valid, MEM_WB_Valid,
-    output reg [1:0] ForwardA, ForwardB,
+    input [31:0] rs1_val, rs2_val,
+    input [31:0] wb_wdata,
+    input [31:0] ex_mem_alu_result,
+    input [31:0] ex_mem_pc_plus4,
+    input ex_mem_jump,
     output reg PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold,
-    output reg IF_ID_flush, ID_EX_flush, MEM_WB_flush
+    output reg IF_ID_flush, ID_EX_flush, MEM_WB_flush,
+    output [31:0] fwd_rs1_val, fwd_rs2_val
 );
 
     // ==========================================
@@ -18,7 +23,6 @@ module control import cpu_ctrl_pkg::*; (
     flush_ctrl_t base_flush;
     flush_ctrl_t jump_flush;
     logic jump_req;
-
     hazard_forward_unit u_hfu (
         .IF_ID_rs1(IF_ID_rs1), .IF_ID_rs2(IF_ID_rs2),
         .ID_EX_rs1(ID_EX_rs1), .ID_EX_rs2(ID_EX_rs2),
@@ -37,10 +41,22 @@ module control import cpu_ctrl_pkg::*; (
         .jump_flush_o(jump_flush)
     );
 
-    always_comb begin
-    ForwardA = fwd_ctrl.ForwardA;
-    ForwardB = fwd_ctrl.ForwardB;
+    wire ex_mem_jal_forward = EX_MEM_Valid && ex_mem_jump ;
 
+    always_comb begin
+        case (fwd_ctrl.ForwardA)
+            2'b10:   fwd_rs1_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+            2'b01:   fwd_rs1_val = wb_wdata;
+            default: fwd_rs1_val = rs1_val;     
+        endcase
+        
+        case (fwd_ctrl.ForwardB)
+            2'b10:   fwd_rs2_val = ex_mem_jal_forward ? ex_mem_pc_plus4 : ex_mem_alu_result; 
+            2'b01:   fwd_rs2_val = wb_wdata;
+            default: fwd_rs2_val = rs2_val;      
+        endcase
+    end
+    always_comb begin
     // ==========================================
     // 1. 停顿逻辑 (Hold)：绝对不允许混入 jump_req！
     // ==========================================

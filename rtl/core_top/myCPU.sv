@@ -114,22 +114,7 @@ logic [31:0] ex_recovery_pc;
 // ============================================================
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
-// �?要区分：EX/MEM 级是否是 JAL/JALR 指令，如果是，转发的�? PC+4
-wire ex_mem_jal_forward = ex_mem_valid && ex_mem_ctrl.jump && (ex_mem_ctrl.wb_sel == 2'b10);
 
-always_comb begin
-    case (fwd_a)
-        2'b10:   fwd_rs1_val = ex_mem_jal_forward ? ex_mem_data.pc_plus4 : ex_mem_data.alu_result; 
-        2'b01:   fwd_rs1_val = wb_rd_wdata;
-        default: fwd_rs1_val = id_ex_data.rs1_val;     
-    endcase
-    
-    case (fwd_b)
-        2'b10:   fwd_rs2_val = ex_mem_jal_forward ? ex_mem_data.pc_plus4 : ex_mem_data.alu_result; 
-        2'b01:   fwd_rs2_val = wb_rd_wdata;
-        default: fwd_rs2_val = id_ex_data.rs2_val;      
-    endcase
-end
 
 // ============================================================
 // 模块例化
@@ -338,9 +323,13 @@ control u_control(
     .ID_EX_Valid    (id_ex_valid),
     .EX_MEM_Valid    (ex_mem_valid),
     .MEM_WB_Valid    (mem_wb_valid),
-    // 转发选择输出
-    .ForwardA       (fwd_a),
-    .ForwardB       (fwd_b),
+    
+    .rs1_val        (id_ex_data.rs1_val),
+    .rs2_val        (id_ex_data.rs2_val),
+    .wb_wdata       (wb_rd_wdata),
+    .ex_mem_alu_result(ex_mem_data.alu_result),
+    .ex_mem_pc_plus4(ex_mem_data.pc_plus4),
+    .ex_mem_jump    (ex_mem_ctrl.jump),
 
     // 扁平化解耦后的流水线控制输出
     .PC_hold        (pc_hold),
@@ -349,7 +338,9 @@ control u_control(
     .EX_MEM_hold    (ex_mem_hold),
     .ID_EX_flush    (id_ex_flush),
     .IF_ID_flush    (if_id_flush),
-    .MEM_WB_flush   (mem_wb_flush)
+    .MEM_WB_flush   (mem_wb_flush),
+    .fwd_rs1_val    (fwd_rs1_val),
+    .fwd_rs2_val    (fwd_rs2_val)
 );
 
 
