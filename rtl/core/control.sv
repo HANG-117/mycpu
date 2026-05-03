@@ -12,7 +12,7 @@ module control import cpu_ctrl_pkg::*; (
     input ex_mem_jump,
     output reg PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold,
     output reg IF_ID_flush, ID_EX_flush, MEM_WB_flush,
-    output [31:0] fwd_rs1_val, fwd_rs2_val
+    output reg [31:0] fwd_rs1_val, fwd_rs2_val
 );
 
     // ==========================================
@@ -37,7 +37,7 @@ module control import cpu_ctrl_pkg::*; (
 
     jump_unit u_ju (
         .EX_Mispredict_i(EX_Mispredict),
-        .jump_req_o(jump_req), // 【新增�?�顶层不�?要关心这个信号，直接丢弃
+        .jump_req_o(jump_req), // 【新增�?�顶层不�??要关心这个信号，直接丢弃
         .jump_flush_o(jump_flush)
     );
 
@@ -58,7 +58,7 @@ module control import cpu_ctrl_pkg::*; (
     end
     always_comb begin
     // ==========================================
-    // 1. 停顿逻辑 (Hold)：绝对不允许混入 jump_req！
+    // 1. 停顿逻辑 (Hold)：绝对不允许混入 jump_req�?
     // ==========================================
     if (lsu_stall) begin
         {PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold} = 4'b1111;
@@ -74,7 +74,7 @@ module control import cpu_ctrl_pkg::*; (
     end
 
     // ==========================================
-    // 2. 冲刷逻辑 (Flush)：独立结算
+    // 2. 冲刷逻辑 (Flush)：独立结�?
     // ==========================================
     if (lsu_stall) begin
         {IF_ID_flush, ID_EX_flush, MEM_WB_flush} = 3'b001;
