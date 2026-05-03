@@ -22,9 +22,13 @@ module mem_wb_reg (
     // 打包的输出 (发往 WBU 阶段)
     // ==========================================
     output mem_wb_data_t data_o,
-    output mem_wb_ctrl_t ctrl_o
+    output mem_wb_ctrl_t ctrl_o,
+    output logic         shadow_mem_wb_rd_valid_o,
+    output logic [4:0]   shadow_mem_wb_rd_o
 );
-
+    
+    (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
+    (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
     always_ff @(posedge clk) begin 
         if (rst) begin
             valid_o <= 1'b0;
@@ -35,6 +39,8 @@ module mem_wb_reg (
             if (!stall_i) begin
                 data_o  <= data_i;
                 ctrl_o  <= ctrl_i;
+                shadow_mem_wb_rd <= data_i.rd;
+                shadow_mem_wb_rd_valid <= ctrl_i.rd_valid; // 只有当要写回寄存器时才有效
             end
             
             // ------------------------------------------------
@@ -47,5 +53,7 @@ module mem_wb_reg (
             end
         end
     end
+    assign shadow_mem_wb_rd_valid_o = shadow_mem_wb_rd_valid;
+    assign shadow_mem_wb_rd_o = shadow_mem_wb_rd;
 
 endmodule

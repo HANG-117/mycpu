@@ -22,9 +22,12 @@ module ex_mem_reg(
     // 打包后的输出 (发往 MEM 阶段)
     // ==========================================
     output ex_mem_data_t data_o,
-    output ex_mem_ctrl_t ctrl_o
+    output ex_mem_ctrl_t ctrl_o,
+    output logic         shadow_ex_mem_rd_valid_o,
+    output logic [4:0]   shadow_ex_mem_rd_o
 );
-
+    (* max_fanout = "4" *) logic [4:0] shadow_ex_mem_rd;
+    (* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
     always_ff @(posedge clk) begin
         if (rst) begin
             valid_o <= 1'b0;
@@ -35,6 +38,8 @@ module ex_mem_reg(
             if (!stall_i) begin
                 data_o <= data_i;
                 ctrl_o <= ctrl_i;
+                shadow_ex_mem_rd <= data_i.rd;
+                shadow_ex_mem_rd_valid <= ctrl_i.rd_valid; // 只有当要写
             end
             
             // ------------------------------------------------
@@ -47,5 +52,7 @@ module ex_mem_reg(
             end
         end
     end
+    assign shadow_ex_mem_rd_o = shadow_ex_mem_rd;
+    assign shadow_ex_mem_rd_valid_o = shadow_ex_mem_rd_valid;
 
 endmodule

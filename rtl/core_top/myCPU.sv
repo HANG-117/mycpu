@@ -95,41 +95,13 @@ logic        wb_is_nop;             // WB 阶段是否为NOP
 // 寄存器堆端口
 // ============================================================
 logic [31:0] reg_rdata1, reg_rdata2;
-
-
-
 // ============================================================
-// 【终极物理隔离�?�：前�?�信号专用影子寄存器 (Shadow Registers)
-// 目的：将控制逻辑的扇出与数据写回(Regfile)的扇出彻底物理隔离，击碎 80% 的布线延迟！
+//影子寄存器
 // ============================================================
-(* max_fanout = "4" *) logic [4:0] shadow_ex_mem_rd;
-(* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
-(* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
-(* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
-
-always_ff @(posedge cpu_clk) begin
-    if (cpu_rst) begin
-        shadow_ex_mem_rd       <= 5'b0;
-        shadow_ex_mem_rd_valid <= 1'b0;
-        shadow_mem_wb_rd       <= 5'b0;
-        shadow_mem_wb_rd_valid <= 1'b0;
-    end else begin
-        // 完美复刻 EX/MEM 流水线寄存器的动作，但它们只�? Control 模块用！
-        if (!ex_mem_hold) begin
-            shadow_ex_mem_rd       <= ex_data.rd;
-            shadow_ex_mem_rd_valid <= ex_ctrl.rd_valid && id_ex_valid; // 只有当 ID/EX 有效时，EX/MEM 的 rd_valid 才有效
-        end
-        
-        // 完美复刻 MEM/WB 流水线寄存器的动�?
-        if (mem_wb_flush) begin
-            shadow_mem_wb_rd       <= 5'b0;
-            shadow_mem_wb_rd_valid <= 1'b0;
-        end else if (!mem_stall_w) begin
-            shadow_mem_wb_rd       <= ex_mem_data.rd;
-            shadow_mem_wb_rd_valid <= ex_mem_ctrl.rd_valid && ex_mem_valid;
-        end
-    end
-end
+logic [4:0] shadow_ex_mem_rd;
+logic       shadow_ex_mem_rd_valid;
+logic [4:0] shadow_mem_wb_rd;
+logic        shadow_mem_wb_rd_valid;
 
 
 
@@ -267,7 +239,9 @@ ex_mem_reg u_ex_mem_reg(
     .ctrl_i         (ex_ctrl),
     .valid_o        (ex_mem_valid),
     .data_o         (ex_mem_data),
-    .ctrl_o         (ex_mem_ctrl)
+    .ctrl_o         (ex_mem_ctrl),
+    .shadow_ex_mem_rd_o    (shadow_ex_mem_rd),
+    .shadow_ex_mem_rd_valid_o(shadow_ex_mem_rd_valid)
 );
 
 mem_stage u_mem(
@@ -297,7 +271,9 @@ mem_wb_reg u_mem_wb_reg(
     .data_i         (mem_data),
     .ctrl_i         (mem_ctrl),
     .data_o         (mem_wb_data),
-    .ctrl_o         (mem_wb_ctrl)
+    .ctrl_o         (mem_wb_ctrl),
+    .shadow_mem_wb_rd_o    (shadow_mem_wb_rd),
+    .shadow_mem_wb_rd_valid_o(shadow_mem_wb_rd_valid)
 );
 
 // --- WBU 写回单元 ---
