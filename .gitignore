@@ -1,0 +1,14 @@
+# 仿真编译产物（iverilog 版本相关，不跨平台）
+sim/out/
+
+# VCD 波形文件（体积大，可本地重新生成）
+*.vcd
+
+# Xilinx Vivado 工程文件
+*.xpr
+*.jou
+*.log
+*.str
+*.pb
+.Xil/
+vivado*/
