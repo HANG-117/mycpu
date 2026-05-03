@@ -55,7 +55,8 @@ module ex_stage(
         .alu_b      (ex_alu_rs2_o),
         .alu_result (data_o.alu_result) // ALU 结果打包输出
     );
-
+    logic ex_actual_taken;
+    logic [31:0] ex_actual_target;
     // ==========================================
     // 3. 【核心提速逻辑】：极速分支判定与目标计算
     // ==========================================
@@ -80,11 +81,11 @@ module ex_stage(
 
     wire target_is_matched = (ex_actual_target == data_i.pred_target);
 
-    assign ex_mispredict_o = valid_i && (ctrl_o.branch || ctrl_o.jump) && 
-                       ( (ex_actual_taken != ctrl_o.pred_taken) || 
+    assign ex_mispredict_o = valid_i && (ctrl_i.branch || ctrl_i.jump) && 
+                       ( (ex_actual_taken != ctrl_i.pred_taken) || 
                          (ex_actual_taken && !target_is_matched) );
 
-    wire [31:0] real_target_pc = (ctrl_o.jump && ctrl_o.jump_base_rs1) ? ex_actual_target : data_i.branch_target;
+    wire [31:0] real_target_pc = (ctrl_i.jump && ctrl_i.jump_base_rs1) ? ex_actual_target : data_i.branch_target;
     assign ex_recovery_pc_o      = ex_actual_taken ? real_target_pc : data_i.pc_plus4;
 
     // ==========================================
