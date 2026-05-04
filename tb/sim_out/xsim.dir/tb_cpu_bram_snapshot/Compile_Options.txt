@@ -1,0 +1,1 @@
+-debug "typical" --relax --mt "4" -L "unisims_ver" -L "xil_defaultlib" "xil_defaultlib.tb_cpu_bram" -snapshot "tb_cpu_bram_snapshot" 

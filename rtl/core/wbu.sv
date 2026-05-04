@@ -13,16 +13,10 @@ module wbu (
     output wire [31:0] reg_rd_wdata_o
 );
 
-    // 写回数据多路选择
-    reg [31:0] wb_data;
-    always @(*) begin
-        case (wb_sel_i)
-            2'b00:   wb_data = wb_alu_result_i;  // R/I/S/U 型指令：写回 ALU 结果
-            2'b01:   wb_data = wb_mem_result_i;  // Load 指令：写回内存数据
-            2'b10:   wb_data = wb_pc_plus4_i;    // JAL / JALR：写回 PC+4（返回地址）
-            default: wb_data = wb_alu_result_i;
-        endcase
-    end
+    // 写回数据多路选择（使用连续赋值替代 always 块，避免 xsim X 态初始化 FATAL）
+    wire [31:0] wb_data = (wb_sel_i == 2'b01) ? wb_mem_result_i :
+                          (wb_sel_i == 2'b10) ? wb_pc_plus4_i   :
+                                                wb_alu_result_i;
 
     assign reg_rd_addr_o  = wb_rd_i;
     assign reg_rd_wen_o   = wb_rd_valid_i & mem_wb_valid_i;

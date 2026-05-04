@@ -12,12 +12,19 @@ module myCPU(
 
     output [31:0] perip_addr,
     output        perip_wen,
-    output [3:0]  perip_be,    // 修改：改�? 4-bit 字节掩码�?
+    output [3:0]  perip_be,    // 修改：改为 4-bit 字节掩码
     output [31:0] perip_wdata,
-    input  [31:0] perip_rdata
-    
-    
+    input  [31:0] perip_rdata,
+
+    // ===== 仿真调试端口（正常综合无影响，testbench 连接用）=====
+    output [31:0] dbg_pc,          // 当前 PC（IF 阶段）
+    output [31:0] dbg_wb_pc,       // WB 阶段指令 PC
+    output [4:0]  dbg_wb_addr,     // WBU 写回寄存器地址
+    output        dbg_wb_wen,      // WBU 写回使能
+    output [31:0] dbg_wb_wdata,     // WBU 写回数据
+    output        dbg_wb_valid      // WBU 写回有效信号,
 );
+assign dbg_wb_valid = mem_wb_valid; // 直接连接 MEM/WB 流水线有效信号
 // ============================================================
 //if 阶段信号定义
 // ============================================================
@@ -333,5 +340,12 @@ control u_control(
 );
 
 
+
+// ===== 仿真调试端口连接 =====
+assign dbg_pc       = pc_curr;
+assign dbg_wb_pc    = mem_wb_data.pc;
+assign dbg_wb_addr  = wb_rd_addr;
+assign dbg_wb_wen   = wb_rd_wen;
+assign dbg_wb_wdata = wb_rd_wdata;
 
 endmodule
