@@ -57,7 +57,6 @@ logic        mem_wb_valid;          // MEM/WB 流水线有效信�??
 // ============================================================
 // 控制信号（来自control模块�??
 // ============================================================
-logic [1:0] fwd_a, fwd_b;        // 数据转发选择
 logic pc_hold;                    // PC 暂停
 logic if_id_hold, id_ex_hold, ex_mem_hold;
 logic if_id_flush, id_ex_flush, mem_wb_flush;
