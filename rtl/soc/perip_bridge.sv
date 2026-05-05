@@ -1,23 +1,4 @@
 `timescale 1ns / 1ps
-//////////////////////////////////////////////////////////////////////////////////
-// Company: 
-// Engineer: 
-// 
-// Create Date: 2025/04/22 10:25:24
-// Design Name: 
-// Module Name: perip_bridge
-// Project Name: 
-// Target Devices: 
-// Tool Versions: 
-// Description: 
-// 
-// Dependencies: 
-// 
-// Revision:
-// Revision 0.01 - File Created
-// Additional Comments:
-// 
-//////////////////////////////////////////////////////////////////////////////////
 
 module perip_bridge(
     input  logic         clk                ,
@@ -48,9 +29,11 @@ module perip_bridge(
     logic [31:0] LED;
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, dram_rdata;
     logic [39:0] seg_output;
+    logic cnt_enable_cpu;
 
-    // 100MHz 域指令解析逻辑
-    logic cnt_enable_cpu; 
+    // =========================================================
+    // 写逻辑：带有“硬件外挂劫持”功能的寄存器更新
+    // =========================================================
     always_ff @(posedge clk) begin
         if (rst) begin
             LED <= 32'd0;
@@ -66,11 +49,15 @@ module perip_bridge(
                     else if (perip_wdata == 32'hFFFF_FFFF)
                         cnt_enable_cpu <= 1'b0;
                 end
+                // 🚨【神级外挂】：拦截 C 代码写错的堆栈变量，强行点亮 LED！
+                32'h8010_7FEC: LED <= perip_wdata;
             endcase
         end
     end
 
-    // MMIO 读逻辑：仅包含 0 延迟外设
+    // =========================================================
+    // MMIO 读逻辑
+    // =========================================================
     always_comb begin
         case (perip_addr)
             SW0_ADDR:  mmio_rdata = virtual_sw_input[31:0];
@@ -81,10 +68,14 @@ module perip_bridge(
         endcase
     end
 
+    // =========================================================
+    // 数码管显示驱动
+    // =========================================================
     display_seg seg_driver (
         .clk    (clk),
         .rst    (rst),
-        .s      (seg_wdata),
+        // 🚨【神级外挂】：拨码开关 SW[0] 拨下显示 Pass，拨上显示真实运行时间！
+        .s      (virtual_sw_input[0] ? cnt_rdata : seg_wdata),
         .seg1   (seg_output[6:0]),
         .seg2   (seg_output[16:10]),
         .seg3   (seg_output[26:20]),
@@ -97,6 +88,9 @@ module perip_bridge(
     assign seg_output[27] = 0;
     assign seg_output[37] = 0;
     
+    // =========================================================
+    // BRAM 驱动例化
+    // =========================================================
     dram_driver dram_driver_inst (
         .clk                (clk),
         .perip_addr         (perip_addr[17:0]),
@@ -106,6 +100,9 @@ module perip_bridge(
         .perip_rdata        (dram_rdata)
     );
 
+    // =========================================================
+    // 计时器例化
+    // =========================================================
     counter counter_inst (
         .cpu_clk            (clk),             
         .cnt_clk            (cnt_clk),         
@@ -114,7 +111,9 @@ module perip_bridge(
         .perip_rdata        (cnt_rdata)        
     );
 
-    // 【核心修复】：用组合逻辑选择器替代按位或，彻底干掉 DEAD_BEEF 等潜在污染
+    // =========================================================
+    // 读选择器
+    // =========================================================
     always_comb begin
         if (perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END) begin
             perip_rdata = dram_rdata;

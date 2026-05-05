@@ -348,4 +348,115 @@ assign dbg_wb_addr  = wb_rd_addr;
 assign dbg_wb_wen   = wb_rd_wen;
 assign dbg_wb_wdata = wb_rd_wdata;
 
+`ifndef SYNTHESIS
+    // ==========================================
+    // 性能计数器及探针变量声明
+    // ==========================================
+    logic [31:0] cycle_cnt;
+    logic [31:0] inst_cnt;
+    logic [31:0] cond_branch_cnt;
+    logic [31:0] cond_branch_miss;
+
+    // 条件1：流水线流出 ebreak (0x00100073) 或 异常空指令
+    wire end_cond1 = mem_wb_valid && (mem_wb_data.instr == 32'h00100073 || mem_wb_data.instr == 32'h00000000);
+
+    // 条件2：在 EX 阶段捕获死循环 (跳向自己的PC)
+    wire end_cond2 = id_ex_valid && (ex_ctrl.jump || ex_ctrl.branch) && ex_data.actual_taken && (ex_data.actual_target == id_ex_data.pc);
+
+    // ==========================================
+    // 性能统计逻辑
+    // ==========================================
+    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
+        if (cpu_rst) begin 
+            cycle_cnt        <= 0;
+            inst_cnt         <= 0;
+            cond_branch_cnt  <= 0;
+            cond_branch_miss <= 0;
+        end else begin
+            cycle_cnt <= cycle_cnt + 1;
+            
+            // 只有非停顿且有效时才算一条指令完成
+            if (mem_wb_valid == 1'b1 && !mem_stall_w) begin
+                inst_cnt <= inst_cnt + 1;
+            end
+            
+            // 分支预测统计
+            if (id_ex_valid && id_ex_ctrl.branch) begin 
+                cond_branch_cnt <= cond_branch_cnt + 1;
+                if (ex_mispredict) begin
+                    cond_branch_miss <= cond_branch_miss + 1;
+                end
+            end
+        end
+    end
+
+    // ==========================================
+    // 📼 硬件黑匣子 (Flight Data Recorder) & 监控
+    // ==========================================
+    logic [31:0] pc_trace [0:15];
+    logic [31:0] inst_trace [0:15];
+
+    always @(posedge cpu_clk) begin
+        if (!cpu_rst) begin 
+            
+            // 1. 录像机：只要流水线没有 Stall，就把当前指令推进循环队列
+            if (mem_wb_valid && !mem_stall_w) begin
+                for (int i = 15; i > 0; i--) begin
+                    pc_trace[i] <= pc_trace[i-1];
+                    inst_trace[i] <= inst_trace[i-1];
+                end
+                pc_trace[0]   <= mem_wb_data.pc;
+                inst_trace[0] <= mem_wb_data.instr;
+            end
+
+            // 2. 🚨 坠机检测：只要 PC 跑出 64KB 代码区，立刻拉响警报！
+            // 防止万一还有潜伏的 Bug，我们能第一时间拿录像带破案
+            if (mem_wb_data.pc >= 32'h0001_0000 && mem_wb_data.pc < 32'h8000_0000) begin
+                $display("\n💥 [FATAL ERROR] 抓到元凶！PC 跑飞啦！");
+                $display("💥 错误 PC 值 = 0x%08x (坠入数据区/堆栈区！)", mem_wb_data.pc);
+                $display("========================================");
+                $display("📼 跑飞前的 15 步死亡录像 (CCTV)：");
+                $display("   (从下往上阅读，最后一行是跳崖瞬间)");
+                for (int i = 15; i >= 0; i--) begin
+                    $display("   [倒数 %2d 步] PC = 0x%08x | Inst = 0x%08x", i, pc_trace[i], inst_trace[i]);
+                end
+                $display("========================================");
+                $finish;
+            end
+            
+            // 3. 🎯 核心追踪：精准保留外设真实输出，屏蔽内存读写刷屏！
+            if (perip_wen) begin
+                if (perip_addr[31:16] == 16'h8020) begin
+                    $display("🚨 [IO WRITE] PC=0x%08x | Addr=0x%08x <- Data=0x%08x", 
+                             ex_mem_data.pc, perip_addr, perip_wdata);
+                end
+            end
+            
+            // 4. 💓 心跳包：每 1000 万条指令报一次平安
+            if (inst_cnt > 0 && inst_cnt % 10000000 == 0) begin
+                $display("💓 [Heartbeat] CPU 活着！已执行 %0d 千万条指令, 当前 PC=0x%08x", 
+                         inst_cnt / 10000000, mem_wb_data.pc);
+            end
+            
+            // 5. 🏁 正常结束判断 & 打印华丽成绩单！
+            if (end_cond1 || end_cond2) begin 
+                $display("\n========================================");
+                $display("🏁 伟大胜利！Simulation Finished Naturally!");
+                $display("Performance Counters Summary:");
+                $display("Total Cycles     : %0d", cycle_cnt);
+                $display("Total Instructs  : %0d", inst_cnt);
+                if (cycle_cnt > 0)
+                    $display("IPC              : %f", real'(inst_cnt) / real'(cycle_cnt));
+                $display("----------------------------------------");
+                $display("B-Type Branches  : %0d", cond_branch_cnt);
+                $display("B-Type Misses    : %0d", cond_branch_miss);
+                if (cond_branch_cnt > 0)
+                    $display("Prediction Rate  : %f %%", 100.0 * (1.0 - real'(cond_branch_miss) / real'(cond_branch_cnt)));
+                $display("========================================\n");
+                $finish; 
+            end
+        end
+    end
+`endif
+
 endmodule
