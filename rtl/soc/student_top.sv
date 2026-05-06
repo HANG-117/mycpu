@@ -66,13 +66,7 @@ module student_top#(
         .perip_wen          (perip_wen),     
         .perip_be           (perip_be),
         .perip_wdata        (perip_wdata),    
-        .perip_rdata        (perip_rdata),
-
-        // 仿真调试端口（综合时悬空，不影响功能）
-        .dbg_pc             (),
-        .dbg_wb_addr        (),
-        .dbg_wb_wen         (),
-        .dbg_wb_wdata       ()
+        .perip_rdata        (perip_rdata)
     );
 
     /// --- 指令存储器 (IROM) 例化 ---
