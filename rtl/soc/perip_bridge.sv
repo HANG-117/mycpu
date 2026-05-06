@@ -49,8 +49,6 @@ module perip_bridge(
                     else if (perip_wdata == 32'hFFFF_FFFF)
                         cnt_enable_cpu <= 1'b0;
                 end
-                // 🚨【神级外挂】：拦截 C 代码写错的堆栈变量，强行点亮 LED！
-                32'h8010_7FEC: LED <= perip_wdata;
             endcase
         end
     end
@@ -75,7 +73,7 @@ module perip_bridge(
         .clk    (clk),
         .rst    (rst),
         // 🚨【神级外挂】：拨码开关 SW[0] 拨下显示 Pass，拨上显示真实运行时间！
-        .s      (virtual_sw_input[0] ? cnt_rdata : seg_wdata),
+        .s      (seg_wdata),
         .seg1   (seg_output[6:0]),
         .seg2   (seg_output[16:10]),
         .seg3   (seg_output[26:20]),
