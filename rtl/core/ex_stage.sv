@@ -55,39 +55,18 @@ module ex_stage(
         .alu_b      (ex_alu_rs2_o),
         .alu_result (data_o.alu_result) // ALU 结果打包输出
     );
-    logic ex_actual_taken;
-    logic [31:0] ex_actual_target;
-    // ==========================================
-    // 3. 【核心提速逻辑】：极速分支判定与目标计算
-    // ==========================================
-    logic condition_met;
-    always_comb begin
-        case(ctrl_i.br_type)
-            3'b000: condition_met = (ex_rs1_val_i == ex_rs2_val_i);                         // BEQ
-            3'b001: condition_met = (ex_rs1_val_i != ex_rs2_val_i);                         // BNE
-            3'b100: condition_met = ($signed(ex_rs1_val_i) < $signed(ex_rs2_val_i));        // BLT
-            3'b101: condition_met = ($signed(ex_rs1_val_i) >= $signed(ex_rs2_val_i));       // BGE
-            3'b110: condition_met = (ex_rs1_val_i < ex_rs2_val_i);                          // BLTU
-            3'b111: condition_met = (ex_rs1_val_i >= ex_rs2_val_i);                         // BGEU
-            default: condition_met = 1'b0;
-        endcase
-    end
-    //
-    assign ex_actual_taken = valid_i && ((ctrl_i.branch & condition_met) | ctrl_i.jump);
 
-    assign ex_actual_target = (ctrl_i.jump & ctrl_i.jump_base_rs1) ? 
-                                ((ex_rs1_val_i + data_i.imm) & 32'hfffffffe) : 
-                                data_i.branch_target;
-
-    wire target_is_matched = (ex_actual_target == data_i.pred_target);
-
-    assign ex_mispredict_o = valid_i && (ctrl_i.branch || ctrl_i.jump) && 
-                       ( (ex_actual_taken != ctrl_i.pred_taken) || 
-                         (ex_actual_taken && !target_is_matched) );
-
-    wire [31:0] real_target_pc = (ctrl_i.jump && ctrl_i.jump_base_rs1) ? ex_actual_target : data_i.branch_target;
-    assign ex_recovery_pc_o      = ex_actual_taken ? real_target_pc : data_i.pc_plus4;
-
+    jump_check u_jump_check(
+        .valid_i    (valid_i),
+        .data_i     (data_i),
+        .ctrl_i     (ctrl_i),
+        .rs1_val_i  (ex_alu_rs1_o),
+        .rs2_val_i  (ex_alu_rs2_o),
+        .mispredict (ex_mispredict_o),
+        .recovery_pc (ex_recovery_pc_o),
+        .actual_taken (data_o.actual_taken),
+        .actual_target (data_o.actual_target)
+    );
     // ==========================================
     // 4. 将透传数据打包到输出结构体
     // ==========================================
@@ -99,12 +78,7 @@ module ex_stage(
     assign data_o.rs2_val  = ex_rs2_val_i; // 供 MEM 阶段的 Store 指令写内存使用
     assign data_o.rs1_val  = ex_rs1_val_i; // (如果后续需要的话)
     assign data_o.pc_plus4 = data_i.pc_plus4; // 透传 PC+4 (假设 ID 传过来了)
-    
-    // --- 新增的两行，将信号无缝接入你改好的结构体中 --- 
-    assign data_o.actual_taken  = ex_actual_taken;  
-    assign data_o.actual_target = ex_actual_target; 
     // ----------------------------------------------- 
-
     // -- 控制包填充 (保持原样不变) --
     assign ctrl_o.exec           = ctrl_i.exec;
     assign ctrl_o.load           = ctrl_i.load;

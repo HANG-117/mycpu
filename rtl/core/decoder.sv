@@ -7,20 +7,24 @@
 
 module decoder
 (
-    input  [31:0]                 opcode_i
-    ,output                       exec_o
-    ,output                       load_o
-    ,output                       store_o
-    ,output                       branch_o
-    ,output                       rd_valid_o
-    ,output                       jump_o
-    ,output                       jump_base_rs1_o
-    ,output [1:0]                  mem_size_o
-    ,output                       mem_unsigned_o
-    ,output logic[3:0]             alu_op_o
-    ,output [1:0]                  wb_sel_o,
-    output logic                   alu_rs1_sel_o,
-    output logic                   alu_rs2_sel_o
+    input  [31:0]                opcode_i,
+    output                       exec_o,
+    output                       load_o,
+    output                       store_o,
+    output                       branch_o,
+    output                       rd_valid_o,
+    output                       jump_o,
+    output                       jump_base_rs1_o,
+    output                       mul_o,
+    output                       mul_rs1_sign_o,
+    output                       mul_rs2_sign_o,
+    output                       mul_sel_hign_o,
+    output [1:0]                 mem_size_o,
+    output                       mem_unsigned_o,
+    output logic[3:0]            alu_op_o,
+    output [1:0]                 wb_sel_o,
+    output logic                 alu_rs1_sel_o,
+    output logic                 alu_rs2_sel_o
 );
 logic [6:0] opcode;
 logic [2:0] funct3;
@@ -104,19 +108,9 @@ always_comb begin
 end
 
 wire is_lsu = (opcode == 7'b0000011) || (opcode == 7'b0100011);
-//-----------------------------------------------------------------
-// 内存访问尺寸 (mem_size_o)
-//-----------------------------------------------------------------
-// 只有在访存时才有意义，默认输出 Word (10)
 assign mem_size_o = is_lsu ? funct3[1:0] : `MEM_SIZE_WORD;
-
-//-----------------------------------------------------------------
-// 符号扩展标志 (mem_unsigned_o)
-// 专门给 Load 指令用：LB/LH vs LBU/LHU
-//-----------------------------------------------------------------
-// funct3[2] 为 1 时代表无符号 (Unsigned)
-assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];;
-
+assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];
+// 目标寄存器是否有效
 assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_JAL_MASK) == `INST_JAL)       ||
                     ((opcode_i & `INST_LUI_MASK) == `INST_LUI)       ||
@@ -144,7 +138,11 @@ assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_LH_MASK) == `INST_LH)         ||
                     ((opcode_i & `INST_LW_MASK) == `INST_LW)         ||
                     ((opcode_i & `INST_LBU_MASK) == `INST_LBU)       ||
-                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU)    ;
+                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU)       ||
+                    ((opcode_i & `INST_MUL_MASK) == `INST_MUL)       ||
+                    ((opcode_i & `INST_MULH_MASK) == `INST_MULH)     ||
+                    ((opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU) ||
+                    ((opcode_i & `INST_MULHU_MASK) == `INST_MULHU);
 
 //-----------------------------------------------------------------
 // 执行单元路由（exec_o：需要 ALU 计算的指令）
@@ -207,4 +205,15 @@ wire is_jump = ((opcode_i & `INST_JAL_MASK) == `INST_JAL) || ((opcode_i & `INST_
 assign wb_sel_o = is_jump ? 2'b10: // 跳转指令优先选择 PC+4 作为写回数据
                   load_o  ? 2'b01: // Load 指令选择内存数据作为写回数据
                             2'b00; // 其他指令选择 ALU 结果作为写回数据
+
+wire is_mul = (opcode_i & `INST_MUL_MASK) == `INST_MUL;
+wire is_mulh = (opcode_i & `INST_MULH_MASK) == `INST_MULH;
+wire is_mulhsu = (opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU;
+wire is_mulhu = (opcode_i & `INST_MULHU_MASK) == `INST_MULHU;
+
+wire mul_o = is_mul || is_mulh || is_mulhsu || is_mulhu;
+wire mul_rs1_sign_o = is_mulh || is_mulhsu;
+wire mul_rs2_sign_o = is_mulh;
+wire mul_sel_hign_o = is_mulh || is_mulhsu || is_mulhu;
+
 endmodule

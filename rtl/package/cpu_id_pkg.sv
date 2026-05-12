@@ -32,6 +32,10 @@ package cpu_id_pkg;
         logic        alu_rs1_sel;
         logic        alu_rs2_sel;
         logic        pred_taken;
+        logic        mul;
+        logic        mul_rs1_sign;
+        logic        mul_rs2_sign;
+        logic        mul_sel_hign;
     } id_ex_ctrl_t;
 
 endpackage
