@@ -31,6 +31,10 @@ module student_top#(
     logic        perip_wen;
     logic [3:0]  perip_be;  // 【修改1】：将 2-bit perip_mask 改为 4-bit perip_be
 
+    wire [13:0]  cache_mem_addr;   // 块首地址
+    wire         cache_mem_req;    // 读请求
+    wire         cache_mem_ready;  // 存储器就绪
+    wire [127:0] cache_mem_data;   // 128-bit 指令块
     // ============================================================
     // 地址映射逻辑
     // ============================================================
@@ -54,32 +58,37 @@ module student_top#(
 
     // --- CPU 核心 (myCPU) 例化 ---
     myCPU Core_cpu (
-        .cpu_rst            (safe_cpu_rst),
-        .cpu_clk            (w_cpu_clk),
+        .cpu_rst             (safe_cpu_rst),
+        .cpu_clk             (w_cpu_clk),
 
-        // 指令存储器接口 (IROM Interface)
-        .irom_addr          (pc),             
-        .irom_data          (instruction),   
+        // --- 修改：接入全新的 Cache 块读取接口 ---
+        .inst_mem_read_addr  (cache_mem_addr),
+        .inst_mem_read_req   (cache_mem_req),
+        .inst_mem_read_ready (cache_mem_ready),
+        .inst_mem_read_data  (cache_mem_data),
 
-        // 访存与外设接口 (DRAM & Peripheral Interface)
-        .perip_addr         (perip_addr),     
-        .perip_wen          (perip_wen),     
-        .perip_be           (perip_be),
-        .perip_wdata        (perip_wdata),    
-        .perip_rdata        (perip_rdata),
+        // 访存与外设接口保持不变
+        .perip_addr          (perip_addr),     
+        .perip_wen           (perip_wen),     
+        .perip_be            (perip_be),
+        .perip_wdata         (perip_wdata),    
+        .perip_rdata         (perip_rdata),
 
-        // 仿真调试端口（综合时悬空，不影响功能）
-        .dbg_pc             (),
-        .dbg_wb_addr        (),
-        .dbg_wb_wen         (),
-        .dbg_wb_wdata       ()
+        // 调试端口连接
+        .dbg_pc              (pc), // 将 PC 引出来用于地址映射或调试
+        .dbg_wb_pc           (),
+        .dbg_wb_addr         (),
+        .dbg_wb_wen          (),
+        .dbg_wb_wdata        (),
+        .dbg_wb_valid        ()
     );
 
-    /// --- 指令存储器 (IROM) 例化 ---
-    // 既然 IROM 没动过，就必须用回它原本的异步接口 (.a 和 .spo)
-    IROM IROM_inst (
-        .a                  (inst_addr),
-        .spo                (instruction)
+    assign cache_mem_ready = 1'b1; // 仿真暂设为 1，代表存储器无延迟
+
+    // 假设你重新生成了一个 128-bit 宽度的 IROM
+    IROM_128bit IROM_inst (
+        .a                  (cache_mem_addr[13:4]), // 块地址
+        .spo                (cache_mem_data)        // 输出 128 位数据
     );
     
     

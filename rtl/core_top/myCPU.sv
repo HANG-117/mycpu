@@ -6,9 +6,6 @@ import cpu_mem_pkg::*;
 module myCPU(
     input cpu_clk,
     input cpu_rst,
-    
-    output [31:0] irom_addr,
-    input  [31:0] irom_data,
 
     output [31:0] perip_addr,
     output        perip_wen,
@@ -23,6 +20,13 @@ module myCPU(
     output        dbg_wb_wen,      // WBU 写回使能
     output [31:0] dbg_wb_wdata,     // WBU 写回数据
     output        dbg_wb_valid      // WBU 写回有效信号,
+
+    // --- 新增向 soc 侧的内存接口 ---
+    output wire [13:0]  inst_mem_read_addr,
+    output wire         inst_mem_read_req,
+    input  wire         inst_mem_read_ready,
+    input  wire [127:0] inst_mem_read_data
+
 );
 assign dbg_wb_valid = mem_wb_valid; // 直接连接 MEM/WB 流水线有效信号
 // ============================================================
@@ -32,6 +36,10 @@ if_id_data_t if_data;
 if_id_data_t if_id_data;
 logic [31:0] pc_curr;
 logic if_id_valid;
+
+// 在 myCPU 内部声明几根内部线，用来把 Cache 和 IF 段连起来
+    wire [31:0] cache_to_if_inst;  // Cache 给 IF 段的指令
+    wire        cache_stall_cpu;   // Cache 喊停流水线的信号
 
 // ============================================================
 //id 阶段信号定义
@@ -76,8 +84,6 @@ logic [31:0] if_pred_target;
 // MEM 阶段信号（Mem_stage 输出�?
 // ============================================================
 logic        mem_stall_w;         // LSU 暂停请求
-
-logic        if_stall_w;          // IF 阶段(IROM)暂停请求
 
 
 // ============================================================
@@ -133,12 +139,12 @@ pc_reg u_pc_reg (
     );
 
 // --- IF 取指阶段 ---
+
 if_stage u_if_stage(
-    .pc_from_reg_i  (pc_curr),
-    .if_irom_data_i (irom_data),
-    .if_pred_target_i(if_pred_target), // 来自预测�?
-    .if_irom_addr_o (irom_addr),
-    .if_data_o      (if_data)       // 打包输出给下�?�?
+    .pc_from_reg_i    (pc_curr),
+    .if_irom_data_i   (cache_to_if_inst),  // 【修改正确】接收来自 Cache 的 32 位指令
+    .if_pred_target_i (if_pred_target),    // 来自预测的信号，保持不变
+    .if_data_o        (if_data)            // 打包输出给下一级，保持不变
 );
 
 if_id_reg u_if_id_reg(
@@ -153,6 +159,25 @@ if_id_reg u_if_id_reg(
     .if_id_data_o (if_id_data) // 直接打包传输
 
 );
+
+//icache
+
+    cache_controller i_cache (
+        .clk            (cpu_clk),
+        .rstn           (cpu_rst),
+        
+        // --- CPU 侧 ---
+        .cpu_pc         (dbg_pc[13:0]),    // 取低 14 位给 Cache
+        .cpu_read_req   (1'b1),            // 永远在取指
+        .cpu_data_out   (cache_to_if_inst),// 取出的指令，准备送给译码段
+        .cpu_stall      (cache_stall_cpu), // 【关键信号】准备送到 Hazard Unit
+        
+        .mem_read_addr  (inst_mem_read_addr),
+        .mem_read_req   (inst_mem_read_req),
+        .mem_read_ready (inst_mem_read_ready),
+        .mem_read_data  (inst_mem_read_data)
+    );
+
 
 id_stage u_id(
     .id_pc_i            (if_id_data.pc),
@@ -313,7 +338,7 @@ control u_control(
     // ================= 异常与停顿信�? =================
     .EX_Mispredict  (ex_mispredict),   // 接入极致优化后的并行误判信号
     .lsu_stall      (mem_stall_w),     // MEM 阶段�? BRAM 延迟停顿
-    .if_stall       (if_stall_w),      // IF 阶段�? BRAM 延迟停顿
+    .if_stall       (cache_stall_cpu),      // IF 阶段�? BRAM 延迟停顿
     // ==================================================
     .IF_ID_Valid    (if_id_valid),     // IF/ID 级是否有效
     .ID_EX_Valid    (id_ex_valid),
