@@ -14,10 +14,14 @@ module myCPU(
     output        perip_wen,
     output [3:0]  perip_be,    // 修改：改�? 4-bit 字节掩码�?
     output [31:0] perip_wdata,
-    input  [31:0] perip_rdata
+    input  [31:0] perip_rdata,
     
-    
+    // 调试输出：WB 阶段信号
+    output [31:0] debug_wb_pc,
+    output [31:0] debug_wb_instr,
+    output        debug_wb_valid
 );
+
 // ============================================================
 //if 阶段信号定义
 // ============================================================
@@ -103,7 +107,7 @@ logic [31:0] ex_recovery_pc;
 // ============================================================
 logic [31:0] fwd_rs1_val, fwd_rs2_val;
 
-
+logic div_stall;
 
 // ============================================================
 // 模块例化
@@ -173,11 +177,16 @@ id_ex_reg u_id_ex_reg(
 );
 
 ex_stage u_ex_stage(
+    .clk                    (cpu_clk),
+    .rst                    (cpu_rst),
     .data_i                 (id_ex_data),
     .ctrl_i                 (id_ex_ctrl),
     .valid_i                (id_ex_valid),
     .ex_rs1_val_i           (fwd_rs1_val),
     .ex_rs2_val_i           (fwd_rs2_val),
+    .ready_i                (1'b1),
+    .mul_stall_o            (),
+    .div_stall_o            (div_stall),
     .data_o                 (ex_data),
     .ctrl_o                 (ex_ctrl),
     .ex_mispredict_o       (ex_mispredict),
@@ -239,6 +248,8 @@ wbu u_wbu(
     .wb_rd_valid_i   (mem_wb_ctrl.rd_valid),
     .wb_alu_result_i (mem_wb_data.alu_result),
     .wb_mem_result_i (mem_wb_data.mem_result),
+    .wb_mul_result_i (mem_wb_data.mul_result),
+    .wb_div_result_i (mem_wb_data.div_result),
     .wb_pc_plus4_i   (mem_wb_data.pc_plus4),
     .wb_sel_i        (mem_wb_ctrl.wb_sel),
     .mem_wb_valid_i  (mem_wb_valid),
@@ -285,6 +296,13 @@ branch_predictor u_bp (
 // --- 流水线控制器（冲突检�? + 数据转发�?---
 assign  if_stall_w = 1'b0;
 
+// ============================================================
+// 调试输出：WB 阶段信号
+// ============================================================
+assign debug_wb_pc     = mem_wb_data.pc;
+assign debug_wb_instr  = mem_wb_data.instr;
+assign debug_wb_valid  = mem_wb_valid;
+
 control u_control(
     // IF/ID 流水线寄存器操作数（用于 load-use 冲突�?测）
     .IF_ID_rs1      (id_data.rs1),
@@ -303,10 +321,11 @@ control u_control(
     .EX_MEM_RegWrite(shadow_ex_mem_rd_valid),  // 原来�?: ex_mem_rd_valid，替换为影子寄存�?
     .MEM_WB_RegWrite(shadow_mem_wb_rd_valid),  // 原来�?: mem_wb_rd_valid，替换为影子寄存�?
     
-    // ================= 异常与停顿信�? =================
+    // ================= 异常与停顿信? =================
     .EX_Mispredict  (ex_mispredict),   // 接入极致优化后的并行误判信号
-    .lsu_stall      (mem_stall_w),     // MEM 阶段�? BRAM 延迟停顿
-    .if_stall       (if_stall_w),      // IF 阶段�? BRAM 延迟停顿
+    .lsu_stall      (mem_stall_w),     // MEM 阶段? BRAM 延迟停顿
+    .div_stall      (div_stall),       // 除法器停顿信号
+    .if_stall       (if_stall_w),      // IF 阶段? BRAM 延迟停顿
     // ==================================================
     .IF_ID_Valid    (if_id_valid),     // IF/ID 级是否有效
     .ID_EX_Valid    (id_ex_valid),

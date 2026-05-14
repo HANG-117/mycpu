@@ -3,7 +3,7 @@ module control import cpu_ctrl_pkg::*; (
     input  [4:0] ID_EX_rs1, ID_EX_rs2,
     input  [4:0] ID_EX_rd, EX_MEM_rd, MEM_WB_rd,
     input  ID_EX_MemRead, EX_MEM_RegWrite, MEM_WB_RegWrite,
-    input  EX_Mispredict, lsu_stall, if_stall,
+    input  EX_Mispredict, lsu_stall, div_stall, if_stall,
     input  IF_ID_Valid, ID_EX_Valid, EX_MEM_Valid, MEM_WB_Valid,
     input [31:0] rs1_val, rs2_val,
     input [31:0] wb_wdata,
@@ -60,7 +60,7 @@ module control import cpu_ctrl_pkg::*; (
     // ==========================================
     // 1. 停顿逻辑 (Hold)：绝对不允许混入 jump_req�?
     // ==========================================
-    if (lsu_stall) begin
+    if (lsu_stall || div_stall) begin
         {PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold} = 4'b1111;
     end 
     else if (if_stall || stall_ctrl.PC_hold) begin
@@ -84,7 +84,7 @@ module control import cpu_ctrl_pkg::*; (
         ID_EX_flush  = jump_flush.ID_EX_flush;
         MEM_WB_flush = 1'b0;
     end 
-    else if (if_stall || stall_ctrl.PC_hold) begin
+    else if (if_stall ||  stall_ctrl.PC_hold) begin
         IF_ID_flush  = base_flush.IF_ID_flush;
         ID_EX_flush  = base_flush.ID_EX_flush;
         MEM_WB_flush = 1'b0;

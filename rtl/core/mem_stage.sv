@@ -118,12 +118,18 @@ module mem_stage (
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;
     assign data_o.alu_result = data_i.alu_result;
+    assign data_o.mul_result = data_i.mul_result;
+    assign data_o.div_result = data_i.div_result;
+    assign data_o.mul_valid  = data_i.mul_valid;
+    assign data_o.div_valid  = data_i.div_valid;
     assign data_o.mem_result = load_result_w; // 挂载读内存的格式化结果
     assign data_o.pc_plus4   = data_i.pc_plus4;
 
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
     assign ctrl_o.wb_sel     = ctrl_i.wb_sel;
     assign ctrl_o.load       = ctrl_i.load; // WBU 如果不需 load 信号可省
+    assign ctrl_o.mul        = ctrl_i.mul;
+    assign ctrl_o.div        = ctrl_i.div;
 
 
 endmodule

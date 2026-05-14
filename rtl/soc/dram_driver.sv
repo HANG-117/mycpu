@@ -1,3 +1,10 @@
+// ============================================================
+// dram_driver_sim.sv - 浠跨湡鐢╠ram_driver
+// ============================================================
+// 浣跨敤绾疺erilog BRAM妯″瀷鏇夸唬Xilinx IP
+// 浣跨敤AXI鎺ュ彛鍏煎
+// ============================================================
+
 `timescale 1ns / 1ps
 
 module dram_driver(
@@ -5,23 +12,24 @@ module dram_driver(
 
     input  logic [17:0]  perip_addr         ,
     input  logic [31:0]  perip_wdata        ,
-    input  logic [3:0]   perip_be           , // 接收 CPU 算好的 4-bit 掩码
-    input  logic         dram_wen           , 
-    output logic [31:0]  perip_rdata        
+    input  logic [3:0]   perip_be           ,
+    input  logic         dram_wen           ,
+    output logic [31:0]  perip_rdata
 );
 
     wire [15:0] dram_addr = perip_addr[17:2];
 
-    // 总写使能控制：如果不允许写，掩码全置 0 保护数据
+    // 鎬诲啓浣胯兘鎺у埗
     wire [3:0] actual_wea = dram_wen ? perip_be : 4'b0000;
 
+    // 浠跨湡鐢˙RAM - AXI鎺ュ彛
     BRAM Mem_BRAM (
         .clka   (clk),
-        .ena    (1'b1),            
-        .wea    (actual_wea),      
-        .addra  (dram_addr),       // 送入纯净的字地址
-        .dina   (perip_wdata),     
-        .douta  (perip_rdata)      
+        .ena    (1'b1),
+        .wea    (actual_wea),
+        .addra  (dram_addr),
+        .dina   (perip_wdata),
+        .douta  (perip_rdata)
     );
 
 endmodule

@@ -28,6 +28,7 @@ module ex_mem_reg(
 );
     (* max_fanout = "4" *) logic [4:0] shadow_ex_mem_rd;
     (* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
+    
     always_ff @(posedge clk) begin
         if (rst) begin
             valid_o <= 1'b0;
@@ -52,6 +53,7 @@ module ex_mem_reg(
             end
         end
     end
+    
     assign shadow_ex_mem_rd_o = shadow_ex_mem_rd;
     assign shadow_ex_mem_rd_valid_o = shadow_ex_mem_rd_valid;
 

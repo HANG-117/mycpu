@@ -17,6 +17,10 @@ package cpu_ex_pkg;
         logic        actual_taken;  // 记录：分支实际到底跳没跳
         logic [31:0] actual_target; // 记录：实际跳去的正确目标地址是什么
         // ------------------------------------------------
+        logic [31:0] mul_result; // 乘法结果
+        logic [31:0] div_result; // 除法结果
+        logic        mul_valid;  // 乘法结果有效
+        logic        div_valid;  // 除法结果有效
         
     } ex_mem_data_t;
 
@@ -36,6 +40,8 @@ package cpu_ex_pkg;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
         logic [1:0]  wb_sel;
+        logic        mul;  // 是否为乘法指令
+        logic        div;  // 是否为除法指令
     } ex_mem_ctrl_t;
 
 endpackage

@@ -36,6 +36,9 @@ package cpu_id_pkg;
         logic        mul_rs1_sign;
         logic        mul_rs2_sign;
         logic        mul_sel_hign;
+        logic        div;
+        logic        div_signed;
+        logic        div_rem;
     } id_ex_ctrl_t;
 
 endpackage
