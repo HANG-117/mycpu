@@ -65,7 +65,7 @@ logic        mem_wb_valid;          // MEM/WB 流水线有效信�??
 // 控制信号（来自control模块�??
 // ============================================================
 logic pc_hold;                    // PC 暂停
-logic if_id_hold, id_ex_hold, ex_mem_hold;
+logic if_id_hold, id_ex_hold, ex_mem_hold, mem_wb_hold; // 各级流水线寄存器暂停
 logic if_id_flush, id_ex_flush, mem_wb_flush;
 
 // ================= 新增：动态分支预测连线声�?? =================
@@ -232,7 +232,7 @@ mem_stage u_mem(
 mem_wb_reg u_mem_wb_reg(
     .clk            (cpu_clk),
     .rst            (cpu_rst),
-    .stall_i        (mem_stall_w),
+    .stall_i        (mem_wb_hold),
     .flush_i        (mem_wb_flush),
     .valid_i    (ex_mem_valid),
     .valid_o    (mem_wb_valid),
@@ -296,7 +296,7 @@ branch_predictor u_bp (
     .mem_actual_target_i (ex_mem_data.actual_target)      
 );
 
-// --- 流水线控制器（冲突检�? + 数据转发�?---
+// --- 流水线控制器（冲突检�? + 数据转发�?---   
 assign  if_stall_w = 1'b0;
 
 
@@ -313,7 +313,8 @@ control u_control(
     .EX_MEM_rd      (shadow_ex_mem_rd), // 原来�?: ex_mem_rd，替换为影子寄存�?
     // MEM/WB �?
     .MEM_WB_rd      (shadow_mem_wb_rd),        // 原来�?: mem_wb_rd，替换为影子寄存�?
-
+    .ex_mem_data    (ex_mem_data),             // 直接传输整个数据包，供控制逻辑使用
+    .ex_mem_ctrl    (ex_mem_ctrl),             // 直接传输整个控制
     // 关键控制信号
     .ID_EX_MemRead  (id_ex_ctrl.load),
     .EX_MEM_RegWrite(shadow_ex_mem_rd_valid),  // 原来�?: ex_mem_rd_valid，替换为影子寄存�?
@@ -333,15 +334,13 @@ control u_control(
     .rs1_val        (id_ex_data.rs1_val),
     .rs2_val        (id_ex_data.rs2_val),
     .wb_wdata       (wb_rd_wdata),
-    .ex_mem_alu_result(ex_mem_data.alu_result),
-    .ex_mem_pc_plus4(ex_mem_data.pc_plus4),
-    .ex_mem_jump    (ex_mem_ctrl.jump),
 
     // 扁平化解耦后的流水线控制输出
     .PC_hold        (pc_hold),
     .IF_ID_hold     (if_id_hold),
     .ID_EX_hold     (id_ex_hold),
     .EX_MEM_hold    (ex_mem_hold),
+    .MEM_WB_hold    (mem_wb_hold),
     .ID_EX_flush    (id_ex_flush),
     .IF_ID_flush    (if_id_flush),
     .MEM_WB_flush   (mem_wb_flush),
@@ -351,7 +350,7 @@ control u_control(
 
 
 logic commit_en;
-assign commit_en = mem_wb_valid && !mem_stall_w ; 
+assign commit_en = mem_wb_valid && !mem_wb_hold ; 
 
 import "DPI-C" function void difftest_step(
     input int pc,

@@ -121,7 +121,7 @@ module ex_stage(
     );
     
     assign data_o.div_valid = div_valid_out;
-    assign div_stall_o = div_valid_in && !div_ready;
+    assign div_stall_o = div_valid_in && !div_valid_out;
 
     jump_check u_jump_check(
         .valid_i    (valid_i),
