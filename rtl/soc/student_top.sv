@@ -88,9 +88,7 @@ module student_top#(
     // --- 仿真用IROM ---
     // 异步ROM，深度4096，32位宽
     // 在仿真模式下，通过MEM_FILE参数加载指令文件
-    IROM #(
-        .MEM_FILE("../../irom.hex")  // 相对于仿真运行目录(obj/obj_dir/)
-    ) IROM_inst (
+    IROM IROM_inst (
         .a      (inst_addr),
         .spo    (instruction)
     );

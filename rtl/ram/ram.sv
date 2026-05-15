@@ -1,0 +1,34 @@
+module BRAM (
+    input  logic        clka,
+    input  logic        ena,
+    input  logic [3:0]  wea,
+    input  logic [15:0] addra,
+    input  logic [31:0] dina,
+    output logic [31:0] douta
+); 
+
+    // 声明 64K x 32bit 的内存数组 (共 256KB)
+    logic [31:0] mem [0:65535];
+
+    // BRAM 的读写必须全部在同步块中进行
+    always_ff @(posedge clka) begin
+        if (ena) begin
+            // 1. 字节使能写逻辑：不需要拼接，直接对目标字节段进行赋值
+            if (wea[0]) mem[addra][7:0]   <= dina[7:0];
+            if (wea[1]) mem[addra][15:8]  <= dina[15:8];
+            if (wea[2]) mem[addra][23:16] <= dina[23:16];
+            if (wea[3]) mem[addra][31:24] <= dina[31:24];
+
+            douta <= mem[addra];
+        end
+    end
+
+endmodule
+
+module IROM (
+    input  logic [15:0] a,
+    output logic [31:0] spo
+);
+    logic [31:0] mem [0:4095];
+    assign spo = mem[a];
+endmodule

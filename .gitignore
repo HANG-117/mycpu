@@ -12,3 +12,5 @@ sim/out/
 *.pb
 .Xil/
 vivado*/
+
+riscv-tests/

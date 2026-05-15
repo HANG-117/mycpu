@@ -16,10 +16,7 @@ module myCPU(
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
     
-    // 调试输出：WB 阶段信号
-    output [31:0] debug_wb_pc,
-    output [31:0] debug_wb_instr,
-    output        debug_wb_valid
+
 );
 
 // ============================================================
@@ -296,12 +293,7 @@ branch_predictor u_bp (
 // --- 流水线控制器（冲突检�? + 数据转发�?---
 assign  if_stall_w = 1'b0;
 
-// ============================================================
-// 调试输出：WB 阶段信号
-// ============================================================
-assign debug_wb_pc     = mem_wb_data.pc;
-assign debug_wb_instr  = mem_wb_data.instr;
-assign debug_wb_valid  = mem_wb_valid;
+
 
 control u_control(
     // IF/ID 流水线寄存器操作数（用于 load-use 冲突�?测）
@@ -351,6 +343,23 @@ control u_control(
     .fwd_rs2_val    (fwd_rs2_val)
 );
 
+
+logic commit_en;
+assign commit_en = mem_wb_valid && !mem_stall_w; 
+
+import "DPI-C" function void difftest_step(
+    input int pc,
+    input int inst,
+    input byte wen,
+    input byte waddr,
+    input int wdata
+);
+
+always_ff @(posedge clk) begin
+    if (commit_en) begin
+        // 只有在指令真正退休时，才调用 C++ 函数
+        difftest_step(mem_wb_data.pc, mem_wb_data.inst, wb_rd_wen, wb_rd_addr, wb_rd_wdata);
+end
 
 
 endmodule
