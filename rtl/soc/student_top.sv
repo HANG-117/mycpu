@@ -77,12 +77,7 @@ module student_top#(
         .perip_wen          (perip_wen),
         .perip_be           (perip_be),
         .perip_wdata        (perip_wdata),
-        .perip_rdata        (perip_rdata),
-
-        // 调试输出：WB 阶段信号
-        .debug_wb_pc        (virtual_wb_pc),
-        .debug_wb_instr     (virtual_wb_instr),
-        .debug_wb_valid     (virtual_wb_valid)
+        .perip_rdata        (perip_rdata)
     );
 
     // --- 仿真用IROM ---

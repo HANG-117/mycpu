@@ -39,7 +39,7 @@ package cpu_ex_pkg;
         logic [1:0]  mem_size;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
-        logic [1:0]  wb_sel;
+        logic [2:0]  wb_sel;
         logic        mul;  // 是否为乘法指令
         logic        div;  // 是否为除法指令
     } ex_mem_ctrl_t;

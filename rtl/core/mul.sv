@@ -78,7 +78,7 @@ module mul(
     // ==========================================
     // 握手信号
     // ==========================================
-    assign valid_o = valid_e3;
+    assign valid_o = valid_e2;
     assign ready_o = 1'b1;  // 乘法单元总是准备好接收数据
-    assign result_o = stage3_res;
+    assign result_o = stage2_res;
 endmodule

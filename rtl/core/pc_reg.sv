@@ -15,10 +15,6 @@ module pc_reg(
     output logic [31:0] pc_curr_o  // 当前 PC 值
 );
 
-    // 内部信号定义
-    logic rst_done; 
-
-    // 【核心修改】：拍平的多路选择器 (扁平化，极大优化时序)
     logic [31:0] next_pc_val;
     always_comb begin
         if (ex_mispredict_i) begin
@@ -36,15 +32,8 @@ module pc_reg(
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             pc_curr_o <= 32'h8000_0000; // 复位回到入口地址
-            rst_done  <= 1'b0;          // 复位期间标记为“未就绪”
         end else if (!stall_i) begin
-            if (!rst_done) begin
-                // 保留原有的优良设计：强制停顿一拍等待 BRAM 数据
-                pc_curr_o <= 32'h8000_0000; 
-                rst_done  <= 1'b1;      
-            end else begin
                 pc_curr_o <= next_pc_val; // 接收全新的扁平化选择器结果
-            end
         end
     end
 

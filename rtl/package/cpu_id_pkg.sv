@@ -28,7 +28,7 @@ package cpu_id_pkg;
         logic [1:0]  mem_size;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
-        logic [1:0]  wb_sel;
+        logic [2:0]  wb_sel;
         logic        alu_rs1_sel;
         logic        alu_rs2_sel;
         logic        pred_taken;

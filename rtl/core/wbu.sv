@@ -23,6 +23,7 @@ module wbu (
             3'b001:  wb_data = wb_mem_result_i;  // Load 指令：写回内存数据
             3'b010:  wb_data = wb_pc_plus4_i;    // JAL / JALR：写回 PC+4（返回地址）
             3'b011:  wb_data = wb_mul_result_i;  // MUL*：写回乘法结果
+            3'b101:  wb_data = 32'b0;
             3'b100:  wb_data = wb_div_result_i;  // DIV*/REM*：写回除法/取余结果
             default: wb_data = wb_alu_result_i;
         endcase

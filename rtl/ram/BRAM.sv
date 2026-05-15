@@ -24,11 +24,3 @@ module BRAM (
     end
 
 endmodule
-
-module IROM (
-    input  logic [15:0] a,
-    output logic [31:0] spo
-);
-    logic [31:0] mem [0:4095];
-    assign spo = mem[a];
-endmodule

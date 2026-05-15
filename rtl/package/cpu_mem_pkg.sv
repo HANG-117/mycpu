@@ -23,7 +23,7 @@ package cpu_mem_pkg;
     // ==========================================
     typedef struct packed {
         logic        rd_valid;    // 是否需要写回寄存器
-        logic [1:0]  wb_sel;      // 写回数据选择 (0: alu_result, 1: mem_result, 2: pc_plus4, 3: mul_result, 4: div_result)
+        logic [2:0]  wb_sel;      // 写回数据选择 (0: alu_result, 1: mem_result, 2: pc_plus4, 3: mul_result, 4: div_result)
         logic        load;        // 是否是 Load 指令 (可选，有时调试或特殊控制有用)
         logic        mul;         // 是否为乘法指令
         logic        div;         // 是否为除法指令

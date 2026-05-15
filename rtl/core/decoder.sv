@@ -40,6 +40,8 @@ assign opcode = opcode_i[6:0];
 assign funct3 = opcode_i[14:12];
 assign funct7 = opcode_i[30];
 
+wire is_csr = (opcode == 7'b1110011);
+
 assign is_r_type_alu = (opcode == 7'b0110011);
 assign is_i_type_alu = (opcode == 7'b0010011);
 
@@ -149,7 +151,8 @@ assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_DIV_MASK) == `INST_DIV)       ||
                     ((opcode_i & `INST_DIVU_MASK) == `INST_DIVU)     ||
                     ((opcode_i & `INST_REM_MASK) == `INST_REM)       ||
-                    ((opcode_i & `INST_REMU_MASK) == `INST_REMU);
+                    ((opcode_i & `INST_REMU_MASK) == `INST_REMU)   ||
+                    is_csr;
 
 //-----------------------------------------------------------------
 // 执行单元路由（exec_o：需要 ALU 计算的指令）
@@ -224,6 +227,7 @@ assign wb_sel_o = is_jump ? 3'b010: // 跳转指令：PC+4 作为写回数据
                   load_o  ? 3'b001: // Load 指令：内存数据作为写回数据
                   (is_mul || is_mulh || is_mulhsu || is_mulhu) ? 3'b011: // 乘法指令：乘法结果
                   (is_div || is_divu || is_rem || is_remu) ? 3'b100: // 除法/取余指令：除法结果
+                   is_csr ? 3'b101: // CSR 指令：CSR 读数据
                             3'b000; // 其他指令：ALU 结果
 
 // ==========================================

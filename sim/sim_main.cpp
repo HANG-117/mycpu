@@ -4,25 +4,38 @@
 #include <string>
 
 // 包含 Verilator 自动生成的你的 CPU 顶层头文件
-// 注意：如果你的顶层模块叫 myCPU，这里就是 VmyCPU.h
-#include "VmyCPU.h" 
+#include "VminiSoc.h" 
 #include "verilated.h"
+#include "riscv/mmu.h"     
 
 // 包含 Spike 的头文件
 #include "riscv/sim.h"
 #include "riscv/processor.h"
+#include "verilated_vcd_c.h"
 
-// 全局指针，方便 DPI-C 的回调函数访问
+// 全局指针，方便 DPI-C 的回调函数访问，以及退出时强行保存波形
 static sim_t* spike_sim = nullptr;
 static processor_t* spike_cpu = nullptr;
-static uint64_t commit_count = 0; // 记录总共执行了多少条指令
+static uint64_t commit_count = 0; 
+VerilatedVcdC* tfp = nullptr; 
 
 // ====================================================================
-// 【核心探针】：这就是你的 Verilog 会调用的 C 函数！
-// 必须与你在 SystemVerilog 中 import "DPI-C" 的参数列表完全一致
+// 【核心探针】：DPI-C 回调函数
 // ====================================================================
 extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata) {
     
+    // 华丽的指令执行追踪打印 (极大方便 Debug，终端即波形)
+    std::cout << "[Commit " << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
+              << "PC: 0x" << std::hex << std::setw(8) << std::setfill('0') << pc 
+              << " | Inst: 0x" << std::hex << std::setw(8) << std::setfill('0') << inst;
+    if (wen && waddr != 0) {
+        std::cout << "  ==>  Write x" << std::dec << (int)waddr 
+                  << " = 0x" << std::hex << std::setw(8) << std::setfill('0') << wdata;
+    } else {
+        std::cout << "  ==>  (No Reg Write)";
+    }
+    std::cout << std::endl;
+
     // 1. 获取 Spike 准备执行的下一条指令的 PC
     uint32_t spike_pc = (uint32_t)spike_cpu->get_state()->pc;
 
@@ -32,6 +45,9 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         std::cerr << "RTL PC   : 0x" << std::hex << std::setw(8) << std::setfill('0') << pc << std::endl;
         std::cerr << "Spike PC : 0x" << std::hex << std::setw(8) << std::setfill('0') << spike_pc << std::endl;
         std::cerr << "Instruction code: 0x" << std::hex << inst << std::endl;
+        
+        // 临死前强行刷入波形
+        if (tfp) { tfp->flush(); tfp->close(); } 
         exit(-1);
     }
 
@@ -40,9 +56,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     commit_count++;
 
     // 4. 【比对通用寄存器】
-    // 只有当 RTL 认为需要写寄存器，且写的不是 x0 寄存器时才比对
     if (wen && waddr != 0) {
-        // 从 Spike 中获取刚执行完的寄存器状态
         uint32_t spike_wdata = (uint32_t)spike_cpu->get_state()->XPR[(int)waddr];
         
         if ((uint32_t)wdata != spike_wdata) {
@@ -51,6 +65,9 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             std::cerr << "Register x" << std::dec << (int)waddr << std::endl;
             std::cerr << "RTL wrote   : 0x" << std::hex << std::setw(8) << std::setfill('0') << wdata << std::endl;
             std::cerr << "Spike wrote : 0x" << std::hex << std::setw(8) << std::setfill('0') << spike_wdata << std::endl;
+            
+            // 临死前强行刷入波形
+            if (tfp) { tfp->flush(); tfp->close(); } 
             exit(-1);
         }
     }
@@ -61,40 +78,73 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 // ====================================================================
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
+    Verilated::traceEverOn(true);
     
-    // 实例化你的 RTL 顶层模块
-    VmyCPU* top = new VmyCPU();
+    if (argc < 2) {
+        std::cerr << "Usage: " << argv[0] << " <elf_file> +hex_file=<hex_file>" << std::endl;
+        return -1;
+    }
 
-    // 初始化 Spike (指定 RV32IM 架构，M 特权级)
-    // 假设我们要跑的测试程序叫 test.elf，必须在运行这个程序时保证同目录下有这个文件
-    std::vector<std::string> spike_args = {"test.elf"};
-    spike_sim = new sim_t("rv32im", "M", "", spike_args, std::vector<int>(), std::vector<std::string>(), 0, 0, 0, 0);
+    std::string elf_file_path = argv[1];
+    std::vector<std::string> spike_args = {elf_file_path};
+
+    std::cout << "[Spike] Loading ELF from: " << elf_file_path << std::endl;
+    
+    VminiSoc* top = new VminiSoc();
+    
+    // 【修改点】：直接使用全局变量 tfp，去掉前缀类型声明
+    tfp = new VerilatedVcdC(); 
+    top->trace(tfp, 99); 
+    tfp->open("wave.vcd");
+
+    cfg_t cfg;
+    cfg.isa = "rv32im_zicsr_zifencei";
+    cfg.priv = "MSU";  // 开启全权限模式，防 CSR 钓鱼
+    cfg.start_pc.set_global(0x80000000); 
+    cfg.mem_layout.push_back(mem_cfg_t(0x80000000, 256ull << 20));
+
+    std::vector<std::pair<reg_t, abstract_mem_t*>> mems;
+    mems.push_back(std::make_pair(0x80000000, new mem_t(256ull << 20)));
+    std::vector<device_factory_sargs_t> plugin_device_factories;
+    debug_module_config_t dm_config;
+
+    spike_sim = new sim_t(
+        &cfg, false, mems, plugin_device_factories, false, 
+        spike_args, dm_config, nullptr, false, nullptr, false, nullptr, std::nullopt
+    );
+    spike_sim->start();
+    
     spike_cpu = spike_sim->get_core(0);
 
     // 复位 RTL
-    top->reset = 1;
-    top->clk = 0; top->eval();
-    top->clk = 1; top->eval();
-    top->reset = 0;
+    top->cpu_rst = 1;
+    top->cpu_clk = 0; top->eval();
+    top->cpu_clk = 1; top->eval();
+    top->cpu_rst = 0;
 
     std::cout << "Difftest Started..." << std::endl;
 
     // 驱动时钟循环
-    // 设置一个最大时钟周期防止死循环（比如 100000 拍）
     uint64_t ticks = 0;
-    while (!Verilated::gotFinish() && ticks < 2000000000) {
-        top->clk = 0; top->eval();
-        top->clk = 1; top->eval(); 
-        
-        // 解释：在 eval() 的过程中，如果你的 Verilog 里 commit_valid 为 1
-        // Verilator 会自动阻塞在这里，跳转去执行上面的 difftest_step 函数！
-        // 等 C++ 比对完没报错，再继续往下走。
+    while (!Verilated::gotFinish() && ticks < 100000) { 
+        top->cpu_clk = 0; top->eval();
+        tfp->dump(ticks * 10); 
+
+        top->cpu_clk = 1; top->eval();
+        tfp->dump(ticks * 10 + 5); 
         
         ticks++;
     }
-
+ 
     std::cout << "Simulation Finished. Total executed instructions: " << std::dec << commit_count << std::endl;
     
+    // 正常结束时的波形关闭
+    if (tfp) {
+        tfp->flush();
+        tfp->close();
+    }
+    
     delete top;
+    delete spike_sim;
     return 0;
 }

@@ -1,3 +1,9 @@
+`include "cpu_if_pkg.sv"
+`include "cpu_id_pkg.sv"
+`include "cpu_ex_pkg.sv"
+`include "cpu_mem_pkg.sv"
+`include "cpu_ctrl_pkg.sv"
+
 import cpu_ctrl_pkg::*;
 import cpu_if_pkg::*;
 import cpu_id_pkg::*;
@@ -14,7 +20,7 @@ module myCPU(
     output        perip_wen,
     output [3:0]  perip_be,    // 修改：改�? 4-bit 字节掩码�?
     output [31:0] perip_wdata,
-    input  [31:0] perip_rdata,
+    input  [31:0] perip_rdata
     
 
 );
@@ -345,7 +351,7 @@ control u_control(
 
 
 logic commit_en;
-assign commit_en = mem_wb_valid && !mem_stall_w; 
+assign commit_en = mem_wb_valid && !mem_stall_w ; 
 
 import "DPI-C" function void difftest_step(
     input int pc,
@@ -355,10 +361,12 @@ import "DPI-C" function void difftest_step(
     input int wdata
 );
 
-always_ff @(posedge clk) begin
+always_ff @(posedge cpu_clk) begin
     if (commit_en) begin
         // 只有在指令真正退休时，才调用 C++ 函数
-        difftest_step(mem_wb_data.pc, mem_wb_data.inst, wb_rd_wen, wb_rd_addr, wb_rd_wdata);
+        $display("[Retirement] PC: 0x%08x", mem_wb_data.pc);
+        difftest_step(mem_wb_data.pc, mem_wb_data.instr, wb_rd_wen, wb_rd_addr, wb_rd_wdata);
+    end
 end
 
 
