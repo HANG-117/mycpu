@@ -1,0 +1,20 @@
+
+out/t01_mscratch_rw.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .text:
+
+80000000 <_start>:
+80000000:	123452b7          	lui	t0,0x12345
+80000004:	67828293          	addi	t0,t0,1656 # 12345678 <_start-0x6dcba988>
+80000008:	34029073          	csrw	mscratch,t0
+8000000c:	34002373          	csrr	t1,mscratch
+80000010:	00629663          	bne	t0,t1,8000001c <fail>
+
+80000014 <pass>:
+80000014:	00100f93          	li	t6,1
+80000018:	0000006f          	j	80000018 <pass+0x4>
+
+8000001c <fail>:
+8000001c:	0e100f93          	li	t6,225
+80000020:	0000006f          	j	80000020 <fail+0x4>

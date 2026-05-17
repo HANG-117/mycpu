@@ -1,6 +1,8 @@
+`ifndef CPU_ID_PKG_SV
+`define CPU_ID_PKG_SV
+
 package cpu_id_pkg;
 
-    // ID/EX 数据包裹：这些是“重数据”，不需要复位
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
@@ -8,14 +10,17 @@ package cpu_id_pkg;
         logic [4:0]  rs1;
         logic [4:0]  rs2;
         logic [4:0]  rd;
-        logic [31:0] rs1_val;       // 来自寄存器堆
-        logic [31:0] rs2_val;       // 来自寄存器堆
+        logic [31:0] rs1_val;
+        logic [31:0] rs2_val;
         logic [31:0] branch_target;
         logic [31:0] pc_plus4;
         logic [31:0] pred_target;
+
+        // CSR 元信息
+        logic [11:0] csr_addr;
+        logic [4:0]  csr_zimm;
     } id_ex_data_t;
 
-    // ID/EX 控制包裹：这些是“灵魂”，必须受 flush 控制
     typedef struct packed {
         logic        exec;
         logic        load;
@@ -39,6 +44,23 @@ package cpu_id_pkg;
         logic        div;
         logic        div_signed;
         logic        div_rem;
+
+        // CSR / SYSTEM 控制
+        logic        csr;
+        logic [2:0]  csr_op;
+        logic        csr_imm;
+
+        logic        sys_ecall;
+        logic        sys_ebreak;
+        logic        sys_mret;
+        logic        sys_wfi;
+
+        // 异常元信息。exception = 当前指令自己导致的 trap。
+        logic        exc_valid;
+        logic [31:0] exc_cause;
+        logic [31:0] exc_tval;
     } id_ex_ctrl_t;
 
 endpackage
+
+`endif // CPU_ID_PKG_SV

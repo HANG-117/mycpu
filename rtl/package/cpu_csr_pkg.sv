@@ -1,0 +1,65 @@
+`ifndef CPU_CSR_PKG_SV
+`define CPU_CSR_PKG_SV
+
+package cpu_csr_pkg;
+
+    // CSR 指令 funct3 编码
+    localparam logic [2:0] CSR_OP_NONE = 3'b000;
+    localparam logic [2:0] CSR_OP_RW   = 3'b001; // CSRRW
+    localparam logic [2:0] CSR_OP_RS   = 3'b010; // CSRRS
+    localparam logic [2:0] CSR_OP_RC   = 3'b011; // CSRRC
+    localparam logic [2:0] CSR_OP_RWI  = 3'b101; // CSRRWI
+    localparam logic [2:0] CSR_OP_RSI  = 3'b110; // CSRRSI
+    localparam logic [2:0] CSR_OP_RCI  = 3'b111; // CSRRCI
+
+    // 写回选择
+    localparam logic [2:0] WB_SEL_ALU = 3'b000;
+    localparam logic [2:0] WB_SEL_MEM = 3'b001;
+    localparam logic [2:0] WB_SEL_PC4 = 3'b010;
+    localparam logic [2:0] WB_SEL_MUL = 3'b011;
+    localparam logic [2:0] WB_SEL_DIV = 3'b100;
+    localparam logic [2:0] WB_SEL_CSR = 3'b101;
+
+    // Machine CSR 地址
+    localparam logic [11:0] CSR_MSTATUS   = 12'h300;
+    localparam logic [11:0] CSR_MISA      = 12'h301;
+    localparam logic [11:0] CSR_MIE       = 12'h304;
+    localparam logic [11:0] CSR_MTVEC     = 12'h305;
+
+    localparam logic [11:0] CSR_MSCRATCH  = 12'h340;
+    localparam logic [11:0] CSR_MEPC      = 12'h341;
+    localparam logic [11:0] CSR_MCAUSE    = 12'h342;
+    localparam logic [11:0] CSR_MTVAL     = 12'h343;
+    localparam logic [11:0] CSR_MIP       = 12'h344;
+
+    localparam logic [11:0] CSR_MCYCLE    = 12'hB00;
+    localparam logic [11:0] CSR_MINSTRET  = 12'hB02;
+    localparam logic [11:0] CSR_MCYCLEH   = 12'hB80;
+    localparam logic [11:0] CSR_MINSTRETH = 12'hB82;
+
+    localparam logic [11:0] CSR_MHARTID   = 12'hF14;
+
+    // mstatus 位定义
+    localparam int MSTATUS_MIE   = 3;
+    localparam int MSTATUS_MPIE  = 7;
+    localparam int MSTATUS_MPP_L = 11;
+    localparam int MSTATUS_MPP_H = 12;
+
+    // mip/mie 位定义
+    localparam int IRQ_MSIP = 3;
+    localparam int IRQ_MTIP = 7;
+    localparam int IRQ_MEIP = 11;
+
+    // exception cause
+    localparam logic [31:0] CAUSE_ILLEGAL_INSN = 32'd2;
+    localparam logic [31:0] CAUSE_BREAKPOINT   = 32'd3;
+    localparam logic [31:0] CAUSE_ECALL_M      = 32'd11;
+
+    // interrupt cause
+    localparam logic [31:0] CAUSE_MSI = 32'd3;
+    localparam logic [31:0] CAUSE_MTI = 32'd7;
+    localparam logic [31:0] CAUSE_MEI = 32'd11;
+
+endpackage
+
+`endif // CPU_CSR_PKG_SV

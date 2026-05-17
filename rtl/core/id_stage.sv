@@ -1,58 +1,178 @@
-module id_stage import cpu_id_pkg::*;(
-    input  logic[31:0] id_pc_i,
-    input  logic[31:0] id_instr_i,
-    input  logic[31:0] reg_rdata1_i,
-    input  logic[31:0] reg_rdata2_i,
-    input  logic       if_id_pred_taken_i, // 来自 IF/ID 的分支预测结果
-    input  logic[31:0] if_id_pred_target_i,
+module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
+    input  logic [31:0] id_pc_i,
+    input  logic [31:0] id_instr_i,
+    input  logic [31:0] reg_rdata1_i,
+    input  logic [31:0] reg_rdata2_i,
+    input  logic        if_id_pred_taken_i,
+    input  logic [31:0] if_id_pred_target_i,
+
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o
-    
 );
-    // 例化指令译码器
-    decoder u_decoder(
-        .opcode_i(id_instr_i),
-        .exec_o(id_ctrl_o.exec),
-        .load_o(id_ctrl_o.load),
-        .store_o(id_ctrl_o.store),
-        .branch_o(id_ctrl_o.branch),
-        .rd_valid_o(id_ctrl_o.rd_valid),
-        .jump_o(id_ctrl_o.jump),
-        .jump_base_rs1_o(id_ctrl_o.jump_base_rs1),
-        .mul_o(id_ctrl_o.mul),
-        .mul_rs1_sign_o(id_ctrl_o.mul_rs1_sign),
-        .mul_rs2_sign_o(id_ctrl_o.mul_rs2_sign),
-        .mul_sel_hign_o(id_ctrl_o.mul_sel_hign),
-        .div_o(id_ctrl_o.div),
-        .div_signed_o(id_ctrl_o.div_signed),
-        .div_rem_o(id_ctrl_o.div_rem),
-        .mem_size_o(id_ctrl_o.mem_size),
-        .mem_unsigned_o(id_ctrl_o.mem_unsigned),
-        .alu_op_o(id_ctrl_o.alu_op),
-        .wb_sel_o(id_ctrl_o.wb_sel),
-        .alu_rs1_sel_o(id_ctrl_o.alu_rs1_sel),
-        .alu_rs2_sel_o(id_ctrl_o.alu_rs2_sel)
+
+    // ============================================================
+    // decoder 输出先接到局部信号，避免一边驱动 id_ctrl_o，
+    // 一边又在 always_comb 里读/写 id_ctrl_o 造成奇怪问题。
+    // ============================================================
+
+    logic        dec_exec;
+    logic        dec_load;
+    logic        dec_store;
+    logic        dec_branch;
+    logic        dec_rd_valid;
+    logic        dec_jump;
+    logic        dec_jump_base_rs1;
+
+    logic        dec_mul;
+    logic        dec_mul_rs1_sign;
+    logic        dec_mul_rs2_sign;
+    logic        dec_mul_sel_hign;
+
+    logic        dec_div;
+    logic        dec_div_signed;
+    logic        dec_div_rem;
+
+    logic [1:0]  dec_mem_size;
+    logic        dec_mem_unsigned;
+    logic [3:0]  dec_alu_op;
+    logic [2:0]  dec_wb_sel;
+    logic        dec_alu_rs1_sel;
+    logic        dec_alu_rs2_sel;
+
+    logic        dec_csr;
+    logic [2:0]  dec_csr_op;
+    logic        dec_csr_imm;
+
+    logic        dec_sys_ecall;
+    logic        dec_sys_ebreak;
+    logic        dec_sys_mret;
+    logic        dec_sys_wfi;
+
+    logic        dec_illegal_instr;
+
+    decoder u_decoder (
+        .opcode_i          (id_instr_i),
+
+        .exec_o            (dec_exec),
+        .load_o            (dec_load),
+        .store_o           (dec_store),
+        .branch_o          (dec_branch),
+        .rd_valid_o        (dec_rd_valid),
+        .jump_o            (dec_jump),
+        .jump_base_rs1_o   (dec_jump_base_rs1),
+
+        .mul_o             (dec_mul),
+        .mul_rs1_sign_o    (dec_mul_rs1_sign),
+        .mul_rs2_sign_o    (dec_mul_rs2_sign),
+        .mul_sel_hign_o    (dec_mul_sel_hign),
+
+        .div_o             (dec_div),
+        .div_signed_o      (dec_div_signed),
+        .div_rem_o         (dec_div_rem),
+
+        .mem_size_o        (dec_mem_size),
+        .mem_unsigned_o    (dec_mem_unsigned),
+        .alu_op_o          (dec_alu_op),
+        .wb_sel_o          (dec_wb_sel),
+        .alu_rs1_sel_o     (dec_alu_rs1_sel),
+        .alu_rs2_sel_o     (dec_alu_rs2_sel),
+
+        .csr_o             (dec_csr),
+        .csr_op_o          (dec_csr_op),
+        .csr_imm_o         (dec_csr_imm),
+
+        .sys_ecall_o       (dec_sys_ecall),
+        .sys_ebreak_o      (dec_sys_ebreak),
+        .sys_mret_o        (dec_sys_mret),
+        .sys_wfi_o         (dec_sys_wfi),
+
+        .illegal_instr_o   (dec_illegal_instr)
     );
 
-    // 例化立即数生成器
-    imm_gen u_imm_gen(
-        .instr_i(id_instr_i),
-        .imm_o(id_data_o.imm)
+    imm_gen u_imm_gen (
+        .instr_i (id_instr_i),
+        .imm_o   (id_data_o.imm)
     );
-    assign id_data_o.pc = id_pc_i;
-    assign id_data_o.instr = id_instr_i;
-    assign id_data_o.rs1_val = reg_rdata1_i;
-    assign id_data_o.rs2_val = reg_rdata2_i;
-    assign id_data_o.pred_target = if_id_pred_target_i;
+
+    // ============================================================
+    // 数据包
+    // ============================================================
+
+    assign id_data_o.pc            = id_pc_i;
+    assign id_data_o.instr         = id_instr_i;
+    assign id_data_o.rs1_val       = reg_rdata1_i;
+    assign id_data_o.rs2_val       = reg_rdata2_i;
+    assign id_data_o.pred_target   = if_id_pred_target_i;
     assign id_data_o.branch_target = id_pc_i + id_data_o.imm;
-    assign id_data_o.pc_plus4 = id_pc_i + 4;
-    assign id_data_o.rs1 = id_instr_i[19:15];
-    assign id_data_o.rs2 = id_instr_i[24:20];
-    assign id_data_o.rd = id_instr_i[11:7];
+    assign id_data_o.pc_plus4      = id_pc_i + 32'd4;
 
-    assign id_ctrl_o.br_type = id_instr_i[14:12];
-    assign id_ctrl_o.pred_taken = if_id_pred_taken_i;
+    assign id_data_o.rs1           = id_instr_i[19:15];
+    assign id_data_o.rs2           = id_instr_i[24:20];
+    assign id_data_o.rd            = id_instr_i[11:7];
 
+    assign id_data_o.csr_addr      = id_instr_i[31:20];
+    assign id_data_o.csr_zimm      = id_instr_i[19:15];
 
+    // ============================================================
+    // 控制包
+    // ============================================================
+
+    always_comb begin
+        id_ctrl_o = '0;
+
+        id_ctrl_o.exec            = dec_exec;
+        id_ctrl_o.load            = dec_load;
+        id_ctrl_o.store           = dec_store;
+        id_ctrl_o.branch          = dec_branch;
+        id_ctrl_o.rd_valid        = dec_rd_valid;
+        id_ctrl_o.jump            = dec_jump;
+        id_ctrl_o.jump_base_rs1   = dec_jump_base_rs1;
+
+        id_ctrl_o.mul             = dec_mul;
+        id_ctrl_o.mul_rs1_sign    = dec_mul_rs1_sign;
+        id_ctrl_o.mul_rs2_sign    = dec_mul_rs2_sign;
+        id_ctrl_o.mul_sel_hign    = dec_mul_sel_hign;
+
+        id_ctrl_o.div             = dec_div;
+        id_ctrl_o.div_signed      = dec_div_signed;
+        id_ctrl_o.div_rem         = dec_div_rem;
+
+        id_ctrl_o.mem_size        = dec_mem_size;
+        id_ctrl_o.mem_unsigned    = dec_mem_unsigned;
+        id_ctrl_o.alu_op          = dec_alu_op;
+        id_ctrl_o.wb_sel          = dec_wb_sel;
+        id_ctrl_o.alu_rs1_sel     = dec_alu_rs1_sel;
+        id_ctrl_o.alu_rs2_sel     = dec_alu_rs2_sel;
+
+        id_ctrl_o.br_type         = id_instr_i[14:12];
+        id_ctrl_o.pred_taken      = if_id_pred_taken_i;
+
+        id_ctrl_o.csr             = dec_csr;
+        id_ctrl_o.csr_op          = dec_csr_op;
+        id_ctrl_o.csr_imm         = dec_csr_imm;
+
+        id_ctrl_o.sys_ecall       = dec_sys_ecall;
+        id_ctrl_o.sys_ebreak      = dec_sys_ebreak;
+        id_ctrl_o.sys_mret        = dec_sys_mret;
+        id_ctrl_o.sys_wfi         = dec_sys_wfi;
+
+        id_ctrl_o.exc_valid       = 1'b0;
+        id_ctrl_o.exc_cause       = 32'b0;
+        id_ctrl_o.exc_tval        = 32'b0;
+
+        if (dec_illegal_instr) begin
+            id_ctrl_o.exc_valid = 1'b1;
+            id_ctrl_o.exc_cause = CAUSE_ILLEGAL_INSN;
+            id_ctrl_o.exc_tval  = id_instr_i;
+        end else if (dec_sys_ecall) begin
+            id_ctrl_o.exc_valid = 1'b1;
+            id_ctrl_o.exc_cause = CAUSE_ECALL_M;
+            id_ctrl_o.exc_tval  = 32'b0;
+        end else if (dec_sys_ebreak) begin
+            id_ctrl_o.exc_valid = 1'b1;
+            id_ctrl_o.exc_cause = CAUSE_BREAKPOINT;
+            id_ctrl_o.exc_tval  = 32'b0;
+        end
+    end
 
 endmodule

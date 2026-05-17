@@ -4,74 +4,48 @@ import cpu_mem_pkg::*;
 module mem_stage (
     input  wire        clk,
     input  wire        rst,
-    
-    // ==========================================
-    // 独立控制信号 (护照)
-    // ==========================================
+
     input  logic       ex_mem_valid_i,
 
-    // ==========================================
-    // 打包的输入 (来自 EX/MEM 寄存器)
-    // ==========================================
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
 
-    // ==========================================
-    // 打包的输出 (发往 MEM/WB 寄存器前)
-    // ==========================================
     output mem_wb_data_t data_o,
     output mem_wb_ctrl_t ctrl_o,
 
-    // ==========================================
-    // 物理内存接口
-    // ==========================================
-    output wire [31:0] perip_addr_o,      
-    output reg  [31:0] perip_wdata_o,     
-    output wire        perip_wen_o,       // 外设写使能信号，1位有效
-    output logic [3:0] perip_wea_o,       // 控制具体写的哪些字节
+    output wire [31:0] perip_addr_o,
+    output reg  [31:0] perip_wdata_o,
+    output wire        perip_wen_o,
+    output logic [3:0] perip_wea_o,
     input  wire [31:0] perip_rdata_i,
-    
-    output wire        mem_stall_o       
+
+    output wire        mem_stall_o
 );
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
-    // ====================================================================
-    // 1. 暂停状态机（模拟 BRAM 的1周期读取延迟）
-    // ====================================================================
     logic mem_wait_q;
     always_ff @(posedge clk or posedge rst) begin
-        if (rst) 
+        if (rst)
             mem_wait_q <= 1'b0;
-        // 【核心修复】：必须是有效的 Load 指令才触发停顿，防止气泡引发“幽灵停顿”
-        else if (ctrl_i.load && ex_mem_valid_i && !mem_wait_q) 
+        else if (ctrl_i.load && ex_mem_valid_i && !mem_wait_q)
             mem_wait_q <= 1'b1;
-        else 
+        else
             mem_wait_q <= 1'b0;
     end
-    
+
     assign mem_stall_o = ctrl_i.load && ex_mem_valid_i && !mem_wait_q;
 
-    // ====================================================================
-    // 2. 生成内存访问信号
-    // ====================================================================
-    assign perip_addr_o = data_i.alu_result & 32'hfffffffc; // 地址4字节对齐
-    
-    // 【核心修复】：只有当指令有效时，才允许产生写使能！绝杀 Store 跑飞问题
-    assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o; 
-    
+    assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
+    assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o && !ctrl_i.exc_valid;
 
-    // ====================================================================
-    // 3. Vivado硬件直连方式：Store操作（写内存）
-    // ====================================================================
     always_comb begin
         perip_wea_o = 4'b0000;
-        // 加上 valid 保护
-        if (ctrl_i.store && ex_mem_valid_i) begin
+        if (ctrl_i.store && ex_mem_valid_i && !ctrl_i.exc_valid) begin
             case (ctrl_i.mem_size)
-                2'b00: perip_wea_o = 4'b0001 << addr_offset;                 // SB
-                2'b01: perip_wea_o = 4'b0011 << {addr_offset[1], 1'b0};      // SH
-                2'b10: perip_wea_o = 4'b1111;                                // SW
+                2'b00: perip_wea_o = 4'b0001 << addr_offset;
+                2'b01: perip_wea_o = 4'b0011 << {addr_offset[1], 1'b0};
+                2'b10: perip_wea_o = 4'b1111;
                 default: perip_wea_o = 4'b0000;
             endcase
         end
@@ -79,18 +53,15 @@ module mem_stage (
 
     always_comb begin
         case (ctrl_i.mem_size)
-            2'b00: perip_wdata_o = {4{data_i.rs2_val[7:0]}};   // SB
-            2'b01: perip_wdata_o = {2{data_i.rs2_val[15:0]}};  // SH
-            default: perip_wdata_o = data_i.rs2_val;           // SW
+            2'b00: perip_wdata_o = {4{data_i.rs2_val[7:0]}};
+            2'b01: perip_wdata_o = {2{data_i.rs2_val[15:0]}};
+            default: perip_wdata_o = data_i.rs2_val;
         endcase
     end
 
-    // ====================================================================
-    // 4. Load 操作 (读内存) - 暴力单层 LUT 拍平版
-    // ====================================================================
     logic [7:0]  selected_byte;
     logic [15:0] selected_half;
-    logic [31:0] load_result_w; // 内部 wire，用于暂存格式化后的数据
+    logic [31:0] load_result_w;
 
     always_comb begin
         case (addr_offset)
@@ -107,13 +78,10 @@ module mem_stage (
         case (ctrl_i.mem_size)
             2'b00: load_result_w = ctrl_i.mem_unsigned ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
             2'b01: load_result_w = ctrl_i.mem_unsigned ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
-            default: load_result_w = perip_rdata_i; // SW 指令直接输出
+            default: load_result_w = perip_rdata_i;
         endcase
     end
 
-    // ====================================================================
-    // 5. 将结果打包进输出结构体 (发往 MEM/WB 寄存器)
-    // ====================================================================
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;
@@ -122,14 +90,29 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.mem_result = load_result_w; // 挂载读内存的格式化结果
+    assign data_o.mem_result = load_result_w;
     assign data_o.pc_plus4   = data_i.pc_plus4;
+
+    assign data_o.csr_addr   = data_i.csr_addr;
+    assign data_o.csr_rdata  = data_i.csr_rdata;
+    assign data_o.csr_wdata  = data_i.csr_wdata;
 
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
     assign ctrl_o.wb_sel     = ctrl_i.wb_sel;
-    assign ctrl_o.load       = ctrl_i.load; // WBU 如果不需 load 信号可省
+    assign ctrl_o.load       = ctrl_i.load;
     assign ctrl_o.mul        = ctrl_i.mul;
     assign ctrl_o.div        = ctrl_i.div;
 
+    assign ctrl_o.csr        = ctrl_i.csr;
+    assign ctrl_o.csr_write  = ctrl_i.csr_write;
+
+    assign ctrl_o.sys_ecall  = ctrl_i.sys_ecall;
+    assign ctrl_o.sys_ebreak = ctrl_i.sys_ebreak;
+    assign ctrl_o.sys_mret   = ctrl_i.sys_mret;
+    assign ctrl_o.sys_wfi    = ctrl_i.sys_wfi;
+
+    assign ctrl_o.exc_valid  = ctrl_i.exc_valid;
+    assign ctrl_o.exc_cause  = ctrl_i.exc_cause;
+    assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
 
 endmodule

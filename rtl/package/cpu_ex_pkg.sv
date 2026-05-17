@@ -1,8 +1,8 @@
+`ifndef CPU_EX_PKG_SV
+`define CPU_EX_PKG_SV
+
 package cpu_ex_pkg;
 
-    // ==========================================
-    // EX 到 MEM 的【数据包】 (冲刷时不需要清零)
-    // ==========================================
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
@@ -12,21 +12,21 @@ package cpu_ex_pkg;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
         logic [31:0] pc_plus4;
-        
-        // --- 新增：用于在 MEM 阶段更新预测器的“物证” ---
-        logic        actual_taken;  // 记录：分支实际到底跳没跳
-        logic [31:0] actual_target; // 记录：实际跳去的正确目标地址是什么
-        // ------------------------------------------------
-        logic [31:0] mul_result; // 乘法结果
-        logic [31:0] div_result; // 除法结果
-        logic        mul_valid;  // 乘法结果有效
-        logic        div_valid;  // 除法结果有效
-        
+
+        logic        actual_taken;
+        logic [31:0] actual_target;
+
+        logic [31:0] mul_result;
+        logic [31:0] div_result;
+        logic        mul_valid;
+        logic        div_valid;
+
+        // CSR 在 EX 阶段读旧值、算新值，WB 阶段提交写入
+        logic [11:0] csr_addr;
+        logic [31:0] csr_rdata;
+        logic [31:0] csr_wdata;
     } ex_mem_data_t;
 
-    // ==========================================
-    // EX 到 MEM 的【控制包】 (冲刷时必须清零关键位)
-    // ==========================================
     typedef struct packed {
         logic        exec;
         logic        load;
@@ -40,8 +40,22 @@ package cpu_ex_pkg;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
         logic [2:0]  wb_sel;
-        logic        mul;  // 是否为乘法指令
-        logic        div;  // 是否为除法指令
+        logic        mul;
+        logic        div;
+
+        logic        csr;
+        logic        csr_write;
+
+        logic        sys_ecall;
+        logic        sys_ebreak;
+        logic        sys_mret;
+        logic        sys_wfi;
+
+        logic        exc_valid;
+        logic [31:0] exc_cause;
+        logic [31:0] exc_tval;
     } ex_mem_ctrl_t;
 
 endpackage
+
+`endif // CPU_EX_PKG_SV

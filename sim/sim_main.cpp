@@ -23,25 +23,25 @@ VerilatedVcdC* tfp = nullptr;
 // 【核心探针】：DPI-C 回调函数
 // ====================================================================
 extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata) {
-    if (inst == 0x00000073) { // 发现了 ecall 指令！
-        std::cout << "\n======================================" << std::endl;
-        std::cout << "🎉 ECALL Instruction Encountered!" << std::endl;
+    // if (inst == 0x00000073) { // 发现了 ecall 指令！
+    //     std::cout << "\n======================================" << std::endl;
+    //     std::cout << "🎉 ECALL Instruction Encountered!" << std::endl;
         
-        // 读取 Spike 中的 gp (x3) 寄存器的值作为最终成绩
-        uint32_t gp_val = (uint32_t)spike_cpu->get_state()->XPR[3];
+    //     // 读取 Spike 中的 gp (x3) 寄存器的值作为最终成绩
+    //     uint32_t gp_val = (uint32_t)spike_cpu->get_state()->XPR[3];
         
-        if (gp_val == 1) {
-            std::cout << "✅ [TEST PASSED] Congratulations! All tests cleared!" << std::endl;
-        } else {
-            // 如果跑到 ecall 时 gp 不是 1，说明是从 <fail> 标签过来的
-            std::cout << "❌ [TEST FAILED] Failed at Test Node: " << (gp_val >> 1) << std::endl;
-        }
-        std::cout << "======================================\n" << std::endl;
+    //     if (gp_val == 1) {
+    //         std::cout << "✅ [TEST PASSED] Congratulations! All tests cleared!" << std::endl;
+    //     } else {
+    //         // 如果跑到 ecall 时 gp 不是 1，说明是从 <fail> 标签过来的
+    //         std::cout << "❌ [TEST FAILED] Failed at Test Node: " << (gp_val >> 1) << std::endl;
+    //     }
+    //     std::cout << "======================================\n" << std::endl;
         
-        // 既然测试结束了，保存波形，正常退出进程！
-        if (tfp) { tfp->flush(); tfp->close(); }
-        exit(0); 
-    }
+    //     // 既然测试结束了，保存波形，正常退出进程！
+    //     if (tfp) { tfp->flush(); tfp->close(); }
+    //     exit(0); 
+    // }
     // 华丽的指令执行追踪打印 (极大方便 Debug，终端即波形)
     std::cout << "[Commit " << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
               << "PC: 0x" << std::hex << std::setw(8) << std::setfill('0') << pc 

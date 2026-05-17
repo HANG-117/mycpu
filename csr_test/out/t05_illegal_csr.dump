@@ -1,0 +1,33 @@
+
+out/t05_illegal_csr.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .text:
+
+80000000 <_start>:
+80000000:	00000297          	auipc	t0,0x0
+80000004:	01428293          	addi	t0,t0,20 # 80000014 <trap_entry>
+80000008:	30529073          	csrw	mtvec,t0
+8000000c:	7c0022f3          	csrr	t0,0x7c0
+80000010:	0280006f          	j	80000038 <fail1>
+
+80000014 <trap_entry>:
+80000014:	342022f3          	csrr	t0,mcause
+80000018:	00200313          	li	t1,2
+8000001c:	02629263          	bne	t0,t1,80000040 <fail2>
+80000020:	341022f3          	csrr	t0,mepc
+80000024:	00428293          	addi	t0,t0,4
+80000028:	34129073          	csrw	mepc,t0
+8000002c:	30200073          	mret
+
+80000030 <pass>:
+80000030:	00100f93          	li	t6,1
+80000034:	0000006f          	j	80000034 <pass+0x4>
+
+80000038 <fail1>:
+80000038:	0e100f93          	li	t6,225
+8000003c:	0000006f          	j	8000003c <fail1+0x4>
+
+80000040 <fail2>:
+80000040:	0e200f93          	li	t6,226
+80000044:	0000006f          	j	80000044 <fail2+0x4>

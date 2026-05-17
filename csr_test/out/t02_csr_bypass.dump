@@ -1,0 +1,30 @@
+
+out/t02_csr_bypass.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .text:
+
+80000000 <_start>:
+80000000:	55aa52b7          	lui	t0,0x55aa5
+80000004:	5aa28293          	addi	t0,t0,1450 # 55aa55aa <_start-0x2a55aa56>
+80000008:	34029073          	csrw	mscratch,t0
+8000000c:	34002373          	csrr	t1,mscratch
+80000010:	02531263          	bne	t1,t0,80000034 <fail1>
+80000014:	00f00393          	li	t2,15
+80000018:	34039073          	csrw	mscratch,t2
+8000001c:	34002e73          	csrr	t3,mscratch
+80000020:	001e0e93          	addi	t4,t3,1
+80000024:	01000f13          	li	t5,16
+80000028:	01ee9a63          	bne	t4,t5,8000003c <fail2>
+
+8000002c <pass>:
+8000002c:	00100f93          	li	t6,1
+80000030:	0000006f          	j	80000030 <pass+0x4>
+
+80000034 <fail1>:
+80000034:	0e100f93          	li	t6,225
+80000038:	0000006f          	j	80000038 <fail1+0x4>
+
+8000003c <fail2>:
+8000003c:	0e200f93          	li	t6,226
+80000040:	0000006f          	j	80000040 <fail2+0x4>
