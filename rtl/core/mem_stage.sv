@@ -39,18 +39,36 @@ module mem_stage (
     // ====================================================================
     // 1. 暂停状态机（模拟 BRAM 的1周期读取延迟）
     // ====================================================================
-    logic mem_wait_q;
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) 
-            mem_wait_q <= 1'b0;
-        // 【核心修复】：必须是有效的 Load 指令才触发停顿，防止气泡引发“幽灵停顿”
-        else if (ctrl_i.load && ex_mem_valid_i && !mem_wait_q) 
-            mem_wait_q <= 1'b1;
-        else 
-            mem_wait_q <= 1'b0;
-    end
-    
+logic mem_wait_q;
+    logic [31:0] loaded_pc_q; // 用来记住当前正在等哪条指令
+
     assign mem_stall_o = ctrl_i.load && ex_mem_valid_i && !mem_wait_q;
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            mem_wait_q <= 1'b0;
+            loaded_pc_q <= 32'b0;
+        end 
+        else if (ctrl_i.load && ex_mem_valid_i) begin
+            if (!mem_wait_q) begin
+                // 第一次见到这条 Load 指令，开始等待，并记住它的 PC
+                mem_wait_q <= 1'b1;
+                loaded_pc_q <= data_i.pc;
+            end 
+            else if (data_i.pc == loaded_pc_q) begin
+                // 周期到了，但我一看 PC 还是刚才那条，说明流水线被别的地方卡死了！
+                // 此时继续保持 wait_q 为 1，不报 stall，死死等它走！
+                mem_wait_q <= 1'b1;
+            end 
+            else begin
+                // PC 变了，说明真的是一条全新的 Load 指令来了
+                mem_wait_q <= 1'b0;
+            end
+        end 
+        else begin
+            mem_wait_q <= 1'b0;
+        end
+    end
 
     // ====================================================================
     // 2. 生成内存访问信号
