@@ -192,6 +192,45 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         std::exit(-1);
     }
 
+
+    // ------------------------------------------------------------
+    // riscv-tests / newlib exit syscall detection
+    // 只在 a7 == 93 的 ecall 上退出。
+    // 不要对所有 ecall 都退出，否则会破坏 CSR/trap 测试。
+    // ------------------------------------------------------------
+    if ((uint32_t)inst == 0x00000073 && spike_cpu != nullptr) {
+        uint32_t gp_val = (uint32_t)spike_cpu->get_state()->XPR[3];   // x3/gp
+        uint32_t a0_val = (uint32_t)spike_cpu->get_state()->XPR[10];  // x10/a0
+        uint32_t a7_val = (uint32_t)spike_cpu->get_state()->XPR[17];  // x17/a7
+
+        if (a7_val == 93) {
+            std::cout << "\n========================================\n";
+            std::cout << "[RISCV-TEST EXIT ECALL]\n";
+            std::cout << "gp/x3  = 0x" << std::hex << gp_val << "\n";
+            std::cout << "a0/x10 = 0x" << std::hex << a0_val << "\n";
+            std::cout << "a7/x17 = 0x" << std::hex << a7_val << "\n";
+
+            if (gp_val == 1 && a0_val == 0) {
+                std::cout << "[TEST PASSED]\n";
+                std::cout << "========================================\n";
+                if (tfp) {
+                    tfp->flush();
+                    tfp->close();
+                }
+                exit(0);
+            } else {
+                std::cout << "[TEST FAILED]\n";
+                std::cout << "========================================\n";
+                if (tfp) {
+                    tfp->flush();
+                    tfp->close();
+                }
+                exit(1);
+            }
+        }
+    }
+
+    
     // 4.3 让 Spike 执行一条指令
     spike_cpu->step(1);
     commit_count++;

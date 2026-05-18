@@ -43,8 +43,8 @@ module decoder import cpu_csr_pkg::*; (
     logic [2:0] funct3;
     logic       funct7_bit30;
 
-    assign opcode      = opcode_i[6:0];
-    assign funct3      = opcode_i[14:12];
+    assign opcode       = opcode_i[6:0];
+    assign funct3       = opcode_i[14:12];
     assign funct7_bit30 = opcode_i[30];
 
     wire is_system    = (opcode == 7'b1110011);
@@ -58,6 +58,20 @@ module decoder import cpu_csr_pkg::*; (
     assign sys_ebreak_o = (opcode_i == 32'h0010_0073);
     assign sys_mret_o   = (opcode_i == 32'h3020_0073);
     assign sys_wfi_o    = (opcode_i == 32'h1050_0073);
+
+    // FENCE / FENCE.I compatibility.
+    // 当前 CPU 是单核顺序流水，暂时无乱序/cache一致性/store buffer，
+    // 所以 FENCE / FENCE.I 可以作为合法 no-op 退休。
+    //
+    // fence:   opcode=0001111, funct3=000, rd=x0, rs1=x0
+    //          imm[11:0] 可以包含 fm/pred/succ，例如 0x0ff0000f。
+    // fence.i: 标准编码 0x0000100f，作为 no-op 兼容。
+    wire is_fence = (opcode == 7'b0001111) &&
+                    (funct3 == 3'b000) &&
+                    (opcode_i[11:7]  == 5'b00000) &&
+                    (opcode_i[19:15] == 5'b00000);
+
+    wire is_fence_i = (opcode_i == 32'h0000_100f);
 
     wire is_r_type_alu = (opcode == 7'b0110011);
     wire is_i_type_alu = (opcode == 7'b0010011);
@@ -214,7 +228,15 @@ module decoder import cpu_csr_pkg::*; (
     assign div_signed_o = is_div || is_rem;
     assign div_rem_o    = is_rem || is_remu;
 
-    wire legal_instr = rd_valid_o || store_o || branch_o || sys_ecall_o || sys_ebreak_o || sys_mret_o || sys_wfi_o;
+    wire legal_instr = rd_valid_o ||
+                       store_o ||
+                       branch_o ||
+                       is_fence ||
+                       is_fence_i ||
+                       sys_ecall_o ||
+                       sys_ebreak_o ||
+                       sys_mret_o ||
+                       sys_wfi_o;
 
     always_comb begin
         illegal_instr_o = !legal_instr;

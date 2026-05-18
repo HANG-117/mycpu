@@ -7,6 +7,8 @@ TESTS=(
   t03_csr_ops
   t04_ecall_mret
   t05_illegal_csr
+  t06_mstatus_mret
+  t07_clint_timer_irq
 )
 
 echo "========================================"
@@ -53,19 +55,25 @@ for TEST in "${TESTS[@]}"; do
         continue
     fi
 
-    ../obj_dir/VminiSoc "${ELF}" +hex_file="${HEX}" > "${LOG}" 2>&1
+    if [ "${TEST}" = "t07_clint_timer_irq" ]; then
+        timeout 30s ../obj_dir/VminiSoc "${ELF}" +hex_file="${HEX}" +no_difftest +max_cycles=200000 \
+            > "${LOG}" 2>&1 || true
+    else
+        timeout 30s ../obj_dir/VminiSoc "${ELF}" +hex_file="${HEX}" +max_cycles=200000 \
+            > "${LOG}" 2>&1 || true
+    fi
 
-    if grep -q "Write x31 = 0x00000001" "${LOG}"; then
+    if grep -q "RTL-ONLY TEST PASSED" "${LOG}" || grep -q "Write x31 = 0x00000001" "${LOG}"; then
         echo "[PASS] ${TEST}"
-        grep -n "Write x31" "${LOG}" | tail -5
+        grep -n -E "RTL-ONLY TEST PASSED|Write x31" "${LOG}" | tail -8 || true
         PASS_COUNT=$((PASS_COUNT + 1))
     else
         echo "[FAIL] ${TEST}"
-        echo "Last x31 writes:"
-        grep -n "Write x31" "${LOG}" || true
+        echo "Important lines:"
+        grep -n -iE "RTL-ONLY|Difftest Error|PC Mismatch|Register Data Mismatch|Write x31|fail|trap|mcause|mepc" "${LOG}" || true
         echo
-        echo "Last 30 lines:"
-        tail -30 "${LOG}"
+        echo "Last 40 lines:"
+        tail -40 "${LOG}"
         FAIL_COUNT=$((FAIL_COUNT + 1))
     fi
 done

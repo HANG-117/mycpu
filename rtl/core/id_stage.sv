@@ -5,6 +5,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
     input  logic [31:0] reg_rdata2_i,
     input  logic        if_id_pred_taken_i,
     input  logic [31:0] if_id_pred_target_i,
+    input logic [1:0] current_priv_i,
 
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o
@@ -166,7 +167,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
             id_ctrl_o.exc_tval  = id_instr_i;
         end else if (dec_sys_ecall) begin
             id_ctrl_o.exc_valid = 1'b1;
-            id_ctrl_o.exc_cause = CAUSE_ECALL_M;
+            id_ctrl_o.exc_cause = (current_priv_i == PRIV_U) ? CAUSE_ECALL_U : CAUSE_ECALL_M;
             id_ctrl_o.exc_tval  = 32'b0;
         end else if (dec_sys_ebreak) begin
             id_ctrl_o.exc_valid = 1'b1;

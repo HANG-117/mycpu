@@ -25,7 +25,7 @@ module myCPU(
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
 
-    // 第二阶段：来自 SoC/CLINT/PLIC 的机器态中断输入
+    // CSR：来自 SoC/CLINT/PLIC 的机器态中断输入
     input         irq_soft_i,   // MSIP: machine software interrupt pending
     input         irq_timer_i,  // MTIP: machine timer interrupt pending
     input         irq_ext_i     // MEIP: machine external interrupt pending
@@ -174,7 +174,9 @@ module myCPU(
     logic [31:0] trap_tval;
     logic        trap_mret;
 
-    // 第二阶段：中断源不再在 core 内部 tie 0，改由 SoC 输入。
+    logic [1:0] current_priv;
+
+    // 中断源不再在 core 内部 tie 0，改由 SoC 输入。
     // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
 
     // CSR bypass：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
@@ -205,6 +207,8 @@ module myCPU(
         .csr_we_i       (commit_en && mem_wb_ctrl.csr && mem_wb_ctrl.csr_write && !mem_wb_ctrl.exc_valid),
         .csr_waddr_i    (mem_wb_data.csr_addr),
         .csr_wdata_i    (mem_wb_data.csr_wdata),
+
+        .current_priv_o (current_priv),
 
         .trap_enter_i   (trap_enter),
         .trap_is_irq_i  (trap_is_irq),
@@ -308,7 +312,9 @@ module myCPU(
         .if_id_pred_taken_i  (if_id_pred_taken),
         .if_id_pred_target_i (if_id_data.pred_target),
         .id_data_o           (id_data),
-        .id_ctrl_o           (id_ctrl)
+        .id_ctrl_o           (id_ctrl),
+
+        .current_priv_i      (current_priv)
     );
 
     id_ex_reg u_id_ex_reg(

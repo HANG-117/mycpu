@@ -2,6 +2,40 @@
 `define CPU_CSR_PKG_SV
 
 package cpu_csr_pkg;
+     // Supervisor / compatibility CSR
+    localparam logic [11:0] CSR_SATP      = 12'h180;
+
+    // PMP CSR compatibility stub
+    localparam logic [11:0] CSR_PMPCFG0   = 12'h3A0;
+    localparam logic [11:0] CSR_PMPCFG1   = 12'h3A1;
+    localparam logic [11:0] CSR_PMPCFG2   = 12'h3A2;
+    localparam logic [11:0] CSR_PMPCFG3   = 12'h3A3;
+
+    localparam logic [11:0] CSR_PMPADDR0  = 12'h3B0;
+    localparam logic [11:0] CSR_PMPADDR1  = 12'h3B1;
+    localparam logic [11:0] CSR_PMPADDR2  = 12'h3B2;
+    localparam logic [11:0] CSR_PMPADDR3  = 12'h3B3;
+    localparam logic [11:0] CSR_PMPADDR4  = 12'h3B4;
+    localparam logic [11:0] CSR_PMPADDR5  = 12'h3B5;
+    localparam logic [11:0] CSR_PMPADDR6  = 12'h3B6;
+    localparam logic [11:0] CSR_PMPADDR7  = 12'h3B7;
+    localparam logic [11:0] CSR_PMPADDR8  = 12'h3B8;
+    localparam logic [11:0] CSR_PMPADDR9  = 12'h3B9;
+    localparam logic [11:0] CSR_PMPADDR10 = 12'h3BA;
+    localparam logic [11:0] CSR_PMPADDR11 = 12'h3BB;
+    localparam logic [11:0] CSR_PMPADDR12 = 12'h3BC;
+    localparam logic [11:0] CSR_PMPADDR13 = 12'h3BD;
+    localparam logic [11:0] CSR_PMPADDR14 = 12'h3BE;
+    localparam logic [11:0] CSR_PMPADDR15 = 12'h3BF;
+
+    // T-Head / compatibility CSR used by some riscv-tests startup code
+    localparam logic [11:0] CSR_MNSTATUS  = 12'h744;
+
+    // Machine information CSR
+    localparam logic [11:0] CSR_MVENDORID = 12'hF11;
+    localparam logic [11:0] CSR_MARCHID   = 12'hF12;
+    localparam logic [11:0] CSR_MIMPID    = 12'hF13;
+
 
     // CSR 指令 funct3 编码
     localparam logic [2:0] CSR_OP_NONE = 3'b000;
@@ -21,10 +55,14 @@ package cpu_csr_pkg;
     localparam logic [2:0] WB_SEL_CSR = 3'b101;
 
     // Machine CSR 地址
+    
     localparam logic [11:0] CSR_MSTATUS   = 12'h300;
     localparam logic [11:0] CSR_MISA      = 12'h301;
+    localparam logic [11:0] CSR_MEDELEG   = 12'h302;
+    localparam logic [11:0] CSR_MIDELEG   = 12'h303;
     localparam logic [11:0] CSR_MIE       = 12'h304;
     localparam logic [11:0] CSR_MTVEC     = 12'h305;
+    localparam logic [11:0] CSR_MCOUNTEREN= 12'h306;
 
     localparam logic [11:0] CSR_MSCRATCH  = 12'h340;
     localparam logic [11:0] CSR_MEPC      = 12'h341;
@@ -53,12 +91,16 @@ package cpu_csr_pkg;
     // exception cause
     localparam logic [31:0] CAUSE_ILLEGAL_INSN = 32'd2;
     localparam logic [31:0] CAUSE_BREAKPOINT   = 32'd3;
+    localparam logic [31:0] CAUSE_ECALL_U      = 32'd8;
     localparam logic [31:0] CAUSE_ECALL_M      = 32'd11;
 
     // interrupt cause
     localparam logic [31:0] CAUSE_MSI = 32'd3;
     localparam logic [31:0] CAUSE_MTI = 32'd7;
     localparam logic [31:0] CAUSE_MEI = 32'd11;
+
+    localparam logic [1:0] PRIV_U = 2'b00;
+    localparam logic [1:0] PRIV_M = 2'b11;
 
 endpackage
 
