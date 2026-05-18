@@ -12,6 +12,7 @@ package cpu_mem_pkg;
         logic [31:0] mul_result;
         logic [31:0] div_result;
         logic [31:0] pc_plus4;
+        logic [31:0] next_pc;//应该执行的 PC:普通指令 ：pc + 4 ; taken branch / jump：actual_target
         logic        mul_valid;
         logic        div_valid;
 

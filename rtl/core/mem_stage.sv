@@ -91,7 +91,12 @@ module mem_stage (
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
     assign data_o.mem_result = load_result_w;
+
     assign data_o.pc_plus4   = data_i.pc_plus4;
+    assign data_o.next_pc =
+            ((ctrl_i.branch || ctrl_i.jump) && data_i.actual_taken)
+            ? data_i.actual_target
+            : data_i.pc_plus4;
 
     assign data_o.csr_addr   = data_i.csr_addr;
     assign data_o.csr_rdata  = data_i.csr_rdata;

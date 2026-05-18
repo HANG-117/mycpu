@@ -34,7 +34,11 @@ module perip_bridge(
     input  logic [7:0]   virtual_key_input  ,   
 
     output logic [39:0]  virtual_seg_output ,
-    output logic [31:0]  virtual_led_output
+    output logic [31:0]  virtual_led_output,
+
+    output logic         irq_soft_o,
+    output logic         irq_timer_o,
+    output logic         irq_ext_o
 );
     localparam DRAM_ADDR_START = 32'h8010_0000;
     localparam DRAM_ADDR_END   = 32'h8013_FFFF;
@@ -47,6 +51,8 @@ module perip_bridge(
 
     logic [31:0] LED;
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, dram_rdata;
+    logic [31:0] clint_rdata;
+    logic        clint_hit;
     logic [39:0] seg_output;
 
     // 100MHz 域指令解析逻辑
@@ -114,9 +120,27 @@ module perip_bridge(
         .perip_rdata        (cnt_rdata)        
     );
 
+
+    clint_timer clint_timer_inst (
+        .clk          (clk),
+        .rst          (rst),
+        .bus_addr_i   (perip_addr),
+        .bus_wdata_i  (perip_wdata),
+        .bus_we_i     (perip_wen),
+        .bus_be_i     (perip_be),
+        .bus_rdata_o  (clint_rdata),
+        .bus_hit_o    (clint_hit),
+        .msip_o       (irq_soft_o),
+        .mtip_o       (irq_timer_o)
+    );
+
+    assign irq_ext_o = 1'b0;
+
     // 【核心修复】：用组合逻辑选择器替代按位或，彻底干掉 DEAD_BEEF 等潜在污染
     always_comb begin
-        if (perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END) begin
+        if (clint_hit) begin
+            perip_rdata = clint_rdata;
+        end else if (perip_addr >= DRAM_ADDR_START && perip_addr < DRAM_ADDR_END) begin
             perip_rdata = dram_rdata;
         end else if (perip_addr == CNT_ADDR) begin
             perip_rdata = cnt_rdata;

@@ -14,7 +14,9 @@ TESTS := \
 	t02_csr_bypass \
 	t03_csr_ops \
 	t04_ecall_mret \
-	t05_illegal_csr
+	t05_illegal_csr \
+	t06_mstatus_mret \
+	t07_clint_timer_irq
 
 ELFS  := $(addprefix $(OUT_DIR)/,$(addsuffix .elf,$(TESTS)))
 DUMPS := $(addprefix $(OUT_DIR)/,$(addsuffix .dump,$(TESTS)))
@@ -50,7 +52,7 @@ $(OUT_DIR)/%.hex: $(OUT_DIR)/%.bin bin2hex.py
 
 one:
 	@if [ -z "$(TEST)" ]; then \
-		echo "Usage: make one TEST=t01_mscratch_rw ARCH=rv32im"; \
+		echo "Usage: make one TEST=t07_clint_timer_irq ARCH=rv32im"; \
 		exit 1; \
 	fi
 	$(MAKE) $(OUT_DIR)/$(TEST).elf $(OUT_DIR)/$(TEST).dump $(OUT_DIR)/$(TEST).bin $(OUT_DIR)/$(TEST).hex ARCH=$(ARCH) ABI=$(ABI) CROSS=$(CROSS)

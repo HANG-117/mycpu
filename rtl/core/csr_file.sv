@@ -158,10 +158,14 @@ module csr_file import cpu_csr_pkg::*; (
                 mstatus[MSTATUS_MPIE] <= mstatus[MSTATUS_MIE];
                 mstatus[MSTATUS_MIE]  <= 1'b0;
                 mstatus[MSTATUS_MPP_H:MSTATUS_MPP_L] <= 2'b11;
-            end else if (mret_i) begin
+            end 
+            else if (mret_i) begin
                 mstatus[MSTATUS_MIE]  <= mstatus[MSTATUS_MPIE];
                 mstatus[MSTATUS_MPIE] <= 1'b1;
-                mstatus[MSTATUS_MPP_H:MSTATUS_MPP_L] <= 2'b11;
+
+                // 与 Spike/RISC-V 标准行为对齐：
+                // mret 后清 MPP，避免 mstatus 读出 0x1888，而 Spike 为 0x0088。
+                mstatus[MSTATUS_MPP_H:MSTATUS_MPP_L] <= 2'b00;
             end
         end
     end

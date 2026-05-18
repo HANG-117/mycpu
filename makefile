@@ -18,6 +18,8 @@ HEX_FILE = tests/hex/$(TEST).hex
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc  $(RTL_DIR)/ram 
 # Verilator 顶层文件
 V_TOP_FILE = $(RTL_DIR)/miniSoc.sv
+# 第二阶段新增显式源文件：避免 Verilator 找不到 clint_timer.sv
+V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
 # C++ 裁判文件
 C_SRC      = $(SIM_DIR)/sim_main.cpp
 
@@ -51,11 +53,11 @@ all: build run
 # 仅执行编译
 build: $(SIM_EXEC)
 
-$(SIM_EXEC): $(V_TOP_FILE) $(C_SRC)
+$(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
 	@echo "-------------------------------------------------------"
 	@echo "=> [1/2] Building Verilator Simulation Model..."
 	@echo "-------------------------------------------------------"
-	verilator $(VFLAGS) $(V_TOP_FILE) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
+	verilator $(VFLAGS) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
 
 # 运行仿真
 run: $(SIM_EXEC) 

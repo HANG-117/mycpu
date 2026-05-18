@@ -42,6 +42,10 @@ module student_top#(
     logic        perip_wen;
     logic [3:0]  perip_be;
 
+    logic        irq_soft;
+    logic        irq_timer;
+    logic        irq_ext;
+
     // ============================================================
     // 地址映射逻辑
     // ============================================================
@@ -77,7 +81,10 @@ module student_top#(
         .perip_wen          (perip_wen),
         .perip_be           (perip_be),
         .perip_wdata        (perip_wdata),
-        .perip_rdata        (perip_rdata)
+        .perip_rdata        (perip_rdata),
+        .irq_soft_i         (irq_soft),
+        .irq_timer_i        (irq_timer),
+        .irq_ext_i          (irq_ext)
     );
 
     // --- 仿真用IROM ---
@@ -101,7 +108,10 @@ module student_top#(
         .virtual_sw_input   (virtual_sw),
         .virtual_key_input  (virtual_key),
         .virtual_seg_output (virtual_seg),
-        .virtual_led_output (virtual_led)
+        .virtual_led_output (virtual_led),
+        .irq_soft_o         (irq_soft),
+        .irq_timer_o        (irq_timer),
+        .irq_ext_o          (irq_ext)
     );
 
     // 仿真用：输出当前 PC 和指令

@@ -23,7 +23,12 @@ module myCPU(
     output        perip_wen,
     output [3:0]  perip_be,
     output [31:0] perip_wdata,
-    input  [31:0] perip_rdata
+    input  [31:0] perip_rdata,
+
+    // 第二阶段：来自 SoC/CLINT/PLIC 的机器态中断输入
+    input         irq_soft_i,   // MSIP: machine software interrupt pending
+    input         irq_timer_i,  // MTIP: machine timer interrupt pending
+    input         irq_ext_i     // MEIP: machine external interrupt pending
 );
 
     // ============================================================
@@ -143,6 +148,14 @@ module myCPU(
     assign commit_en = mem_wb_valid && !mem_wb_hold;
 
     // ============================================================
+    // interrupt 返回 PC
+    // ============================================================
+    // 异步中断发生在“指令边界”，mepc 应该是当前提交指令之后
+    // 真正要执行的下一条 PC：普通指令：pc + 4；taken branch / jump：actual_target
+    logic [31:0] commit_next_pc;
+    assign commit_next_pc = mem_wb_data.next_pc;
+
+    // ============================================================
     // CSR / trap 信号
     // ============================================================
     logic [31:0] csr_rdata_raw;
@@ -161,14 +174,8 @@ module myCPU(
     logic [31:0] trap_tval;
     logic        trap_mret;
 
-    // 第一轮暂不接 CLINT/PLIC，所有中断源默认关闭。
-    logic irq_soft_i;
-    logic irq_timer_i;
-    logic irq_ext_i;
-
-    assign irq_soft_i  = 1'b0;
-    assign irq_timer_i = 1'b0;
-    assign irq_ext_i   = 1'b0;
+    // 第二阶段：中断源不再在 core 内部 tie 0，改由 SoC 输入。
+    // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
 
     // CSR bypass：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
     always_comb begin
@@ -222,7 +229,7 @@ module myCPU(
     trap_ctrl u_trap_ctrl (
         .commit_valid_i   (commit_en),
         .commit_pc_i      (mem_wb_data.pc),
-        .commit_next_pc_i (mem_wb_data.pc_plus4),
+        .commit_next_pc_i (commit_next_pc),
 
         .exc_valid_i      (mem_wb_ctrl.exc_valid),
         .exc_cause_i      (mem_wb_ctrl.exc_cause),

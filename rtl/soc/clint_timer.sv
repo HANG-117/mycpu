@@ -1,0 +1,104 @@
+// ============================================================
+// clint_timer.sv
+// Core Local Interruptor subset for RV32 M-mode timer/software IRQ
+//
+// Address map, compatible with common RISC-V CLINT convention:
+//   MSIP      0x0200_0000  32-bit, bit0 valid
+//   MTIMECMP  0x0200_4000  64-bit, low word at +0, high word at +4
+//   MTIME     0x0200_BFF8  64-bit, low word at +0, high word at +4
+//
+// Notes:
+// - mtime increments once per cpu clk in this simple implementation.
+// - mtip_o stays high while mtime >= mtimecmp.
+// - Software clears timer interrupt by writing mtimecmp to a future value.
+// ============================================================
+
+module clint_timer #(
+    parameter logic [31:0] MSIP_ADDR      = 32'h0200_0000,
+    parameter logic [31:0] MTIMECMP_ADDR  = 32'h0200_4000,
+    parameter logic [31:0] MTIME_ADDR     = 32'h0200_BFF8
+)(
+    input  logic        clk,
+    input  logic        rst,
+
+    input  logic [31:0] bus_addr_i,
+    input  logic [31:0] bus_wdata_i,
+    input  logic        bus_we_i,
+    input  logic [3:0]  bus_be_i,
+    output logic [31:0] bus_rdata_o,
+    output logic        bus_hit_o,
+
+    output logic        msip_o,
+    output logic        mtip_o
+);
+
+    logic [63:0] mtime;
+    logic [63:0] mtimecmp;
+    logic        msip;
+
+    logic hit_msip;
+    logic hit_mtimecmp_lo;
+    logic hit_mtimecmp_hi;
+    logic hit_mtime_lo;
+    logic hit_mtime_hi;
+
+    assign hit_msip        = (bus_addr_i == MSIP_ADDR);
+    assign hit_mtimecmp_lo = (bus_addr_i == MTIMECMP_ADDR);
+    assign hit_mtimecmp_hi = (bus_addr_i == MTIMECMP_ADDR + 32'd4);
+    assign hit_mtime_lo    = (bus_addr_i == MTIME_ADDR);
+    assign hit_mtime_hi    = (bus_addr_i == MTIME_ADDR + 32'd4);
+
+    assign bus_hit_o = hit_msip || hit_mtimecmp_lo || hit_mtimecmp_hi || hit_mtime_lo || hit_mtime_hi;
+
+    assign msip_o = msip;
+    assign mtip_o = (mtime >= mtimecmp);
+
+    function automatic [31:0] apply_wstrb32(
+        input [31:0] old_value,
+        input [31:0] new_value,
+        input [3:0]  byte_en
+    );
+        begin
+            apply_wstrb32[7:0]   = byte_en[0] ? new_value[7:0]   : old_value[7:0];
+            apply_wstrb32[15:8]  = byte_en[1] ? new_value[15:8]  : old_value[15:8];
+            apply_wstrb32[23:16] = byte_en[2] ? new_value[23:16] : old_value[23:16];
+            apply_wstrb32[31:24] = byte_en[3] ? new_value[31:24] : old_value[31:24];
+        end
+    endfunction
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            mtime    <= 64'd0;
+            mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
+            msip     <= 1'b0;
+        end else begin
+            mtime <= mtime + 64'd1;
+
+            if (bus_we_i && bus_hit_o) begin
+                if (hit_msip) begin
+                    msip <= bus_wdata_i[0];
+                end else if (hit_mtimecmp_lo) begin
+                    mtimecmp[31:0] <= apply_wstrb32(mtimecmp[31:0], bus_wdata_i, bus_be_i);
+                end else if (hit_mtimecmp_hi) begin
+                    mtimecmp[63:32] <= apply_wstrb32(mtimecmp[63:32], bus_wdata_i, bus_be_i);
+                end else if (hit_mtime_lo) begin
+                    mtime[31:0] <= apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
+                end else if (hit_mtime_hi) begin
+                    mtime[63:32] <= apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
+                end
+            end
+        end
+    end
+
+    always_comb begin
+        unique case (1'b1)
+            hit_msip:        bus_rdata_o = {31'd0, msip};
+            hit_mtimecmp_lo: bus_rdata_o = mtimecmp[31:0];
+            hit_mtimecmp_hi: bus_rdata_o = mtimecmp[63:32];
+            hit_mtime_lo:    bus_rdata_o = mtime[31:0];
+            hit_mtime_hi:    bus_rdata_o = mtime[63:32];
+            default:         bus_rdata_o = 32'd0;
+        endcase
+    end
+
+endmodule
