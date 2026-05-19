@@ -3,12 +3,12 @@
 # ==============================================================================
 
 # --- 1. 基础配置 ---
-TOP_MODULE = miniSoc
+TOP_MODULE = student_top
 RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
-TEST ?= irom
+TEST ?= rv32um-p-mul
 
 ELF_FILE = tests/elf/$(TEST)
 HEX_FILE = tests/hex/$(TEST).hex
@@ -17,7 +17,7 @@ HEX_FILE = tests/hex/$(TEST).hex
 # 包含所有的 SystemVerilog 源码目录
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc  $(RTL_DIR)/ram 
 # Verilator 顶层文件
-V_TOP_FILE = $(RTL_DIR)/miniSoc.sv
+V_TOP_FILE = $(RTL_DIR)/soc/student_top.sv
 # 第二阶段新增显式源文件：避免 Verilator 找不到 clint_timer.sv
 V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
 # C++ 裁判文件

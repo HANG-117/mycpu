@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <optional>
 
-#include "VminiSoc.h"
+#include "Vstudent_top.h"
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
@@ -309,7 +309,7 @@ int main(int argc, char** argv)
     // 创建 RTL 顶层
     // ------------------------------------------------------------
 
-    VminiSoc* top = new VminiSoc();
+    Vstudent_top* top = new Vstudent_top();
 
     tfp = new VerilatedVcdC();
     top->trace(tfp, 99);
@@ -360,14 +360,14 @@ int main(int argc, char** argv)
     // 复位 RTL
     // ------------------------------------------------------------
 
-    top->cpu_rst = 1;
-    top->cpu_clk = 0;
+    top->w_clk_rst = 1;
+    top->w_cpu_clk = 0;
     top->eval();
 
-    top->cpu_clk = 1;
+    top->w_cpu_clk = 1;
     top->eval();
 
-    top->cpu_rst = 0;
+    top->w_clk_rst = 0;
 
     if (no_difftest) {
         std::cout << "RTL-only simulation started...\n";
@@ -382,11 +382,11 @@ int main(int argc, char** argv)
     uint64_t ticks = 0;
 
     while (!Verilated::gotFinish() && ticks < max_cycles) {
-        top->cpu_clk = 0;
+        top->w_cpu_clk = 0;
         top->eval();
         tfp->dump(ticks * 10);
 
-        top->cpu_clk = 1;
+        top->w_cpu_clk = 1;
         top->eval();
         tfp->dump(ticks * 10 + 5);
 

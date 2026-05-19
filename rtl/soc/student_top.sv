@@ -60,7 +60,7 @@ module student_top#(
     // ============================================================
 
     myCPU cpu_inst (
-        .cpu_clk     (cpu_clk),
+        .cpu_clk     (w_cpu_clk),
         .cpu_rst     (safe_cpu_rst),
         .inst_mem_read_addr  (cache_mem_addr),
         .inst_mem_read_req   (cache_mem_req),
@@ -103,6 +103,7 @@ module student_top#(
         .irq_timer_o        (irq_timer),
         .irq_ext_o          (irq_ext)
     );
+    assign cache_mem_ready = 1'b1; // 仿真暂设为 1，代表存储器无延迟
 
 
 endmodule
