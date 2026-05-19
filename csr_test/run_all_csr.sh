@@ -14,7 +14,7 @@ TESTS=(
 echo "========================================"
 echo "[1] Build CSR test programs"
 echo "========================================"
-make ARCH=rv32im
+make ARCH=rv32im_zicsr -j$(nproc) all
 
 echo
 echo "========================================"

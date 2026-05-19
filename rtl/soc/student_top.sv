@@ -20,22 +20,12 @@ module student_top#(
     input  [P_SW_CNT  - 1:0]                    virtual_sw    , // 虚拟开关
 
     output [P_LED_CNT - 1:0]                    virtual_led   , // 虚拟 LED
-    output [P_SEG_CNT - 1:0]                    virtual_seg   , // 虚拟数码管
-    output [31:0]                               virtual_pc    , // IF 阶段 PC（仿真用）
-    output [31:0]                               virtual_instr , // IF 阶段指令（仿真用）
-    output [31:0]                               virtual_wb_pc , // WB 阶段 PC
-    output [31:0]                               virtual_wb_instr, // WB 阶段指令
-    output                                      virtual_wb_valid  // WB 阶段有效
+    output [P_SEG_CNT - 1:0]                    virtual_seg   
 );
 
     // ============================================================
     // 信号声明
     // ============================================================
-
-    // 指令存储器 (IROM) 相关信号
-    logic [31:0] pc;            // CPU 发出的当前 PC 地址
-    logic [11:0] inst_addr;     // 转换后的 BRAM 字地址 (12位对应16KB容量)
-    logic [31:0] instruction;   // BRAM 输出的指令数据
 
     // 外设 (Peripheral) 相关信号
     logic [31:0] perip_addr, perip_wdata, perip_rdata;
@@ -45,13 +35,15 @@ module student_top#(
     logic        irq_soft;
     logic        irq_timer;
     logic        irq_ext;
+    wire [13:0]  cache_mem_addr;   // 块首地址
+    wire         cache_mem_req;    // 读请求
+    wire         cache_mem_ready;  // 存储器就绪
+    wire [127:0] cache_mem_data;   // 128-bit 指令块
 
     // ============================================================
     // 地址映射逻辑
     // ============================================================
 
-    // 16KB = 2^12 * 32bit
-    assign inst_addr = pc[13:2];
 
     // ============================================================
     // 复位同步器
@@ -67,32 +59,30 @@ module student_top#(
     // 模块例化
     // ============================================================
 
-    // --- CPU 核心 (myCPU) ---
-    myCPU Core_cpu (
-        .cpu_rst            (safe_cpu_rst),
-        .cpu_clk            (w_cpu_clk),
-
-        // 指令存储器接口 (IROM Interface)
-        .irom_addr          (pc),
-        .irom_data          (instruction),
-
-        // 访存与外设接口 (DRAM & Peripheral Interface)
-        .perip_addr         (perip_addr),
-        .perip_wen          (perip_wen),
-        .perip_be           (perip_be),
-        .perip_wdata        (perip_wdata),
-        .perip_rdata        (perip_rdata),
-        .irq_soft_i         (irq_soft),
-        .irq_timer_i        (irq_timer),
-        .irq_ext_i          (irq_ext)
+    myCPU cpu_inst (
+        .cpu_clk     (cpu_clk),
+        .cpu_rst     (safe_cpu_rst),
+        .inst_mem_read_addr  (cache_mem_addr),
+        .inst_mem_read_req   (cache_mem_req),
+        .inst_mem_read_ready (cache_mem_ready),
+        .inst_mem_read_data  (cache_mem_data),
+        .perip_addr  (perip_addr),
+        .perip_wen   (perip_wen),
+        .perip_be    (perip_be),
+        .perip_wdata (perip_wdata),
+        .perip_rdata (perip_rdata),
+        .irq_soft_i  (irq_soft),
+        .irq_timer_i (irq_timer),
+        .irq_ext_i   (1'b0)
     );
+
 
     // --- 仿真用IROM ---
     // 异步ROM，深度4096，32位宽
     // 在仿真模式下，通过MEM_FILE参数加载指令文件
-    IROM IROM_inst (
-        .a      (inst_addr),
-        .spo    (instruction)
+     IROM_128bit IROM_inst (
+        .a                  (cache_mem_addr[13:4]), // 块地址
+        .spo                (cache_mem_data)        // 输出 128 位数据
     );
 
     // --- 外设桥接器 (perip_bridge) ---
@@ -114,8 +104,5 @@ module student_top#(
         .irq_ext_o          (irq_ext)
     );
 
-    // 仿真用：输出当前 PC 和指令
-    assign virtual_pc     = pc;
-    assign virtual_instr = instruction;
 
 endmodule

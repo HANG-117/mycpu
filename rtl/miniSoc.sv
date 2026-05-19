@@ -17,7 +17,6 @@ module miniSoc(
     logic        irq_soft;
     logic        irq_timer;
 
-    assign inst_addr = pc[13:2];
     wire [13:0]  cache_mem_addr;   // 块首地址
     wire         cache_mem_req;    // 读请求
     wire         cache_mem_ready;  // 存储器就绪

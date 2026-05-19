@@ -12,6 +12,6 @@ sim/out/
 *.pb
 .Xil/
 vivado*/
-
+tests/logs/*
 riscv-tests/
 obj_dir/

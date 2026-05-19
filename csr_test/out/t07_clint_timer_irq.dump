@@ -35,7 +35,7 @@ Disassembly of section .text:
 80000058 <trap_entry>:
 80000058:	342022f3          	csrr	t0,mcause
 8000005c:	80000337          	lui	t1,0x80000
-80000060:	00730313          	addi	t1,t1,7 # 80000007 <fail2+0xffffff6f>
+80000060:	00730313          	addi	t1,t1,7 # 80000007 <_start+0x7>
 80000064:	02629a63          	bne	t0,t1,80000098 <fail2>
 80000068:	020042b7          	lui	t0,0x2004
 8000006c:	fff00313          	li	t1,-1

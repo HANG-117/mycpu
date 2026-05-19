@@ -8,7 +8,7 @@ RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
-TEST ?= rv32um-p-remu
+TEST ?= irom
 
 ELF_FILE = tests/elf/$(TEST)
 HEX_FILE = tests/hex/$(TEST).hex
@@ -52,6 +52,11 @@ all: build run
 
 # 仅执行编译
 build: $(SIM_EXEC)
+convert:
+	@echo "-------------------------------------------------------"
+	@echo "Convert elf to hex"
+	@echo "-------------------------------------------------------"
+	@python3 tests/convert.py
 
 $(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
 	@echo "-------------------------------------------------------"

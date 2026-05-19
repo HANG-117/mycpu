@@ -1,5 +1,5 @@
 CROSS ?= riscv64-unknown-elf-
-ARCH  ?= rv32im
+ARCH  ?= rv32im_zicsr
 ABI   ?= ilp32
 
 CC      := $(CROSS)gcc

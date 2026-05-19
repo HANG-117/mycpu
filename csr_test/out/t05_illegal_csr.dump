@@ -9,7 +9,7 @@ Disassembly of section .text:
 80000004:	02028293          	addi	t0,t0,32 # 80000020 <trap_entry>
 80000008:	30529073          	csrw	mtvec,t0
 8000000c:	00000413          	li	s0,0
-80000010:	7c0022f3          	csrr	t0,0x7c0
+80000010:	7c0022f3          	.word	0x7c0022f3
 
 80000014 <after_illegal>:
 80000014:	00100293          	li	t0,1

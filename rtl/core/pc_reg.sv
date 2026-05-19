@@ -29,7 +29,11 @@ module pc_reg(
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             pc_curr_o <= 32'h8000_0000;
-        end else if (!stall_i) begin
+        end 
+        else if(redirect_valid_i) begin
+            pc_curr_o <= redirect_target_i;
+        end
+        else if (!stall_i) begin
             pc_curr_o <= next_pc_val;
         end
     end

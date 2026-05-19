@@ -16,7 +16,6 @@ module myCPU(
     input  cpu_clk,
     input  cpu_rst,
 
-
     output [31:0] perip_addr,
     output        perip_wen,
     output [3:0]  perip_be,
@@ -294,7 +293,7 @@ module myCPU(
     );
     cache_controller i_cache (
         .clk            (cpu_clk),
-        .rstn           (cpu_rst),
+        .rstn           (!cpu_rst),
         
         // --- CPU 侧 ---
         .cpu_pc         (pc_curr [13:0]),    // 取低 14 位给 Cache
