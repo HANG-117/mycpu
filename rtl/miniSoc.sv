@@ -18,12 +18,17 @@ module miniSoc(
     logic        irq_timer;
 
     assign inst_addr = pc[13:2];
-
+    wire [13:0]  cache_mem_addr;   // 块首地址
+    wire         cache_mem_req;    // 读请求
+    wire         cache_mem_ready;  // 存储器就绪
+    wire [127:0] cache_mem_data;   // 128-bit 指令块
     myCPU cpu_inst (
         .cpu_clk     (cpu_clk),
-        .cpu_rst     (cpu_rst),
-        .irom_addr   (pc),
-        .irom_data   (instr),
+        .cpu_rst     (safe_cpu_rst),
+        .inst_mem_read_addr  (cache_mem_addr),
+        .inst_mem_read_req   (cache_mem_req),
+        .inst_mem_read_ready (cache_mem_ready),
+        .inst_mem_read_data  (cache_mem_data),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
@@ -34,10 +39,13 @@ module miniSoc(
         .irq_ext_i   (1'b0)
     );
 
-    IROM IROM_inst (
-        .a      (inst_addr),
-        .spo    (instr)
-    );
+    logic safe_cpu_rst;
+    logic rst_sync_d1;
+    always_ff @(posedge cpu_clk) begin
+        rst_sync_d1  <= cpu_rst;
+        safe_cpu_rst <= rst_sync_d1;
+    end
+
 
     // 仿真 miniSoc 原本把所有数据访存都交给 dram_driver。
     // 第二阶段仅在访问 CLINT 地址时劫持到 clint_timer，避免破坏原有测试地址映射。
@@ -64,5 +72,13 @@ module miniSoc(
     );
 
     assign perip_rdata = clint_hit ? clint_rdata : dram_rdata;
+
+    assign cache_mem_ready = 1'b1; // 仿真暂设为 1，代表存储器无延迟
+
+    // 假设你重新生成了一个 128-bit 宽度的 IROM
+    IROM_128bit IROM_inst (
+        .a                  (cache_mem_addr[13:4]), // 块地址
+        .spo                (cache_mem_data)        // 输出 128 位数据
+    );
 
 endmodule
