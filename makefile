@@ -8,7 +8,7 @@ RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
-TEST ?= rv32um-p-mul
+TEST ?= pipeline
 
 ELF_FILE = tests/elf/$(TEST)
 HEX_FILE = tests/hex/$(TEST).hex
@@ -45,18 +45,14 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 # ==============================================================================
 # 构建目标 (Targets)
 # ==============================================================================
-.PHONY: all build run clean
+.PHONY: all build run clean 
 
 # 默认目标：先编译，再运行
 all: build run
 
 # 仅执行编译
 build: $(SIM_EXEC)
-convert:
-	@echo "-------------------------------------------------------"
-	@echo "Convert elf to hex"
-	@echo "-------------------------------------------------------"
-	@python3 tests/convert.py
+
 
 $(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
 	@echo "-------------------------------------------------------"
@@ -77,3 +73,5 @@ clean:
 	@echo "=> Cleaning up..."
 	rm -rf $(OBJ_DIR)
 	rm -f wave.vcd
+	rm -f tests/logs/*
+	rm -f tests/hex/*.hex

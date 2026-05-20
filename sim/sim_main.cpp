@@ -273,7 +273,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
 
     std::string elf_file_path;
-    uint64_t max_cycles = 100000;
+    uint64_t max_cycles = 10000000;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];

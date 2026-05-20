@@ -72,7 +72,7 @@ module ex_stage(
     );
 
     assign data_o.mul_valid = mul_valid_out;
-    assign mul_stall_o = mul_valid_in && !mul_ready;
+    assign mul_stall_o = mul_valid_in && !mul_valid_out;
 
     logic div_valid_in;
     logic div_ready;

@@ -15,3 +15,6 @@ vivado*/
 tests/logs/*
 riscv-tests/
 obj_dir/
+tests/dump/
+tests/elf/
+tests/bin/
