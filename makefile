@@ -45,13 +45,19 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 # ==============================================================================
 # 构建目标 (Targets)
 # ==============================================================================
-.PHONY: all build run clean 
+.PHONY: all build run clean run_all prepare_tests
 
 # 默认目标：先编译，再运行
 all: build run
 
+prepare_tests:
+	@echo "-------------------------------------------------------"
+	@echo "=> [0/2] Preparing test files (running scripts)..."
+	@echo "-------------------------------------------------------"
+	@cd tests && bash build_c_tests.sh
+	@cd tests && python3 convert_all.py
 # 仅执行编译
-build: $(SIM_EXEC)
+build: prepare_tests $(SIM_EXEC)
 
 
 $(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
@@ -61,12 +67,15 @@ $(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
 	verilator $(VFLAGS) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
 
 # 运行仿真
-run: $(SIM_EXEC) 
+run: build $(SIM_EXEC) 
 	@echo "-------------------------------------------------------"
 	@echo "=> [2/2] Running Difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
 	# 执行时，按我们 C++ 里的约定传入参数
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE)
+
+run_all:
+	@python3 run_all.py
 
 # 清理编译生成的文件
 clean:

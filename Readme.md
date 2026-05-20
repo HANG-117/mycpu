@@ -1,4 +1,8 @@
 # MyCPU Project
+##使用说明
+  make run 直接运行单个测试
+  make run_all 运行所有测试
+
 
 ## 项目结构
 
