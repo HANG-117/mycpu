@@ -124,14 +124,6 @@ module control
             ID_EX_flush  = base_flush.ID_EX_flush;
             EX_MEM_flush = base_flush.EX_MEM_flush;
             MEM_WB_flush = 1'b0;
-        end 
-        else if (if_stall) begin
-            IF_ID_flush  = 1'b1;
-            ID_EX_flush  = 1'b0;
-            EX_MEM_flush = 1'b0;
-            MEM_WB_flush = 1'b0;
-        end else begin
-            {IF_ID_flush, ID_EX_flush, EX_MEM_flush, MEM_WB_flush} = 4'b0000;
         end
     end
 
