@@ -22,12 +22,11 @@ module ex_stage(
 
     input  logic ready_i,
     output logic mul_stall_o,
-    output logic div_stall_o,
-
-    output ex_mispredict_o,
-    output logic [31:0] ex_recovery_pc_o
+    output logic div_stall_o
 );
     logic [31:0] ex_alu_rs1_o, ex_alu_rs2_o;
+    logic        ex_mispredict;
+    logic [31:0] ex_recovery_pc;
 
     always_comb begin
         case (ctrl_i.alu_rs1_sel)
@@ -103,11 +102,14 @@ module ex_stage(
         .ctrl_i        (ctrl_i),
         .rs1_val_i     (ex_alu_rs1_o),
         .rs2_val_i     (ex_alu_rs2_o),
-        .mispredict    (ex_mispredict_o),
-        .recovery_pc   (ex_recovery_pc_o),
+        .mispredict    (ex_mispredict),
+        .recovery_pc   (ex_recovery_pc),
         .actual_taken  (data_o.actual_taken),
         .actual_target (data_o.actual_target)
     );
+
+    assign data_o.mispredict  = ex_mispredict;
+    assign data_o.recovery_pc = ex_recovery_pc;
 
     logic [31:0] csr_src;
     logic [31:0] csr_wdata;

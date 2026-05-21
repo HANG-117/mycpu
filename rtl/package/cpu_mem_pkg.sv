@@ -1,6 +1,3 @@
-`ifndef CPU_MEM_PKG_SV
-`define CPU_MEM_PKG_SV
-
 package cpu_mem_pkg;
 
     typedef struct packed {
@@ -42,5 +39,3 @@ package cpu_mem_pkg;
     } mem_wb_ctrl_t;
 
 endpackage
-
-`endif // CPU_MEM_PKG_SV

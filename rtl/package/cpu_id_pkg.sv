@@ -1,6 +1,3 @@
-`ifndef CPU_ID_PKG_SV
-`define CPU_ID_PKG_SV
-
 package cpu_id_pkg;
 
     typedef struct packed {
@@ -62,5 +59,3 @@ package cpu_id_pkg;
     } id_ex_ctrl_t;
 
 endpackage
-
-`endif // CPU_ID_PKG_SV

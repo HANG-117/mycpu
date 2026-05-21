@@ -14,28 +14,22 @@ module pc_reg(
     output logic [31:0] pc_curr_o
 );
 
-    logic [31:0] next_pc_val;
-
-    always_comb begin
-        if (redirect_valid_i) begin
-            next_pc_val = redirect_target_i;
-        end else if (if_pred_taken_i) begin
-            next_pc_val = if_pred_target_i;
-        end else begin
-            next_pc_val = pc_curr_o + 32'd4;
-        end
-    end
-
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             pc_curr_o <= 32'h8000_0000;
-        end 
-        else if(redirect_valid_i) begin
+        end else if (redirect_valid_i) begin
+            // redirect 优先级必须高于 stall
+            // trap/mret/branch recovery 不能被 icache stall 卡住
             pc_curr_o <= redirect_target_i;
+        end else if (!stall_i) begin
+            if (if_pred_taken_i) begin
+                pc_curr_o <= if_pred_target_i;
+            end else begin
+                pc_curr_o <= pc_curr_o + 32'd4;
+            end
         end
-        else if (!stall_i) begin
-            pc_curr_o <= next_pc_val;
-        end
+        // stall_i == 1 时不写 pc_curr_o
+        // 让 Vivado 推断成 CE，而不是 D 端自反馈 mux
     end
 
 endmodule

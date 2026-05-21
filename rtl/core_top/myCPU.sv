@@ -1,17 +1,3 @@
-`include "cpu_csr_pkg.sv"
-`include "cpu_if_pkg.sv"
-`include "cpu_id_pkg.sv"
-`include "cpu_ex_pkg.sv"
-`include "cpu_mem_pkg.sv"
-`include "cpu_ctrl_pkg.sv"
-
-import cpu_csr_pkg::*;
-import cpu_ctrl_pkg::*;
-import cpu_if_pkg::*;
-import cpu_id_pkg::*;
-import cpu_ex_pkg::*;
-import cpu_mem_pkg::*;
-
 module myCPU(
     input  cpu_clk,
     input  cpu_rst,
@@ -31,6 +17,13 @@ module myCPU(
     input  wire         inst_mem_read_ready,
     input  wire [127:0] inst_mem_read_data
 );
+
+    import cpu_csr_pkg::*;
+    import cpu_ctrl_pkg::*;
+    import cpu_if_pkg::*;
+    import cpu_id_pkg::*;
+    import cpu_ex_pkg::*;
+    import cpu_mem_pkg::*;
 
     // ============================================================
     // IF 阶段
@@ -112,8 +105,11 @@ module myCPU(
     // ============================================================
     // 分支恢复
     // ============================================================
-    logic        ex_mispredict;
-    logic [31:0] ex_recovery_pc;
+    logic        mem_mispredict;
+    logic [31:0] mem_recovery_pc;
+
+    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict;
+    assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
     // 转发
@@ -136,12 +132,13 @@ module myCPU(
         redirect_valid  = 1'b0;
         redirect_target = 32'b0;
 
+        // trap/mret 仍然最高优先级
         if (trap_redirect_valid) begin
             redirect_valid  = 1'b1;
             redirect_target = trap_redirect_pc;
-        end else if (ex_mispredict) begin
+        end else if (mem_mispredict) begin
             redirect_valid  = 1'b1;
-            redirect_target = ex_recovery_pc;
+            redirect_target = mem_recovery_pc;
         end
     end
 
@@ -149,8 +146,10 @@ module myCPU(
     // commit / retirement
     // ============================================================
     logic commit_en;
-    assign commit_en = mem_wb_valid && !mem_wb_hold;
+    logic commit_stall;
 
+    assign commit_stall = mem_stall_w || mul_stall || div_stall;
+    assign commit_en    = mem_wb_valid && !commit_stall;
     // ============================================================
     // interrupt 返回 PC
     // ============================================================
@@ -367,9 +366,7 @@ module myCPU(
         .mul_stall_o            (mul_stall),
         .div_stall_o            (div_stall),
         .data_o                 (ex_data),
-        .ctrl_o                 (ex_ctrl),
-        .ex_mispredict_o        (ex_mispredict),
-        .ex_recovery_pc_o       (ex_recovery_pc)
+        .ctrl_o                 (ex_ctrl)
     );
 
     ex_mem_reg u_ex_mem_reg(
@@ -501,7 +498,7 @@ module myCPU(
         .EX_MEM_RegWrite (shadow_ex_mem_rd_valid),
         .MEM_WB_RegWrite (shadow_mem_wb_rd_valid),
 
-        .EX_Mispredict   (ex_mispredict),
+        .redirect_mispredict_i (mem_mispredict),
         .lsu_stall       (mem_stall_w),
         .mul_stall       (mul_stall),
         .div_stall       (div_stall),
@@ -529,6 +526,9 @@ module myCPU(
         .fwd_rs1_val     (fwd_rs1_val),
         .fwd_rs2_val     (fwd_rs2_val)
     );
+
+    `ifndef SYNTHESIS
+    // synthesis translate_off
 
     import "DPI-C" function void difftest_step(
         input int pc,
@@ -566,4 +566,8 @@ module myCPU(
             );
         end
     end
+
+    // synthesis translate_on
+    `endif
+
 endmodule

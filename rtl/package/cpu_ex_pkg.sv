@@ -1,6 +1,3 @@
-`ifndef CPU_EX_PKG_SV
-`define CPU_EX_PKG_SV
-
 package cpu_ex_pkg;
 
     typedef struct packed {
@@ -15,6 +12,10 @@ package cpu_ex_pkg;
 
         logic        actual_taken;
         logic [31:0] actual_target;
+ 
+        // EX 阶段产生，EX/MEM 寄存后用于 PC redirect
+        logic        mispredict;
+        logic [31:0] recovery_pc;
 
         logic [31:0] mul_result;
         logic [31:0] div_result;
@@ -25,6 +26,7 @@ package cpu_ex_pkg;
         logic [11:0] csr_addr;
         logic [31:0] csr_rdata;
         logic [31:0] csr_wdata;
+
     } ex_mem_data_t;
 
     typedef struct packed {
@@ -58,4 +60,3 @@ package cpu_ex_pkg;
 
 endpackage
 
-`endif // CPU_EX_PKG_SV

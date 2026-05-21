@@ -1,6 +1,3 @@
-`ifndef CPU_CTRL_PKG_SV
-`define CPU_CTRL_PKG_SV
-
 package cpu_ctrl_pkg;
 
     typedef struct packed {
@@ -24,4 +21,3 @@ package cpu_ctrl_pkg;
 
 endpackage
 
-`endif // CPU_CTRL_PKG_SV

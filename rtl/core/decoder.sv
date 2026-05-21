@@ -3,9 +3,8 @@
 //-----------------------------------------------------------------
 
 `include "core_defs.sv"
-`include "cpu_csr_pkg.sv"
 
-module decoder import cpu_csr_pkg::*; (
+module decoder(
     input  [31:0]                opcode_i,
     output                       exec_o,
     output                       load_o,
@@ -38,6 +37,8 @@ module decoder import cpu_csr_pkg::*; (
     output logic                 sys_wfi_o,
     output logic                 illegal_instr_o
 );
+
+    import cpu_csr_pkg::*;
 
     logic [6:0] opcode;
     logic [2:0] funct3;

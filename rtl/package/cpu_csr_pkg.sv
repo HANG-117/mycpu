@@ -1,6 +1,3 @@
-`ifndef CPU_CSR_PKG_SV
-`define CPU_CSR_PKG_SV
-
 package cpu_csr_pkg;
      // Supervisor / compatibility CSR
     localparam logic [11:0] CSR_SATP      = 12'h180;
@@ -103,5 +100,3 @@ package cpu_csr_pkg;
     localparam logic [1:0] PRIV_M = 2'b11;
 
 endpackage
-
-`endif // CPU_CSR_PKG_SV
