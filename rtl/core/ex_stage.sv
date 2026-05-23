@@ -1,6 +1,7 @@
 import cpu_id_pkg::*;
 import cpu_ex_pkg::*;
 import cpu_csr_pkg::*;
+import cpu_ctrl_pkg::*;
 
 module ex_stage(
     input clk,
@@ -13,6 +14,11 @@ module ex_stage(
     input logic [31:0] ex_rs1_val_i,
     input logic [31:0] ex_rs2_val_i,
 
+    input fwd_ctrl_t    fwd_ctrl_i,
+    input ex_mem_data_t fwd_ex_mem_data_i,
+    input ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
+    input logic [31:0]  wb_wdata_i,
+
     // CSR 文件异步读结果；myCPU 顶层会做 CSR bypass
     input logic [31:0] csr_rdata_i,
     input logic        csr_illegal_i,
@@ -24,19 +30,51 @@ module ex_stage(
     output logic mul_stall_o,
     output logic div_stall_o
 );
+    logic [31:0] ex_rs1_val;
+    logic [31:0] ex_rs2_val;
+    logic [31:0] ex_mem_forward_val;
+
     logic [31:0] ex_alu_rs1_o, ex_alu_rs2_o;
     logic        ex_mispredict;
     logic [31:0] ex_recovery_pc;
 
     always_comb begin
+        unique case (fwd_ex_mem_ctrl_i.wb_sel)
+            3'b000:  ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+            3'b010:  ex_mem_forward_val = fwd_ex_mem_data_i.pc_plus4;
+            3'b011:  ex_mem_forward_val = fwd_ex_mem_data_i.mul_result;
+            3'b100:  ex_mem_forward_val = fwd_ex_mem_data_i.div_result;
+            3'b101:  ex_mem_forward_val = fwd_ex_mem_data_i.csr_rdata;
+            default: ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+        endcase
+    end
+
+    always_comb begin
+        ex_rs1_val = ex_rs1_val_i;
+        ex_rs2_val = ex_rs2_val_i;
+
+        unique case (fwd_ctrl_i.ForwardA)
+            2'b10:   ex_rs1_val = ex_mem_forward_val;
+            2'b01:   ex_rs1_val = wb_wdata_i;
+            default: ex_rs1_val = ex_rs1_val_i;
+        endcase
+
+        unique case (fwd_ctrl_i.ForwardB)
+            2'b10:   ex_rs2_val = ex_mem_forward_val;
+            2'b01:   ex_rs2_val = wb_wdata_i;
+            default: ex_rs2_val = ex_rs2_val_i;
+        endcase
+    end
+
+    always_comb begin
         case (ctrl_i.alu_rs1_sel)
-            1'b0: ex_alu_rs1_o = ex_rs1_val_i;
+            1'b0: ex_alu_rs1_o = ex_rs1_val;
             1'b1: ex_alu_rs1_o = data_i.pc;
             default: ex_alu_rs1_o = 32'b0;
         endcase
 
         case (ctrl_i.alu_rs2_sel)
-            1'b0: ex_alu_rs2_o = ex_rs2_val_i;
+            1'b0: ex_alu_rs2_o = ex_rs2_val;
             1'b1: ex_alu_rs2_o = data_i.imm;
             default: ex_alu_rs2_o = 32'b0;
         endcase
@@ -60,8 +98,8 @@ module ex_stage(
         .rst(rst),
         .valid_i(mul_valid_in),
         .ready_i(ready_i),
-        .rs1_val_i(ex_rs1_val_i),
-        .rs2_val_i(ex_rs2_val_i),
+        .rs1_val_i(ex_rs1_val),
+        .rs2_val_i(ex_rs2_val),
         .rs1_signed_i(ctrl_i.mul_rs1_sign),
         .rs2_signed_i(ctrl_i.mul_rs2_sign),
         .sel_high_i(ctrl_i.mul_sel_hign),
@@ -84,8 +122,8 @@ module ex_stage(
         .rst(rst),
         .valid_i(div_valid_in),
         .ready_i(ready_i),
-        .dividend_i(ex_rs1_val_i),
-        .divisor_i(ex_rs2_val_i),
+        .dividend_i(ex_rs1_val),
+        .divisor_i(ex_rs2_val),
         .is_signed_i(ctrl_i.div_signed),
         .is_rem_i(ctrl_i.div_rem),
         .valid_o(div_valid_out),
@@ -116,7 +154,7 @@ module ex_stage(
     logic        csr_write;
 
     always_comb begin
-        csr_src   = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val_i;
+        csr_src = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val;
         csr_wdata = csr_rdata_i;
         csr_write = 1'b0;
 
@@ -152,8 +190,8 @@ module ex_stage(
     assign data_o.instr     = data_i.instr;
     assign data_o.rd        = data_i.rd;
     assign data_o.imm       = data_i.imm;
-    assign data_o.rs2_val   = ex_rs2_val_i;
-    assign data_o.rs1_val   = ex_rs1_val_i;
+    assign data_o.rs2_val   = ex_rs2_val;
+    assign data_o.rs1_val   = ex_rs1_val;
     assign data_o.pc_plus4  = data_i.pc_plus4;
 
     assign data_o.csr_addr  = data_i.csr_addr;

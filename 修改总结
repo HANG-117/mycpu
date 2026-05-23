@@ -1,0 +1,47 @@
+1. PC 重定向从 EX 推迟到 MEM
+
+切断 EX→PC 长组合路径，MEM 阶段再重定向
+
+涉及文件：cpu_ex_pkg.sv、ex_stage.sv、myCPU.sv、control.sv
+
+效果：时序显著改善
+
+2. 修复 commit_en 依赖循环
+
+commit_en 不再依赖 mem_wb_hold，改用全局 commit_stall
+
+涉及文件：myCPU.sv
+
+效果：消除组合时序环
+
+3. CLINT 中断路径寄存化
+
+mtip_o 寄存一拍（mtime >= mtimecmp）
+
+涉及文件：clint_timer.sv
+
+效果：切断跨模块长路径，中断响应晚一拍可接受
+
+4. forwarding 数据 mux 移至 ex_stage
+
+control.sv 仅输出选择信号，ex_stage.sv 内完成 32 位数据 mux
+
+涉及文件：control.sv、ex_stage.sv、myCPU.sv
+
+效果：清理数据通路，为拆分 EX 做准备
+
+5. 保留与回退
+
+保留：上述 1~4 项
+
+回退：MEM 多等一拍 / MEM2-lite 改造（导致 LUT 暴涨）
+
+当前 worst path：BRAM/perip_rdata → mem_stage load → MEM/WB，WNS ≈ -0.7ns
+
+6. 当前结论
+
+已完成本质优化：PC 重定向寄存化 + EX 数据选择内聚
+
+下一瓶颈在 MEM/load 路径，需拆分 MEM1/MEM2 而非继续拆 EX
+
+长期方向：IF → ID → EX1(forwarding/operand) → EX2(ALU/branch/mul-div) → MEM1(访存发起) → MEM2(读数据/对齐) → WB/COMMIT

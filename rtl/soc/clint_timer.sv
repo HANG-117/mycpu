@@ -35,6 +35,11 @@ module clint_timer #(
     logic [63:0] mtime;
     logic [63:0] mtimecmp;
     logic        msip;
+    logic        mtip;
+
+    logic [63:0] mtime_next;
+    logic [63:0] mtimecmp_next;
+    logic        msip_next;
 
     logic hit_msip;
     logic hit_mtimecmp_lo;
@@ -51,7 +56,7 @@ module clint_timer #(
     assign bus_hit_o = hit_msip || hit_mtimecmp_lo || hit_mtimecmp_hi || hit_mtime_lo || hit_mtime_hi;
 
     assign msip_o = msip;
-    assign mtip_o = (mtime >= mtimecmp);
+    assign mtip_o = mtip;
 
     function automatic [31:0] apply_wstrb32(
         input [31:0] old_value,
@@ -66,27 +71,40 @@ module clint_timer #(
         end
     endfunction
 
+    always_comb begin
+        mtime_next    = mtime + 64'd1;
+        mtimecmp_next = mtimecmp;
+        msip_next     = msip;
+
+        if (bus_we_i && bus_hit_o) begin
+            if (hit_msip) begin
+                msip_next = bus_wdata_i[0];
+            end else if (hit_mtimecmp_lo) begin
+                mtimecmp_next[31:0] = apply_wstrb32(mtimecmp[31:0], bus_wdata_i, bus_be_i);
+            end else if (hit_mtimecmp_hi) begin
+                mtimecmp_next[63:32] = apply_wstrb32(mtimecmp[63:32], bus_wdata_i, bus_be_i);
+            end else if (hit_mtime_lo) begin
+                mtime_next[31:0] = apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
+            end else if (hit_mtime_hi) begin
+                mtime_next[63:32] = apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
+            end
+        end
+    end
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             mtime    <= 64'd0;
             mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
             msip     <= 1'b0;
+            mtip     <= 1'b0;
         end else begin
-            mtime <= mtime + 64'd1;
+            mtime    <= mtime_next;
+            mtimecmp <= mtimecmp_next;
+            msip     <= msip_next;
 
-            if (bus_we_i && bus_hit_o) begin
-                if (hit_msip) begin
-                    msip <= bus_wdata_i[0];
-                end else if (hit_mtimecmp_lo) begin
-                    mtimecmp[31:0] <= apply_wstrb32(mtimecmp[31:0], bus_wdata_i, bus_be_i);
-                end else if (hit_mtimecmp_hi) begin
-                    mtimecmp[63:32] <= apply_wstrb32(mtimecmp[63:32], bus_wdata_i, bus_be_i);
-                end else if (hit_mtime_lo) begin
-                    mtime[31:0] <= apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
-                end else if (hit_mtime_hi) begin
-                    mtime[63:32] <= apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
-                end
-            end
+            // 用 next-state 计算 MTIP。
+            // 这样写 mtimecmp 后，mtip 能按更新后的 mtimecmp 尽快变化。
+            mtip <= (mtime_next >= mtimecmp_next);
         end
     end
 
@@ -102,3 +120,4 @@ module clint_timer #(
     end
 
 endmodule
+

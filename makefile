@@ -20,6 +20,11 @@ V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/s
 V_TOP_FILE = $(RTL_DIR)/soc/student_top.sv
 # 第二阶段新增显式源文件：避免 Verilator 找不到 clint_timer.sv
 V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
+
+# Verilator 需要显式把 package 文件放在顶层文件之前编译；
+# -I 只负责搜索 include / 头文件，不会自动编译 package。
+V_PKG_FILES = $(sort $(wildcard $(RTL_DIR)/package/*.sv))
+
 # C++ 裁判文件
 C_SRC      = $(SIM_DIR)/sim_main.cpp
 
@@ -36,6 +41,7 @@ VFLAGS += --top-module $(TOP_MODULE)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))  # 告诉 Verilator 去哪里找 include 或 package 文件
 VFLAGS += -Wno-fatal                      # 忽略一些不致命的警告（初期很有用）
 VFLAGS += --trace                       # 可选：如果你之后需要生成波形图查看，取消注释这行
+VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 
 # GCC (C++) 参数
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
@@ -45,7 +51,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 # ==============================================================================
 # 构建目标 (Targets)
 # ==============================================================================
-.PHONY: all build run clean run_all prepare_tests
+.PHONY: all build sim run run_t08 clean run_all prepare_tests
 
 # 默认目标：先编译，再运行
 all: build run
@@ -56,15 +62,17 @@ prepare_tests:
 	@echo "-------------------------------------------------------"
 	@cd tests && bash build_c_tests.sh
 	@cd tests && python3 convert_all.py
-# 仅执行编译
+# 仅执行编译：完整 build 会先准备 tests，再编译仿真器
 build: prepare_tests $(SIM_EXEC)
 
+# 只编译 Verilator 仿真器，不重新准备 tests，方便单测 csr_test/out/*.hex
+sim: $(SIM_EXEC)
 
-$(SIM_EXEC): $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
+$(SIM_EXEC): $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC)
 	@echo "-------------------------------------------------------"
 	@echo "=> [1/2] Building Verilator Simulation Model..."
 	@echo "-------------------------------------------------------"
-	verilator $(VFLAGS) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
+	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
 
 # 运行仿真
 run: build $(SIM_EXEC) 

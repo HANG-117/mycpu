@@ -114,7 +114,7 @@ module myCPU(
     // ============================================================
     // 转发
     // ============================================================
-    logic [31:0] fwd_rs1_val, fwd_rs2_val;
+    fwd_ctrl_t fwd_ctrl;
 
     logic mul_stall;
     logic div_stall;
@@ -356,8 +356,13 @@ module myCPU(
         .data_i                 (id_ex_data),
         .ctrl_i                 (id_ex_ctrl),
         .valid_i                (id_ex_valid),
-        .ex_rs1_val_i           (fwd_rs1_val),
-        .ex_rs2_val_i           (fwd_rs2_val),
+        .ex_rs1_val_i           (id_ex_data.rs1_val),
+        .ex_rs2_val_i           (id_ex_data.rs2_val),
+
+        .fwd_ctrl_i             (fwd_ctrl),
+        .fwd_ex_mem_data_i      (ex_mem_data),
+        .fwd_ex_mem_ctrl_i      (ex_mem_ctrl),
+        .wb_wdata_i             (wb_rd_wdata),
 
         .csr_rdata_i            (csr_rdata_bypass),
         .csr_illegal_i          (csr_illegal_raw),
@@ -491,9 +496,6 @@ module myCPU(
         .EX_MEM_rd       (shadow_ex_mem_rd),
         .MEM_WB_rd       (shadow_mem_wb_rd),
 
-        .ex_mem_data     (ex_mem_data),
-        .ex_mem_ctrl     (ex_mem_ctrl),
-
         .ID_EX_MemRead   (id_ex_ctrl.load),
         .EX_MEM_RegWrite (shadow_ex_mem_rd_valid),
         .MEM_WB_RegWrite (shadow_mem_wb_rd_valid),
@@ -510,10 +512,6 @@ module myCPU(
         .EX_MEM_Valid    (ex_mem_valid),
         .MEM_WB_Valid    (mem_wb_valid),
 
-        .rs1_val         (id_ex_data.rs1_val),
-        .rs2_val         (id_ex_data.rs2_val),
-        .wb_wdata        (wb_rd_wdata),
-
         .PC_hold         (pc_hold),
         .IF_ID_hold      (if_id_hold),
         .ID_EX_hold      (id_ex_hold),
@@ -523,12 +521,10 @@ module myCPU(
         .IF_ID_flush     (if_id_flush),
         .EX_MEM_flush    (ex_mem_flush),
         .MEM_WB_flush    (mem_wb_flush),
-        .fwd_rs1_val     (fwd_rs1_val),
-        .fwd_rs2_val     (fwd_rs2_val)
+        .fwd_ctrl_o      (fwd_ctrl)
     );
 
-    `ifndef SYNTHESIS
-    // synthesis translate_off
+    `ifdef ENABLE_DIFFTEST
 
     import "DPI-C" function void difftest_step(
         input int pc,
@@ -567,7 +563,23 @@ module myCPU(
         end
     end
 
-    // synthesis translate_on
-    `endif
+`endif
+
+`ifdef VIVADO_SIM_DEBUG
+
+always_ff @(posedge cpu_clk) begin
+    if (commit_en) begin
+        $display(
+            "[Commit] PC=0x%08x INST=0x%08x rd_wen=%0b rd=%0d wdata=0x%08x",
+            mem_wb_data.pc,
+            mem_wb_data.instr,
+            wb_rd_wen,
+            wb_rd_addr,
+            wb_rd_wdata
+        );
+    end
+end
+
+`endif
 
 endmodule

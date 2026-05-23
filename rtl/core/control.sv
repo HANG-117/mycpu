@@ -6,9 +6,6 @@ module control
     input  [4:0] ID_EX_rs1, ID_EX_rs2,
     input  [4:0] ID_EX_rd, EX_MEM_rd, MEM_WB_rd,
 
-    input  ex_mem_data_t ex_mem_data,
-    input  ex_mem_ctrl_t ex_mem_ctrl,
-
     input  ID_EX_MemRead,
     input  EX_MEM_RegWrite,
     input  MEM_WB_RegWrite,
@@ -26,10 +23,6 @@ module control
     input  EX_MEM_Valid,
     input  MEM_WB_Valid,
 
-    input  [31:0] rs1_val,
-    input  [31:0] rs2_val,
-    input  [31:0] wb_wdata,
-
     output reg PC_hold,
     output reg IF_ID_hold,
     output reg ID_EX_hold,
@@ -41,11 +34,9 @@ module control
     output reg EX_MEM_flush,
     output reg MEM_WB_flush,
 
-    output reg [31:0] fwd_rs1_val,
-    output reg [31:0] fwd_rs2_val
+    output fwd_ctrl_t fwd_ctrl_o
 );
 
-    fwd_ctrl_t   fwd_ctrl;
     stall_ctrl_t stall_ctrl;
     flush_ctrl_t base_flush;
     flush_ctrl_t jump_flush;
@@ -78,7 +69,7 @@ module control
         .EX_MEM_Valid     (EX_MEM_Valid),
         .MEM_WB_Valid     (MEM_WB_Valid),
 
-        .fwd_ctrl_o       (fwd_ctrl),
+        .fwd_ctrl_o       (fwd_ctrl_o),
         .stall_ctrl_o     (stall_ctrl),
         .flush_ctrl_o     (base_flush)
     );
@@ -88,53 +79,6 @@ module control
         .jump_req_o       (jump_req),
         .jump_flush_o     (jump_flush)
     );
-
-    always_comb begin
-        fwd_rs1_val = rs1_val;
-        fwd_rs2_val = rs2_val;
-
-        case (fwd_ctrl.ForwardA)
-            2'b10: begin
-                case (ex_mem_ctrl.wb_sel)
-                    3'b000:  fwd_rs1_val = ex_mem_data.alu_result;
-                    3'b010:  fwd_rs1_val = ex_mem_data.pc_plus4;
-                    3'b011:  fwd_rs1_val = ex_mem_data.mul_result;
-                    3'b100:  fwd_rs1_val = ex_mem_data.div_result;
-                    3'b101:  fwd_rs1_val = ex_mem_data.csr_rdata;
-                    default: fwd_rs1_val = ex_mem_data.alu_result;
-                endcase
-            end
-
-            2'b01: begin
-                fwd_rs1_val = wb_wdata;
-            end
-
-            default: begin
-                fwd_rs1_val = rs1_val;
-            end
-        endcase
-
-        case (fwd_ctrl.ForwardB)
-            2'b10: begin
-                case (ex_mem_ctrl.wb_sel)
-                    3'b000:  fwd_rs2_val = ex_mem_data.alu_result;
-                    3'b010:  fwd_rs2_val = ex_mem_data.pc_plus4;
-                    3'b011:  fwd_rs2_val = ex_mem_data.mul_result;
-                    3'b100:  fwd_rs2_val = ex_mem_data.div_result;
-                    3'b101:  fwd_rs2_val = ex_mem_data.csr_rdata;
-                    default: fwd_rs2_val = ex_mem_data.alu_result;
-                endcase
-            end
-
-            2'b01: begin
-                fwd_rs2_val = wb_wdata;
-            end
-
-            default: begin
-                fwd_rs2_val = rs2_val;
-            end
-        endcase
-    end
 
     always_comb begin
         PC_hold     = 1'b0;
