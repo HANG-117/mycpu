@@ -71,8 +71,7 @@ module control
 
         .fwd_ctrl_o       (fwd_ctrl_o),
         .stall_ctrl_o     (stall_ctrl),
-        .flush_ctrl_o     (base_flush),
-        .mem_load         (ID_EX_MemRead)
+        .flush_ctrl_o     (base_flush)
     );
 
     jump_unit u_ju (

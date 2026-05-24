@@ -579,7 +579,17 @@ always_ff @(posedge cpu_clk) begin
         );
     end
 end
-
 `endif
+
+//debug port
+    wire [31:0] if_pc=pc_curr;
+    wire [31:0] id_pc= id_data.pc;
+    wire id_valid= if_id_valid;
+    wire [31:0] ex_pc= ex_data.pc;
+    wire ex_valid= id_ex_valid;
+    wire [31:0] mem_pc= mem_data.pc;
+    wire mem_valid= ex_mem_valid;
+    wire [31:0] wb_pc= mem_wb_data.pc;
+    wire wb_valid= mem_wb_valid;
 
 endmodule

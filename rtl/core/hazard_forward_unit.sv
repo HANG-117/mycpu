@@ -7,7 +7,6 @@ module hazard_forward_unit import cpu_ctrl_pkg::*;(
 
     input  lsu_stall, if_stall,
     input  IF_ID_Valid, ID_EX_Valid, EX_MEM_Valid, MEM_WB_Valid,
-    input  logic       mem_load,
 
     output fwd_ctrl_t fwd_ctrl_o,
     output stall_ctrl_t stall_ctrl_o,
@@ -18,7 +17,7 @@ module hazard_forward_unit import cpu_ctrl_pkg::*;(
         fwd_ctrl_o = '0; 
         
         // 优先级 1：来自 MEM 阶段的前推 (增加 !mem_load 条件)
-        if(EX_MEM_Valid && ID_EX_Valid && EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs1) && !mem_load)
+        if(EX_MEM_Valid && ID_EX_Valid && EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs1) )
             fwd_ctrl_o.ForwardA = 2'b10;
         // 优先级 2：来自 WB 阶段的前推
         else if (MEM_WB_Valid && ID_EX_Valid && MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs1))
@@ -28,7 +27,7 @@ module hazard_forward_unit import cpu_ctrl_pkg::*;(
         // 操作数 B (rs2) 的前推选择
         // ==========================================
         // 优先级 1：来自 MEM 阶段的前推 (增加 !mem_load 条件)
-        if(EX_MEM_Valid && ID_EX_Valid && EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs2) && !mem_load)
+        if(EX_MEM_Valid && ID_EX_Valid && EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs2))
             fwd_ctrl_o.ForwardB = 2'b10;
         // 优先级 2：来自 WB 阶段的前推
         else if (MEM_WB_Valid && ID_EX_Valid && MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs2))
