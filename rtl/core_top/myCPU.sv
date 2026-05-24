@@ -427,22 +427,22 @@ module myCPU(
     // WBU
     // ============================================================
     wbu u_wbu(
-        .wb_rd_i          (mem_wb_data.rd),
-        .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
-        .wb_alu_result_i  (mem_wb_data.alu_result),
-        .wb_mem_result_i  (mem_wb_data.mem_result),
-        .wb_mul_result_i  (mem_wb_data.mul_result),
-        .wb_div_result_i  (mem_wb_data.div_result),
-        .wb_pc_plus4_i    (mem_wb_data.pc_plus4),
-        .wb_csr_result_i  (mem_wb_data.csr_rdata),
-        .wb_sel_i         (mem_wb_ctrl.wb_sel),
+        // 直接传入结构体，取代之前那 9 行繁琐的连线
+        .data_i            (mem_wb_data),
+        .ctrl_i            (mem_wb_ctrl),
 
-        // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
-        .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid),
+        // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休 (保留你原本精妙的逻辑)
+        .mem_wb_valid_i    (mem_wb_valid && !mem_wb_ctrl.exc_valid),
 
-        .reg_rd_addr_o    (wb_rd_addr),
-        .reg_rd_wen_o     (wb_rd_wen),
-        .reg_rd_wdata_o   (wb_rd_wdata)
+        // 写回通用寄存器的信号
+        .reg_rd_addr_o     (wb_rd_addr),
+        .reg_rd_wen_o      (wb_rd_wen),
+        .reg_rd_wdata_o    (wb_rd_wdata),
+        
+        // 用于前推（Forwarding）的数据
+        // (如果你的前推单元本来就是接的 wb_rd_wdata，这里填 wb_rd_wdata 也可以，
+        //  如果你在 control 里定义了专门的 forward_wb_data 线，就填那个)
+        .forward_wb_data_o (wb_rd_wdata) 
     );
 
     // ============================================================

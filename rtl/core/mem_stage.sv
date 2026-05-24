@@ -59,29 +59,8 @@ module mem_stage (
         endcase
     end
 
-    logic [7:0]  selected_byte;
-    logic [15:0] selected_half;
-    logic [31:0] load_result_w;
 
-    always_comb begin
-        case (addr_offset)
-            2'b00: selected_byte = perip_rdata_i[7:0];
-            2'b01: selected_byte = perip_rdata_i[15:8];
-            2'b10: selected_byte = perip_rdata_i[23:16];
-            2'b11: selected_byte = perip_rdata_i[31:24];
-        endcase
-    end
-
-    assign selected_half = (addr_offset[1] == 1'b0) ? perip_rdata_i[15:0] : perip_rdata_i[31:16];
-
-    always_comb begin
-        case (ctrl_i.mem_size)
-            2'b00: load_result_w = ctrl_i.mem_unsigned ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: load_result_w = ctrl_i.mem_unsigned ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
-            default: load_result_w = perip_rdata_i;
-        endcase
-    end
-
+    assign data_o.mem_result = perip_rdata_i;
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;
@@ -90,7 +69,7 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.mem_result = load_result_w;
+
 
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
@@ -105,6 +84,10 @@ module mem_stage (
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
     assign ctrl_o.wb_sel     = ctrl_i.wb_sel;
     assign ctrl_o.load       = ctrl_i.load;
+
+    assign ctrl_o.mem_size     = ctrl_i.mem_size;
+    assign ctrl_o.mem_unsigned = ctrl_i.mem_unsigned;
+    
     assign ctrl_o.mul        = ctrl_i.mul;
     assign ctrl_o.div        = ctrl_i.div;
 

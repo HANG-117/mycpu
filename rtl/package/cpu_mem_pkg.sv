@@ -22,6 +22,10 @@ package cpu_mem_pkg;
         logic        rd_valid;
         logic [2:0]  wb_sel;
         logic        load;
+        
+        logic [1:0]  mem_size;     // 标识访存大小 (00:Byte, 01:Half, 10:Word)
+        logic        mem_unsigned; // 标识是否无符号扩展 (1:无符号, 0:有符号)
+
         logic        mul;
         logic        div;
 
