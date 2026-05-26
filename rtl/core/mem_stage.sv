@@ -24,17 +24,25 @@ module mem_stage (
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
-    logic mem_wait_q;
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst)
-            mem_wait_q <= 1'b0;
-        else if (ctrl_i.load && ex_mem_valid_i && !mem_wait_q)
-            mem_wait_q <= 1'b1;
-        else
-            mem_wait_q <= 1'b0;
-    end
+    logic [1:0] load_wait_cnt;
+    logic       load_active;
 
-    assign mem_stall_o = ctrl_i.load && ex_mem_valid_i && !mem_wait_q;
+    assign load_active = ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid;
+
+    // load 现在等待 2 个周期：
+    // 第 1 拍：给同步 BRAM 出数据
+    // 第 2 拍：把 load_result_w 捕获到 load_result_q
+    assign mem_stall_o = load_active && (load_wait_cnt != 2'd2);
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            load_wait_cnt <= 2'd0;
+        end else if (!load_active) begin
+            load_wait_cnt <= 2'd0;
+        end else if (load_wait_cnt != 2'd2) begin
+            load_wait_cnt <= load_wait_cnt + 2'd1;
+        end
+    end
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
     assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o && !ctrl_i.exc_valid;
@@ -62,6 +70,15 @@ module mem_stage (
     logic [7:0]  selected_byte;
     logic [15:0] selected_half;
     logic [31:0] load_result_w;
+    logic [31:0] load_result_q;
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            load_result_q <= 32'd0;
+        end else if (load_active && load_wait_cnt == 2'd1) begin
+            load_result_q <= load_result_w;
+        end
+    end
 
     always_comb begin
         case (addr_offset)
@@ -90,7 +107,7 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.mem_result = load_result_w;
+    assign data_o.mem_result = load_result_q;
 
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =

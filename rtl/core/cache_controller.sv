@@ -104,7 +104,7 @@ module cache_controller (
     always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
             for (i = 0; i < 256; i = i + 1) begin
-                cache_sram[i] = 131'b0; // [MODIFIED] 复位宽度改为 131 位
+                cache_sram[i] <= 131'b0; // [MODIFIED] 复位宽度改为 131 位
             end
         end else if (current_state == REFILL) begin
             // 拼接方式：1位 Valid(1'b1) + 2位 Tag + 128位 Data
