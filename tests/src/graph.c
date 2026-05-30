@@ -42,19 +42,30 @@ void floyd_warshall(int32_t g[V][V], int32_t d[V][V]) {
     }
 }
 
-// Floyd-Warshall 测试用的图 (全局，避免 memcpy)
-int32_t g_floyd[V][V] = {
-    {0,    3,    INF,  7,    INF,  INF,  INF,  INF},
-    {3,    0,    2,    INF,  5,    INF,  INF,  INF},
-    {INF,  2,    0,    1,    INF,  4,    INF,  INF},
-    {7,    INF,  1,    0,    2,    INF,  6,    INF},
-    {INF,  5,    INF,  2,    0,    3,    INF,  4},
-    {INF,  INF,  4,    INF,  3,    0,    1,    INF},
-    {INF,  INF,  INF,  6,    INF,  1,    0,    2},
-    {INF,  INF,  INF,  INF,  4,    INF,  2,    0}
-};
+// Floyd-Warshall 测试用的图
+int32_t g_floyd[V][V];
+
+void init_floyd_graph() {
+    for (int i = 0; i < V; i++)
+        for (int j = 0; j < V; j++)
+            g_floyd[i][j] = INF;
+    for (int i = 0; i < V; i++) g_floyd[i][i] = 0;
+    g_floyd[0][1] = 3;  g_floyd[1][0] = 3;
+    g_floyd[0][3] = 7;  g_floyd[3][0] = 7;
+    g_floyd[1][2] = 2;  g_floyd[2][1] = 2;
+    g_floyd[1][4] = 5;  g_floyd[4][1] = 5;
+    g_floyd[2][3] = 1;  g_floyd[3][2] = 1;
+    g_floyd[2][5] = 4;  g_floyd[5][2] = 4;
+    g_floyd[3][4] = 2;  g_floyd[4][3] = 2;
+    g_floyd[3][6] = 6;  g_floyd[6][3] = 6;
+    g_floyd[4][5] = 3;  g_floyd[5][4] = 3;
+    g_floyd[4][7] = 4;  g_floyd[7][4] = 4;
+    g_floyd[5][6] = 1;  g_floyd[6][5] = 1;
+    g_floyd[6][7] = 2;  g_floyd[7][6] = 2;
+}
 
 int test_floyd() {
+    init_floyd_graph();
     floyd_warshall(g_floyd, dist);
 
     // 验证几个已知最短路径
@@ -117,19 +128,30 @@ int prim_mst(int32_t g[V][V]) {
     return total_weight;
 }
 
-// Prim 测试用的图 (全局，避免 memcpy)
-int32_t g_prim[V][V] = {
-    {0,    3,    INF,  7,    INF,  INF,  INF,  INF},
-    {3,    0,    2,    INF,  5,    INF,  INF,  INF},
-    {INF,  2,    0,    1,    INF,  4,    INF,  INF},
-    {7,    INF,  1,    0,    2,    INF,  6,    INF},
-    {INF,  5,    INF,  2,    0,    3,    INF,  4},
-    {INF,  INF,  4,    INF,  3,    0,    1,    INF},
-    {INF,  INF,  INF,  6,    INF,  1,    0,    2},
-    {INF,  INF,  INF,  INF,  4,    INF,  2,    0}
-};
+// Prim 测试用的图
+int32_t g_prim[V][V];
+
+void init_prim_graph() {
+    for (int i = 0; i < V; i++)
+        for (int j = 0; j < V; j++)
+            g_prim[i][j] = INF;
+    for (int i = 0; i < V; i++) g_prim[i][i] = 0;
+    g_prim[0][1] = 3;  g_prim[1][0] = 3;
+    g_prim[0][3] = 7;  g_prim[3][0] = 7;
+    g_prim[1][2] = 2;  g_prim[2][1] = 2;
+    g_prim[1][4] = 5;  g_prim[4][1] = 5;
+    g_prim[2][3] = 1;  g_prim[3][2] = 1;
+    g_prim[2][5] = 4;  g_prim[5][2] = 4;
+    g_prim[3][4] = 2;  g_prim[4][3] = 2;
+    g_prim[3][6] = 6;  g_prim[6][3] = 6;
+    g_prim[4][5] = 3;  g_prim[5][4] = 3;
+    g_prim[4][7] = 4;  g_prim[7][4] = 4;
+    g_prim[5][6] = 1;  g_prim[6][5] = 1;
+    g_prim[6][7] = 2;  g_prim[7][6] = 2;
+}
 
 int test_prim() {
+    init_prim_graph();
     int weight = prim_mst(g_prim);
     // 期望 MST 总权重 = 15
     // 边: 0-1(3), 1-2(2), 2-3(1), 3-4(2), 4-5(3), 5-6(1), 6-7(2)

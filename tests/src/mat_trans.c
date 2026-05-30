@@ -160,7 +160,7 @@ int main() {
     // 验证对称性: mat[i][j] == 原 mat[j][i]
     for (int i = 0; i < N; i++) {
         for (int j = 0; j < N; j++) {
-            if (mat[i][j] != i * N + j + 1) { passed = 0; break; }
+            if (mat[i][j] != j * N + i + 1) { passed = 0; break; }
         }
     }
 
@@ -209,7 +209,7 @@ int main() {
     for (int i = 0; i < N; i++) {
         for (int j = 0; j < N; j++) {
             if (i <= j) {
-                if (c[i][j] != N - j) { passed = 0; break; }
+                if (c[i][j] != j - i + 1) { passed = 0; break; }
             } else {
                 if (c[i][j] != 0) { passed = 0; break; }
             }

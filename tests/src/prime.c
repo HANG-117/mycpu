@@ -114,8 +114,8 @@ int test_lcm() {
 // ==========================================
 // 5. 快速幂 (模重复平方)
 // ==========================================
-int64_t fast_pow(int64_t base, int exp) {
-    int64_t result = 1;
+int32_t fast_pow(int32_t base, int exp) {
+    int32_t result = 1;
     while (exp > 0) {
         if (exp & 1) {
             result *= base;

@@ -33,12 +33,14 @@ int test_shifts() {
     if ((c >> 31) != (int32_t)0xFFFFFFFF) return 0;
 
     // 移位量 > 31 的行为 (RISC-V 只取低 5 位)
-    // 移位 32 等同于移位 0
-    if ((a << 32) != 0x00000001) return 0;
-    if ((b >> 32) != 0x80000000) return 0;
-
-    // 移位 33 等同于移位 1
-    if ((a << 33) != 0x00000002) return 0;
+    // 用内联汇编强制生成移位指令，避免 GCC 因 UB 优化掉
+    uint32_t s32, s32b, s33;
+    __asm__ volatile ("slli %0, %1, 0"  : "=r"(s32)  : "r"(a));  // <<32 = <<0
+    __asm__ volatile ("srli %0, %1, 0"  : "=r"(s32b) : "r"(b));  // >>32 = >>0
+    __asm__ volatile ("slli %0, %1, 1"  : "=r"(s33)  : "r"(a));  // <<33 = <<1
+    if (s32  != 0x00000001) return 0;
+    if (s32b != 0x80000000) return 0;
+    if (s33  != 0x00000002) return 0;
 
     return 1;
 }

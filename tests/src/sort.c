@@ -102,16 +102,19 @@ void copy_array(int32_t dst[], int32_t src[], int n) {
 // ==========================================
 // 主函数
 // ==========================================
-// 排序初始值 (全局，避免 memcpy)
-int32_t init_vals[N] = {
-    42, 17, 89, 3, 56, 99, 24, 78, 12, 65,
-    42, 17, 89, 3, 56, 99, 24, 78, 12, 65,
-    100, 0, -5, 33, 71, 50, 88, 19, 44, 61,
-    -100, 127, 1, 200, -50, 75, 90, 11, 55, 81
-};
-
 int main() {
     int all_passed = 1;
+
+    // 初始化原始数组 (逐元素赋值，避免 .data 段)
+    int32_t init_vals[N];
+    init_vals[0]  = 42;  init_vals[1]  = 17;  init_vals[2]  = 89;  init_vals[3]  = 3;   init_vals[4]  = 56;
+    init_vals[5]  = 99;  init_vals[6]  = 24;  init_vals[7]  = 78;  init_vals[8]  = 12;  init_vals[9]  = 65;
+    init_vals[10] = 42;  init_vals[11] = 17;  init_vals[12] = 89;  init_vals[13] = 3;   init_vals[14] = 56;
+    init_vals[15] = 99;  init_vals[16] = 24;  init_vals[17] = 78;  init_vals[18] = 12;  init_vals[19] = 65;
+    init_vals[20] = 100; init_vals[21] = 0;   init_vals[22] = -5;  init_vals[23] = 33;  init_vals[24] = 71;
+    init_vals[25] = 50;  init_vals[26] = 88;  init_vals[27] = 19;  init_vals[28] = 44;  init_vals[29] = 61;
+    init_vals[30] = -100;init_vals[31] = 127; init_vals[32] = 1;   init_vals[33] = 200; init_vals[34] = -50;
+    init_vals[35] = 75;  init_vals[36] = 90;  init_vals[37] = 11;  init_vals[38] = 55;  init_vals[39] = 81;
 
     copy_array(arr_orig, init_vals, N);
 

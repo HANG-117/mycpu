@@ -150,19 +150,19 @@ int test_struct_array() {
 // ==========================================
 int test_block_copy() {
     // 初始化源数据
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < 32; i++) {
         mem32[i] = 0x10000000 + i;
     }
 
-    // 复制 64 个字
-    for (int i = 0; i < 64; i++) {
-        mem32[128 + i] = mem32[i];
+    // 复制 32 个字到 mem32[32..63]（mem32 共 64 元素，安全）
+    for (int i = 0; i < 32; i++) {
+        mem32[32 + i] = mem32[i];
     }
 
     // 验证
-    for (int i = 0; i < 64; i++) {
-        if (mem32[128 + i] != mem32[i]) return 0;
-        if (mem32[128 + i] != 0x10000000 + i) return 0;
+    for (int i = 0; i < 32; i++) {
+        if (mem32[32 + i] != mem32[i]) return 0;
+        if (mem32[32 + i] != 0x10000000 + i) return 0;
     }
 
     return 1;

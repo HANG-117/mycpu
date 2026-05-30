@@ -173,12 +173,16 @@ int test_wraparound() {
 // ==========================================
 // 9. 随机读写压力
 // ==========================================
-// 全局操作序列 (避免局部大数组触发 memcpy)
-int g_seq[] = { 5, 3, 8, 2, 10, 4, 7, 6, 3, 9, 5, 1, 8, 4, 6, 2 };
-int g_n_ops = 16;
-
 int test_random_rw() {
     rb_init(&rb);
+
+    // 操作序列 (逐元素赋值，避免局部大数组触发 memcpy)
+    int g_seq[16];
+    g_seq[0] = 5;  g_seq[1] = 3;  g_seq[2] = 8;  g_seq[3] = 2;
+    g_seq[4] = 10; g_seq[5] = 4;  g_seq[6] = 7;  g_seq[7] = 6;
+    g_seq[8] = 3;  g_seq[9] = 9;  g_seq[10] = 5; g_seq[11] = 1;
+    g_seq[12] = 8; g_seq[13] = 4; g_seq[14] = 6; g_seq[15] = 2;
+    int g_n_ops = 16;
 
     uint32_t write_data[128];
     uint32_t read_data[128];
