@@ -19,3 +19,5 @@ tests/dump/
 tests/elf/
 tests/bin/
 tests/vcd/
+tests/hex/
+.workbuddy/
