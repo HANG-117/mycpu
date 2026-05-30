@@ -1,0 +1,161 @@
+import cpu_id_pkg::*;
+import cpu_ex_pkg::*;
+import cpu_ctrl_pkg::*;
+
+module ex1_stage(
+    input  id_ex_data_t data_i,
+    input  id_ex_ctrl_t ctrl_i,
+
+    input  fwd_ctrl_t    fwd_ctrl_i,
+    input  ex_mem_data_t fwd_ex_mem_data_i,
+    input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
+    input  logic [31:0]  wb_wdata_i,
+
+    output ex1_ex2_data_t data_o,
+    output ex1_ex2_ctrl_t ctrl_o
+);
+
+    logic [31:0] ex_rs1_val;
+    logic [31:0] ex_rs2_val;
+    logic [31:0] ex_mem_forward_val;
+
+    logic [31:0] alu_a;
+    logic [31:0] alu_b;
+
+    // ============================================================
+    // EX/MEM forward value select
+    //
+    // 注意：
+    // EX/MEM 如果是 load，hazard_forward_unit 已经禁止 ForwardA/B = 2'b10。
+    // 所以这里不需要处理 load_result。
+    // ============================================================
+
+    always_comb begin
+        unique case (fwd_ex_mem_ctrl_i.wb_sel)
+            3'b000:  ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+            3'b010:  ex_mem_forward_val = fwd_ex_mem_data_i.pc_plus4;
+            3'b011:  ex_mem_forward_val = fwd_ex_mem_data_i.mul_result;
+            3'b100:  ex_mem_forward_val = fwd_ex_mem_data_i.div_result;
+            3'b101:  ex_mem_forward_val = fwd_ex_mem_data_i.csr_rdata;
+            default: ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+        endcase
+    end
+
+    // ============================================================
+    // ForwardA / ForwardB mux
+    //
+    // 00: 原始 ID/EX rs1/rs2
+    // 10: EX/MEM
+    // 01: MEM/WB
+    // 保守版没有 11: EX2 -> EX1
+    // ============================================================
+
+    always_comb begin
+        ex_rs1_val = data_i.rs1_val;
+        ex_rs2_val = data_i.rs2_val;
+
+        unique case (fwd_ctrl_i.ForwardA)
+            2'b10:   ex_rs1_val = ex_mem_forward_val;
+            2'b01:   ex_rs1_val = wb_wdata_i;
+            default: ex_rs1_val = data_i.rs1_val;
+        endcase
+
+        unique case (fwd_ctrl_i.ForwardB)
+            2'b10:   ex_rs2_val = ex_mem_forward_val;
+            2'b01:   ex_rs2_val = wb_wdata_i;
+            default: ex_rs2_val = data_i.rs2_val;
+        endcase
+    end
+
+    // ============================================================
+    // ALU operand prepare
+    //
+    // 这一步在 EX1 完成，EX2 只拿寄存后的 alu_a / alu_b。
+    // ============================================================
+
+    always_comb begin
+        unique case (ctrl_i.alu_rs1_sel)
+            1'b0:    alu_a = ex_rs1_val;
+            1'b1:    alu_a = data_i.pc;
+            default: alu_a = 32'b0;
+        endcase
+
+        unique case (ctrl_i.alu_rs2_sel)
+            1'b0:    alu_b = ex_rs2_val;
+            1'b1:    alu_b = data_i.imm;
+            default: alu_b = 32'b0;
+        endcase
+    end
+
+    // ============================================================
+    // Data package to EX1/EX2 reg
+    // ============================================================
+
+    assign data_o.pc            = data_i.pc;
+    assign data_o.instr         = data_i.instr;
+    assign data_o.rd            = data_i.rd;
+    assign data_o.imm           = data_i.imm;
+
+    // 必须保存 forwarding 后的 rs1/rs2
+    assign data_o.rs1_val       = ex_rs1_val;
+    assign data_o.rs2_val       = ex_rs2_val;
+
+    // EX2 使用寄存后的 ALU operand
+    assign data_o.alu_a         = alu_a;
+    assign data_o.alu_b         = alu_b;
+
+    assign data_o.pc_plus4      = data_i.pc_plus4;
+    assign data_o.branch_target = data_i.branch_target;
+    assign data_o.pred_target   = data_i.pred_target;
+
+    assign data_o.csr_addr      = data_i.csr_addr;
+
+    // CSR source 必须在 EX1 使用 forwarding 后的 rs1 生成
+    assign data_o.csr_src       = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val;
+
+
+    // ============================================================
+    // Ctrl package to EX1/EX2 reg
+    //
+    // alu_rs1_sel / alu_rs2_sel / csr_imm 不再传给 EX2，
+    // 因为 EX1 已经用完。
+    // ============================================================
+
+    assign ctrl_o.exec          = ctrl_i.exec;
+    assign ctrl_o.load          = ctrl_i.load;
+    assign ctrl_o.store         = ctrl_i.store;
+    assign ctrl_o.branch        = ctrl_i.branch;
+    assign ctrl_o.rd_valid      = ctrl_i.rd_valid;
+    assign ctrl_o.jump          = ctrl_i.jump;
+    assign ctrl_o.jump_base_rs1 = ctrl_i.jump_base_rs1;
+
+    assign ctrl_o.mem_unsigned  = ctrl_i.mem_unsigned;
+    assign ctrl_o.mem_size      = ctrl_i.mem_size;
+
+    assign ctrl_o.br_type       = ctrl_i.br_type;
+    assign ctrl_o.alu_op        = ctrl_i.alu_op;
+    assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
+    assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
+
+    assign ctrl_o.mul           = ctrl_i.mul;
+    assign ctrl_o.mul_rs1_sign  = ctrl_i.mul_rs1_sign;
+    assign ctrl_o.mul_rs2_sign  = ctrl_i.mul_rs2_sign;
+    assign ctrl_o.mul_sel_hign  = ctrl_i.mul_sel_hign;
+
+    assign ctrl_o.div           = ctrl_i.div;
+    assign ctrl_o.div_signed    = ctrl_i.div_signed;
+    assign ctrl_o.div_rem       = ctrl_i.div_rem;
+
+    assign ctrl_o.csr           = ctrl_i.csr;
+    assign ctrl_o.csr_op        = ctrl_i.csr_op;
+
+    assign ctrl_o.sys_ecall     = ctrl_i.sys_ecall;
+    assign ctrl_o.sys_ebreak    = ctrl_i.sys_ebreak;
+    assign ctrl_o.sys_mret      = ctrl_i.sys_mret;
+    assign ctrl_o.sys_wfi       = ctrl_i.sys_wfi;
+
+    assign ctrl_o.exc_valid     = ctrl_i.exc_valid;
+    assign ctrl_o.exc_cause     = ctrl_i.exc_cause;
+    assign ctrl_o.exc_tval      = ctrl_i.exc_tval;
+
+endmodule

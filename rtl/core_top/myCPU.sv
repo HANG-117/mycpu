@@ -46,13 +46,28 @@ module myCPU(
     logic        id_ex_valid;
 
     // ============================================================
-    // EX 阶段
+    // EX1 -> EX2 pipeline signals
     // ============================================================
-    ex_mem_data_t ex_mem_data;
-    ex_mem_data_t ex_data;
-    ex_mem_ctrl_t ex_mem_ctrl;
-    ex_mem_ctrl_t ex_ctrl;
-    logic         ex_mem_valid;
+    ex1_ex2_data_t ex1_data;
+    ex1_ex2_ctrl_t ex1_ctrl;
+
+    ex1_ex2_data_t ex1_ex2_data;
+    ex1_ex2_ctrl_t ex1_ex2_ctrl;
+
+    logic          ex1_ex2_valid;
+    logic          ex1_ex2_hold;
+    logic          ex1_ex2_flush;
+
+    // ============================================================
+    // EX2 -> MEM pipeline signals
+    // ============================================================
+    ex_mem_data_t  ex_data;
+    ex_mem_ctrl_t  ex_ctrl;
+
+    ex_mem_data_t  ex_mem_data;
+    ex_mem_ctrl_t  ex_mem_ctrl;
+
+    logic          ex_mem_valid;
 
     // ============================================================
     // MEM 阶段
@@ -183,18 +198,25 @@ module myCPU(
     // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
 
     // CSR bypass：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
+    // 拆 EX 后，CSR 真正执行点在 EX2，
+    // 所以 bypass 判断必须看 EX1/EX2，而不是 ID/EX。
     always_comb begin
         csr_rdata_bypass = csr_rdata_raw;
 
-        if (id_ex_ctrl.csr &&
+        if (ex1_ex2_valid &&
+            ex1_ex2_ctrl.csr &&
             ex_mem_valid &&
             ex_mem_ctrl.csr_write &&
-            (ex_mem_data.csr_addr == id_ex_data.csr_addr)) begin
+            (ex_mem_data.csr_addr == ex1_ex2_data.csr_addr)) begin
+
             csr_rdata_bypass = ex_mem_data.csr_wdata;
-        end else if (id_ex_ctrl.csr &&
-                     mem_wb_valid &&
-                     mem_wb_ctrl.csr_write &&
-                     (mem_wb_data.csr_addr == id_ex_data.csr_addr)) begin
+
+        end else if (ex1_ex2_valid &&
+                    ex1_ex2_ctrl.csr &&
+                    mem_wb_valid &&
+                    mem_wb_ctrl.csr_write &&
+                    (mem_wb_data.csr_addr == ex1_ex2_data.csr_addr)) begin
+
             csr_rdata_bypass = mem_wb_data.csr_wdata;
         end
     end
@@ -203,7 +225,7 @@ module myCPU(
         .clk            (cpu_clk),
         .rst            (cpu_rst),
 
-        .csr_raddr_i    (id_ex_data.csr_addr),
+        .csr_raddr_i    (ex1_ex2_data.csr_addr),
         .csr_rdata_o    (csr_rdata_raw),
         .csr_illegal_o  (csr_illegal_raw),
 
@@ -310,7 +332,7 @@ module myCPU(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
         .stall_i      (if_id_hold),
-        .flush_i      (if_id_flush || trap_flush),
+        .flush_i      (if_id_flush),
         .if_data_i         (if_data),
         .if_pred_taken_i   (if_pred_taken),
         .if_pred_taken_o   (if_id_pred_taken),
@@ -338,7 +360,7 @@ module myCPU(
         .clk                  (cpu_clk),
         .rst                  (cpu_rst),
         .stall_i              (id_ex_hold),
-        .flush_i              (id_ex_flush || trap_flush),
+        .flush_i              (id_ex_flush),
         .valid_i              (if_id_valid),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
@@ -350,43 +372,69 @@ module myCPU(
     // ============================================================
     // EX
     // ============================================================
-    ex_stage u_ex_stage(
-        .clk                    (cpu_clk),
-        .rst                    (cpu_rst),
-        .data_i                 (id_ex_data),
-        .ctrl_i                 (id_ex_ctrl),
-        .valid_i                (id_ex_valid),
-        .ex_rs1_val_i           (id_ex_data.rs1_val),
-        .ex_rs2_val_i           (id_ex_data.rs2_val),
+    ex1_stage u_ex1_stage (
+        .data_i            (id_ex_data),
+        .ctrl_i            (id_ex_ctrl),
 
-        .fwd_ctrl_i             (fwd_ctrl),
-        .fwd_ex_mem_data_i      (ex_mem_data),
-        .fwd_ex_mem_ctrl_i      (ex_mem_ctrl),
-        .wb_wdata_i             (wb_rd_wdata),
+        .fwd_ctrl_i        (fwd_ctrl),
+        .fwd_ex_mem_data_i (ex_mem_data),
+        .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
+        .wb_wdata_i        (wb_rd_wdata),
 
-        .csr_rdata_i            (csr_rdata_bypass),
-        .csr_illegal_i          (csr_illegal_raw),
-
-        .ready_i                (1'b1),
-        .mul_stall_o            (mul_stall),
-        .div_stall_o            (div_stall),
-        .data_o                 (ex_data),
-        .ctrl_o                 (ex_ctrl)
+        .data_o            (ex1_data),
+        .ctrl_o            (ex1_ctrl)
     );
 
-    ex_mem_reg u_ex_mem_reg(
-        .clk            (cpu_clk),
-        .rst            (cpu_rst),
-        .stall_i        (ex_mem_hold),
-        .flush_i        (ex_mem_flush || trap_flush),
-        .valid_i                     (id_ex_valid),
-        .data_i                      (ex_data),
-        .ctrl_i                      (ex_ctrl),
-        .valid_o                     (ex_mem_valid),
-        .data_o                      (ex_mem_data),
-        .ctrl_o                      (ex_mem_ctrl),
-        .shadow_ex_mem_rd_o          (shadow_ex_mem_rd),
-        .shadow_ex_mem_rd_valid_o    (shadow_ex_mem_rd_valid)
+    ex1_ex2_reg u_ex1_ex2_reg (
+        .clk     (cpu_clk),
+        .rst     (cpu_rst),
+        .stall_i (ex1_ex2_hold),
+        .flush_i (ex1_ex2_flush),
+        .valid_i (id_ex_valid),
+
+        .data_i  (ex1_data),
+        .ctrl_i  (ex1_ctrl),
+
+        .valid_o (ex1_ex2_valid),
+        .data_o  (ex1_ex2_data),
+        .ctrl_o  (ex1_ex2_ctrl)
+    );
+
+    ex2_stage u_ex2_stage (
+        .clk           (cpu_clk),
+        .rst           (cpu_rst),
+
+        .data_i        (ex1_ex2_data),
+        .ctrl_i        (ex1_ex2_ctrl),
+        .valid_i       (ex1_ex2_valid),
+
+        .csr_rdata_i   (csr_rdata_bypass),
+        .csr_illegal_i (csr_illegal_raw),
+
+        .ready_i       (1'b1),
+        .mul_stall_o   (mul_stall),
+        .div_stall_o   (div_stall),
+
+        .data_o        (ex_data),
+        .ctrl_o        (ex_ctrl)
+    );
+
+    ex_mem_reg u_ex_mem_reg (
+        .clk       (cpu_clk),
+        .rst       (cpu_rst),
+        .stall_i   (ex_mem_hold),
+        .flush_i   (ex_mem_flush),
+
+        .valid_i   (ex1_ex2_valid),
+        .data_i    (ex_data),
+        .ctrl_i    (ex_ctrl),
+
+        .valid_o   (ex_mem_valid),
+        .data_o    (ex_mem_data),
+        .ctrl_o    (ex_mem_ctrl),
+
+        .shadow_ex_mem_rd_o       (shadow_ex_mem_rd),
+        .shadow_ex_mem_rd_valid_o (shadow_ex_mem_rd_valid)
     );
 
     // ============================================================
@@ -412,7 +460,7 @@ module myCPU(
         .clk                         (cpu_clk),
         .rst                         (cpu_rst),
         .stall_i                     (mem_wb_hold),
-        .flush_i                     (mem_wb_flush || trap_flush),
+        .flush_i                     (mem_wb_flush),
         .valid_i                     (ex_mem_valid),
         .valid_o                     (mem_wb_valid),
         .data_i                      (mem_data),
@@ -496,9 +544,18 @@ module myCPU(
         .EX_MEM_rd       (shadow_ex_mem_rd),
         .MEM_WB_rd       (shadow_mem_wb_rd),
 
-        .ID_EX_MemRead   (id_ex_ctrl.load),
-        .EX_MEM_RegWrite (shadow_ex_mem_rd_valid),
-        .MEM_WB_RegWrite (shadow_mem_wb_rd_valid),
+        .ID_EX_RegWrite      (id_ex_ctrl.rd_valid),
+        .ID_EX_MemRead       (id_ex_ctrl.load),
+
+        .EX1_EX2_rd          (ex1_ex2_data.rd),
+        .EX1_EX2_RegWrite    (ex1_ex2_ctrl.rd_valid),
+        .EX1_EX2_MemRead     (ex1_ex2_ctrl.load),
+        .EX1_EX2_Valid       (ex1_ex2_valid),
+
+        .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),
+        .EX_MEM_MemRead      (ex_mem_ctrl.load),
+
+        .MEM_WB_RegWrite     (mem_wb_ctrl.rd_valid),
 
         .redirect_mispredict_i (mem_mispredict),
         .lsu_stall       (mem_stall_w),
@@ -515,12 +572,16 @@ module myCPU(
         .PC_hold         (pc_hold),
         .IF_ID_hold      (if_id_hold),
         .ID_EX_hold      (id_ex_hold),
+        .EX1_EX2_hold    (ex1_ex2_hold),
         .EX_MEM_hold     (ex_mem_hold),
         .MEM_WB_hold     (mem_wb_hold),
-        .ID_EX_flush     (id_ex_flush),
+
         .IF_ID_flush     (if_id_flush),
+        .ID_EX_flush     (id_ex_flush),
+        .EX1_EX2_flush   (ex1_ex2_flush),
         .EX_MEM_flush    (ex_mem_flush),
         .MEM_WB_flush    (mem_wb_flush),
+
         .fwd_ctrl_o      (fwd_ctrl)
     );
 

@@ -5,6 +5,64 @@ package cpu_ex_pkg;
         logic [31:0] instr;
         logic [4:0]  rd;
         logic [31:0] imm;
+
+        logic [31:0] rs1_val;      // forwarded rs1
+        logic [31:0] rs2_val;      // forwarded rs2 / store data
+        logic [31:0] alu_a;
+        logic [31:0] alu_b;
+
+        logic [31:0] pc_plus4;
+        logic [31:0] branch_target;
+        logic [31:0] pred_target;
+
+        logic [11:0] csr_addr;
+        logic [31:0] csr_src;
+    } ex1_ex2_data_t;
+
+    typedef struct packed {
+        logic        exec;
+        logic        load;
+        logic        store;
+        logic        branch;
+        logic        rd_valid;
+        logic        jump;
+        logic        jump_base_rs1;
+
+        logic        mem_unsigned;
+        logic [1:0]  mem_size;
+
+        logic [2:0]  br_type;
+        logic [3:0]  alu_op;
+        logic [2:0]  wb_sel;
+        logic        pred_taken;
+
+        logic        mul;
+        logic        mul_rs1_sign;
+        logic        mul_rs2_sign;
+        logic        mul_sel_hign;
+
+        logic        div;
+        logic        div_signed;
+        logic        div_rem;
+
+        logic        csr;
+        logic [2:0]  csr_op;
+
+        logic        sys_ecall;
+        logic        sys_ebreak;
+        logic        sys_mret;
+        logic        sys_wfi;
+
+        logic        exc_valid;
+        logic [31:0] exc_cause;
+        logic [31:0] exc_tval;
+    } ex1_ex2_ctrl_t;
+
+    typedef struct packed {
+        logic [31:0] pc;
+        logic [31:0] instr;
+        logic [4:0]  rd;
+        logic [31:0] imm;
         logic [31:0] alu_result;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
