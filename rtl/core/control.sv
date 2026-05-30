@@ -149,7 +149,7 @@ module control
             PC_hold      = stall_ctrl.PC_hold;
             IF_ID_hold   = stall_ctrl.IF_ID_hold;
             ID_EX_hold   = stall_ctrl.ID_EX_hold;
-            EX1_EX2_hold = 1'b0;
+            EX1_EX2_hold = stall_ctrl.ID_EX_hold;
             EX_MEM_hold  = 1'b0;
             MEM_WB_hold  = 1'b0;
         end else if (if_stall) begin
@@ -171,7 +171,7 @@ module control
             ID_EX_flush  = 1'b1;
             EX1_EX2_flush = 1'b1;
             EX_MEM_flush = 1'b1;
-            MEM_WB_flush = 1'b0;
+            MEM_WB_flush = 1'b1;
         end else if (lsu_stall || div_stall || mul_stall) begin
             IF_ID_flush  = 1'b0;
             ID_EX_flush  = 1'b0;

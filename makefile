@@ -8,7 +8,7 @@ RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
-TEST ?= pipeline
+TEST ?= main
 
 ELF_FILE = tests/elf/$(TEST)
 HEX_FILE = tests/hex/$(TEST).hex
@@ -92,3 +92,4 @@ clean:
 	rm -f wave.vcd
 	rm -f tests/logs/*
 	rm -f tests/hex/*.hex
+	rm -f tests/vcd/*.vcd

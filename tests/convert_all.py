@@ -2,6 +2,7 @@
 import os
 import subprocess
 from pathlib import Path
+import time # 新增
 
 def main():
     # 获取当前目录路径 (tests目录)
@@ -31,19 +32,39 @@ def main():
         return
 
     print("=======================================================")
-    print(f" 🚀 找到 {len(elf_files)} 个 ELF 文件，开始批量转换...")
+    print(f" 🚀找到 {len(elf_files)} 个 ELF 文件，开始批量转换...")
     print("=======================================================\n")
 
     success_count = 0
     fail_count = 0
+    skip_count = 0
 
     for elf_file in elf_files:
         file_name = elf_file.name
         
         # 目标文件路径
-        # 例如: rv32mi-p-csr -> rv32mi-p-csr.bin -> rv32mi-p-csr.hex
         bin_file = bin_dir / f"{file_name}.bin"
         hex_file = hex_dir / f"{file_name}.hex"
+
+        # ---------------------------------------------------------
+        # 【新增】增量转换检查逻辑
+        # ---------------------------------------------------------
+        should_convert = True
+        
+        if hex_file.exists():
+            # 获取修改时间戳
+            elf_mtime = elf_file.stat().st_mtime
+            hex_mtime = hex_file.stat().st_mtime
+            
+            # 如果 hex 文件比 elf 文件新，说明不需要转换
+            if hex_mtime >= elf_mtime:
+                should_convert = False
+
+        if not should_convert:
+            print(f"⏭️  跳过转换: {file_name:<25} (Up-to-date)")
+            skip_count += 1
+            success_count += 1
+            continue
 
         print(f"⏳ 正在转换: {file_name:<25} ... ", end="", flush=True)
 
@@ -89,7 +110,9 @@ def main():
     print(" 📊 批量转换完成报告")
     print("=======================================================")
     print(f"总计处理 : {len(elf_files)} 个")
-    print(f"\033[92m成功     : {success_count} 个\033[0m")
+    print(f"\033[92m成功/跳过 : {success_count} 个\033[0m")
+    if skip_count > 0:
+        print(f"   └─ 其中跳过: {skip_count} 个 (无需重新转换)")
     if fail_count > 0:
         print(f"\033[91m失败     : {fail_count} 个\033[0m")
     print("=======================================================\n")

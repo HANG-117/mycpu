@@ -39,7 +39,10 @@ module mem_stage (
             load_wait_cnt <= 2'd0;
         end else if (!load_active) begin
             load_wait_cnt <= 2'd0;
-        end else if (load_wait_cnt != 2'd2) begin
+        end else if (load_wait_cnt == 2'd2) begin 
+
+            load_wait_cnt <= 2'd0;
+        end else begin
             load_wait_cnt <= load_wait_cnt + 2'd1;
         end
     end

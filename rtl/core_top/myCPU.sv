@@ -586,6 +586,17 @@ module myCPU(
     );
 
     `ifdef ENABLE_DIFFTEST
+    wire [31:0]if_pc = pc_curr;
+    wire [31:0]id_pc = id_data.pc;
+    wire id_valid = if_id_valid;
+    wire [31:0]ex1_pc = id_ex_data.pc;
+    wire ex1_valid = id_ex_valid;
+    wire [31:0]ex2_pc = ex1_ex2_data.pc;
+    wire ex2_valid = ex1_ex2_valid;
+    wire [31:0]mem_pc = mem_data.pc;
+    wire mem_valid = ex_mem_valid;
+    wire [31:0]wb_pc = mem_wb_data.pc;
+    wire wb_valid = mem_wb_valid;
 
     import "DPI-C" function void difftest_step(
         input int pc,

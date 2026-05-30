@@ -10,6 +10,8 @@
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
+#include <filesystem> // 新增
+#include <algorithm> 
 // Spike headers
 #include <riscv/mmu.h>
 #include <riscv/sim.h>
@@ -274,6 +276,7 @@ int main(int argc, char** argv)
 
     std::string elf_file_path;
     uint64_t max_cycles = 10000000;
+    std::string vcd_dir = "tests/vcd"; // 定义 VCD 输出目录
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -313,7 +316,30 @@ int main(int argc, char** argv)
 
     tfp = new VerilatedVcdC();
     top->trace(tfp, 99);
-    tfp->open("wave.vcd");
+    
+     std::string vcd_filename = "wave.vcd"; // 默认名称
+
+    if (!elf_file_path.empty()) {
+        // 1. 获取文件名部分 (去掉路径)
+        std::filesystem::path p(elf_file_path);
+        std::string stem = p.stem().string(); // 去掉后缀 .elf/.bin 等
+
+        // 2. 确保 vcd 目录存在
+        std::filesystem::create_directories(vcd_dir);
+
+        // 3. 组合新路径: vcd/<test_name>.vcd
+        vcd_filename = vcd_dir + "/" + stem + ".vcd";
+        
+        std::cout << "[VCD] Output file: " << vcd_filename << std::endl;
+    } else {
+        // 如果没有 elf 文件 (例如纯 no_difftest 且未指定名字)，仍尝试创建目录
+        std::filesystem::create_directories(vcd_dir);
+        vcd_filename = vcd_dir + "/wave.vcd";
+        std::cout << "[VCD] Output file: " << vcd_filename << " (Default name)" << std::endl;
+    }
+
+    // 4. 打开 VCD 文件
+    tfp->open(vcd_filename.c_str());
 
     // ------------------------------------------------------------
     // 创建 Spike
