@@ -20,4 +20,6 @@ tests/elf/
 tests/bin/
 tests/vcd/
 tests/hex/
+tests/bin/
+
 .workbuddy/
