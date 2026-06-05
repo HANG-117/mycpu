@@ -1,6 +1,14 @@
 # ==============================================================================
 # MyCPU Verilator + Spike Difftest Makefile
 # ==============================================================================
+#使用教程
+#make run 运行目标测试
+#make run_all 运行所有测试
+#make clean 清理所有生成的文件
+#make prepare_tests 准备测试文件
+#make run DIFFTEST=0 运行目标测试但不进行差分测试（适合调试）
+
+
 
 # --- 1. 基础配置 ---
 TOP_MODULE = student_top
@@ -8,10 +16,17 @@ RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
-TEST ?= divtest
+TEST ?= floatemu
+DIFFTEST ?= 1
+ifeq ($(DIFFTEST),0)
+DIFF_ARG = +no_difftest
+else
+DIFF_ARG =
+endif
 
 ELF_FILE = tests/elf/$(TEST)
-HEX_FILE = tests/hex/$(TEST).hex
+HEX_FILE = tests/hex/$(TEST).irom.hex
+DRAM_HEX_FILE = tests/hex_ram/$(TEST).dram.hex
 
 # --- 2. 源码文件查找 ---
 # 包含所有的 SystemVerilog 源码目录
@@ -80,7 +95,7 @@ run: build $(SIM_EXEC)
 	@echo "=> [2/2] Running Difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
 	# 执行时，按我们 C++ 里的约定传入参数
-	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE)
+	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
 run_all:
 	@python3 run_all.py
@@ -92,4 +107,5 @@ clean:
 	rm -f wave.vcd
 	rm -f tests/logs/*
 	rm -f tests/hex/*.hex
+	rm -f tests/hex_ram/*.hex
 	rm -f tests/vcd/*.vcd

@@ -11,6 +11,17 @@ module BRAM (
     logic [31:0] mem [0:65535];
 
     // BRAM 的读写必须全部在同步块中进行
+    string dram_file;
+
+    initial begin
+        if ($value$plusargs("dram_file=%s", dram_file)) begin
+            $readmemh(dram_file, mem);
+            $display("[RTL] DRAM Loaded from: %s", dram_file);
+        end else begin
+            $display("[RTL] WARNING: No dram_file specified. DRAM uninitialized!");
+        end
+    end
+
     always_ff @(posedge clka) begin
         if (ena) begin
             // 1. 字节使能写逻辑：不需要拼接，直接对目标字节段进行赋值

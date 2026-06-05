@@ -5,7 +5,7 @@
 # ==============================================================================
 
 # 确保必要的文件夹存在（如果不存在则创建）
-mkdir -p elf bin hex dump logs
+mkdir -p elf bin hex hex_ram dump logs
 
 # 检查必备文件
 if [ ! -f "start.s" ]; then
@@ -46,8 +46,10 @@ for c_file in "${c_files[@]}"; do
     
     # 定义输出文件路径
     elf_out="elf/${base_name}"
-    bin_out="bin/${base_name}.bin"
-    hex_out="hex/${base_name}.hex"
+    irom_bin_out="bin/${base_name}.irom.bin"
+    dram_bin_out="bin/${base_name}.dram.bin"
+    irom_hex_out="hex/${base_name}.irom.hex"
+    dram_hex_out="hex_ram/${base_name}.dram.hex"
     dump_out="dump/${base_name}.dump"
 
     # ---------------------------------------------------------
@@ -90,20 +92,32 @@ for c_file in "${c_files[@]}"; do
     # 2. 从编译出的文件生成反汇编文件 -> .dump
     riscv64-unknown-elf-objdump -d "$elf_out" > "$dump_out"
 
-    # 3. 提取纯二进制文件 -> .bin
-    riscv64-unknown-elf-objcopy -O binary "$elf_out" "$bin_out" 2>> logs/compile_${base_name}.log
-    
+    # 3. 提取 IROM / DRAM 纯二进制文件 -> .irom.bin .dram.bin
+    riscv64-unknown-elf-objcopy --only-section=.text -O binary "$elf_out" "$irom_bin_out" 2>> logs/compile_${base_name}.log
     if [ $? -ne 0 ]; then
-        echo -e "[\033[91m失败 FAILED @ OBJCOPY\033[0m]"
+        echo -e "[\033[91m失败 FAILED @ OBJCOPY IROM\033[0m]"
         fail_count=$((fail_count + 1))
         continue
     fi
 
-    # 4. 将 BIN 转换为 HEX -> .hex
-    python3 bin2hex.py "$bin_out" "$hex_out" >> logs/compile_${base_name}.log 2>&1
-
+    riscv64-unknown-elf-objcopy --only-section=.rodata --only-section=.srodata --only-section=.data --only-section=.sdata -O binary "$elf_out" "$dram_bin_out" 2>> logs/compile_${base_name}.log
     if [ $? -ne 0 ]; then
-        echo -e "[\033[91m失败 FAILED @ BIN2HEX\033[0m]"
+        echo -e "[\033[91m失败 FAILED @ OBJCOPY DRAM\033[0m]"
+        fail_count=$((fail_count + 1))
+        continue
+    fi
+
+    # 4. 将 IROM / DRAM BIN 转换为 HEX -> .irom.hex .dram.hex
+    python3 bin2hex.py "$irom_bin_out" "$irom_hex_out" >> logs/compile_${base_name}.log 2>&1
+    if [ $? -ne 0 ]; then
+        echo -e "[\033[91m失败 FAILED @ BIN2HEX IROM\033[0m]"
+        fail_count=$((fail_count + 1))
+        continue
+    fi
+
+    python3 bin2hex.py "$dram_bin_out" "$dram_hex_out" >> logs/compile_${base_name}.log 2>&1
+    if [ $? -ne 0 ]; then
+        echo -e "[\033[91m失败 FAILED @ BIN2HEX DRAM\033[0m]"
         fail_count=$((fail_count + 1))
         continue
     fi

@@ -10,11 +10,13 @@ def main():
     elf_dir = base_dir / "elf"
     bin_dir = base_dir / "bin"
     hex_dir = base_dir / "hex"
+    hex_ram_dir = base_dir / "hex_ram"
     bin2hex_script = base_dir / "bin2hex.py"
 
-    # 如果 bin 和 hex 文件夹不存在，自动创建
+    # 如果 bin、hex 和 hex_ram 文件夹不存在，自动创建
     bin_dir.mkdir(parents=True, exist_ok=True)
     hex_dir.mkdir(parents=True, exist_ok=True)
+    hex_ram_dir.mkdir(parents=True, exist_ok=True)
 
     # 检查前提条件
     if not elf_dir.exists():
@@ -43,21 +45,22 @@ def main():
         file_name = elf_file.name
         
         # 目标文件路径
-        bin_file = bin_dir / f"{file_name}.bin"
-        hex_file = hex_dir / f"{file_name}.hex"
+        irom_bin_file = bin_dir / f"{file_name}.irom.bin"
+        dram_bin_file = bin_dir / f"{file_name}.dram.bin"
+        irom_hex_file = hex_dir / f"{file_name}.irom.hex"
+        dram_hex_file = hex_ram_dir / f"{file_name}.dram.hex"
 
         # ---------------------------------------------------------
-        # 【新增】增量转换检查逻辑
+        # 增量转换检查逻辑
         # ---------------------------------------------------------
         should_convert = True
         
-        if hex_file.exists():
-            # 获取修改时间戳
+        if irom_hex_file.exists() and dram_hex_file.exists():
             elf_mtime = elf_file.stat().st_mtime
-            hex_mtime = hex_file.stat().st_mtime
+            irom_mtime = irom_hex_file.stat().st_mtime
+            dram_mtime = dram_hex_file.stat().st_mtime
             
-            # 如果 hex 文件比 elf 文件新，说明不需要转换
-            if hex_mtime >= elf_mtime:
+            if irom_mtime >= elf_mtime and dram_mtime >= elf_mtime:
                 should_convert = False
 
         if not should_convert:
@@ -69,36 +72,69 @@ def main():
         print(f"⏳ 正在转换: {file_name:<25} ... ", end="", flush=True)
 
         # ---------------------------------------------------------
-        # 第一步: 使用 objcopy 将 ELF 提取为 BIN (纯二进制)
+        # 第一步: 使用 objcopy 将 ELF 分离为 IROM / DRAM BIN
         # ---------------------------------------------------------
-        objcopy_cmd = [
+        irom_objcopy_cmd = [
             "riscv64-unknown-elf-objcopy",
+            "--only-section=.text",
             "-O", "binary",
             str(elf_file),
-            str(bin_file)
+            str(irom_bin_file)
         ]
-        res_bin = subprocess.run(objcopy_cmd, capture_output=True, text=True)
+        res_irom_bin = subprocess.run(irom_objcopy_cmd, capture_output=True, text=True)
 
-        if res_bin.returncode != 0:
-            print("[\033[91m失败 FAILED @ ELF->BIN\033[0m]")
-            print(res_bin.stderr)
+        if res_irom_bin.returncode != 0:
+            print("[\033[91m失败 FAILED @ ELF->IROM.BIN\033[0m]")
+            print(res_irom_bin.stderr)
+            fail_count += 1
+            continue
+
+        dram_objcopy_cmd = [
+            "riscv64-unknown-elf-objcopy",
+            "--only-section=.rodata",
+            "--only-section=.srodata",
+            "--only-section=.data",
+            "--only-section=.sdata",
+            "-O", "binary",
+            str(elf_file),
+            str(dram_bin_file)
+        ]
+        res_dram_bin = subprocess.run(dram_objcopy_cmd, capture_output=True, text=True)
+
+        if res_dram_bin.returncode != 0:
+            print("[\033[91m失败 FAILED @ ELF->DRAM.BIN\033[0m]")
+            print(res_dram_bin.stderr)
             fail_count += 1
             continue
 
         # ---------------------------------------------------------
-        # 第二步: 使用你的 bin2hex.py 将 BIN 转为 HEX
+        # 第二步: 使用你的 bin2hex.py 将 IROM / DRAM BIN 转为 HEX
         # ---------------------------------------------------------
-        hex_cmd = [
+        irom_hex_cmd = [
             "python3",
             str(bin2hex_script),
-            str(bin_file),
-            str(hex_file)
+            str(irom_bin_file),
+            str(irom_hex_file)
         ]
-        res_hex = subprocess.run(hex_cmd, capture_output=True, text=True)
+        res_irom_hex = subprocess.run(irom_hex_cmd, capture_output=True, text=True)
 
-        if res_hex.returncode != 0:
-            print("[\033[91m失败 FAILED @ BIN->HEX\033[0m]")
-            print(res_hex.stderr)
+        if res_irom_hex.returncode != 0:
+            print("[\033[91m失败 FAILED @ IROM.BIN->HEX\033[0m]")
+            print(res_irom_hex.stderr)
+            fail_count += 1
+            continue
+
+        dram_hex_cmd = [
+            "python3",
+            str(bin2hex_script),
+            str(dram_bin_file),
+            str(dram_hex_file)
+        ]
+        res_dram_hex = subprocess.run(dram_hex_cmd, capture_output=True, text=True)
+
+        if res_dram_hex.returncode != 0:
+            print("[\033[91m失败 FAILED @ DRAM.BIN->HEX\033[0m]")
+            print(res_dram_hex.stderr)
             fail_count += 1
             continue
 
