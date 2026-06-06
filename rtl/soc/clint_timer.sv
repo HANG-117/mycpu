@@ -102,9 +102,11 @@ module clint_timer #(
             mtimecmp <= mtimecmp_next;
             msip     <= msip_next;
 
-            // 用 next-state 计算 MTIP。
-            // 这样写 mtimecmp 后，mtip 能按更新后的 mtimecmp 尽快变化。
-            mtip <= (mtime_next >= mtimecmp_next);
+            // 时序优化：
+            // mtip 只依赖已经寄存的 mtime / mtimecmp，
+            // 不再依赖当前周期 bus_addr_i / bus_wdata_i / bus_we_i 形成的 next-state。
+            // 这样会让 mtimecmp 写入对 mtip 的影响晚 1 拍，但功能上可接受。
+            mtip <= (mtime >= mtimecmp);
         end
     end
 

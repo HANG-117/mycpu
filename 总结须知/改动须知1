@@ -1,0 +1,8 @@
+进行了两部分的修改
+
+
+ICache：原每行含valid+tag+128bit数据且整块复位，导致PC扇出上万、250MHz下约-0.79ns违例。
+        修改后仅复位valid，data/tag不复位并映射为LUTRAM，FF大减，WNS改善至-0.156ns；
+        需注意miss期间锁存地址避免写错行。
+CLINT：原mtip依赖当前周期总线地址译码形成组合长路径。改为mtip <= (mtime >= mtimecmp)切断路径，
+       写mtimecmp后mtip更新晚1拍，中断精确性略降但不影响RT-Thread等系统。
