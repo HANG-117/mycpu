@@ -56,7 +56,9 @@ VFLAGS += --top-module $(TOP_MODULE)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))  # 告诉 Verilator 去哪里找 include 或 package 文件
 VFLAGS += -Wno-fatal                      # 忽略一些不致命的警告（初期很有用）
 VFLAGS += --trace                       # 可选：如果你之后需要生成波形图查看，取消注释这行
+VFLAGS += --public                       # 允许 C++ 通过层次化路径访问内部信号 (用于 cache 统计)
 VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
+
 
 # GCC (C++) 参数
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2

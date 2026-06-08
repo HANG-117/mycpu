@@ -608,6 +608,7 @@ module myCPU(
 
     always_ff @(posedge cpu_clk) begin
         if (commit_en) begin
+`ifdef DEBUG_TRACE
             $display(
                 "[TRAPDBG] PC=0x%08x INST=0x%08x exc_valid=%0b exc_cause=0x%08x sys_ecall=%0b sys_mret=%0b trap_enter=%0b trap_redirect_valid=%0b trap_redirect_pc=0x%08x mtvec=0x%08x mepc=0x%08x",
                 mem_wb_data.pc,
@@ -624,6 +625,7 @@ module myCPU(
             );
 
             $display("[Retirement] PC: 0x%08x", mem_wb_data.pc);
+`endif
 
             difftest_step(
                 mem_wb_data.pc,
@@ -641,14 +643,15 @@ module myCPU(
 
 always_ff @(posedge cpu_clk) begin
     if (commit_en) begin
-        $display(
-            "[Commit] PC=0x%08x INST=0x%08x rd_wen=%0b rd=%0d wdata=0x%08x",
-            mem_wb_data.pc,
-            mem_wb_data.instr,
-            wb_rd_wen,
-            wb_rd_addr,
-            wb_rd_wdata
-        );
+        // $display("[Commit] 已移至 sim_main.cpp 的 verbose 模式，Vivado 调试如需可取消注释
+        // $display(
+        //     "[Commit] PC=0x%08x INST=0x%08x rd_wen=%0b rd=%0d wdata=0x%08x",
+        //     mem_wb_data.pc,
+        //     mem_wb_data.instr,
+        //     wb_rd_wen,
+        //     wb_rd_addr,
+        //     wb_rd_wdata
+        // );
     end
 end
 

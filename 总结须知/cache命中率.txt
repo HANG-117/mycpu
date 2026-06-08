@@ -1,0 +1,60 @@
+
+
+### 修改的文件：
+
+1. **`rtl/core/cache_controller.sv`** - 添加了 3 个统计计数器 (`cache_hit_count`, `cache_miss_count`, `cache_access_count`)，使用 `/*verilator public*/` 标记以便 C++ 测试平台访问。
+
+2. **`sim/sim_main.cpp`** - 添加了 `print_cache_stats()` 函数，在仿真结束时（包括 ECALL/EBREAK 提前退出时）打印 Cache 命中率统计信息。
+
+3. **`makefile`** - 添加了 `--public` 标志，使 Verilator 生成层次化信号访问接口。
+
+4. **`run_cache_test.py`** (新文件) - 独立的 Python 测试脚本，可以运行所有测试并生成 Markdown 格式的 Cache 命中率报告。
+
+### 使用方法：
+
+**方式一：直接运行仿真，自动显示 Cache 统计**
+```bash
+make run TEST=sort DIFFTEST=0
+```
+
+**方式二：使用 Python 脚本运行单个测试**
+```bash
+python3 run_cache_test.py --test sort --no-difftest
+```
+
+**方式三：运行所有测试并生成完整报告**
+```bash
+python3 run_cache_test.py --no-difftest
+```
+
+### 测试结果示例 (sort 测试)：
+- 总访问次数: 198,745
+- 命中次数: 198,302
+- 缺失次数: 443
+- **命中率: 99.78%**
+
+报告会保存在 `tests/logs/cache_report.md`，包含每个测试的详细统计和总体摘要。
+================================================================================
+  📊 Cache 命中率汇总
+================================================================================
+  测试名称                 状态       访问次数       命中率       
+  -------------------- -------- ---------- ----------
+  bitfield             ✅        7040       95.13%    
+  branch               ✅        15011      97.93%    
+  divtest              ✅        2096       79.34%    
+  floatemu             ✅        5348       93.87%    
+  graph                ✅        99569      99.22%    
+  hashtable            ✅        55314      99.15%    
+  led_test             ✅        12086      99.44%    
+  linkedlist           ✅        12589      97.50%    
+  main                 ✅        65         56.92%    
+  mat_trans            ✅        1039990    99.94%    
+  matmul               ✅        52726      99.68%    
+  memcpy_bench         ✅        116470     99.56%    
+  memmove              ✅        114488     99.48%    
+  memstress            ✅        16776      97.25%    
+  pipeline             ✅        4549       97.56%    
+  prime                ✅        22472      97.76%    
+  ringbuf              ✅        83422      99.33%    
+  sort                 ✅        198745     99.78%    
+================================================================================

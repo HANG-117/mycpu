@@ -7,8 +7,12 @@
 #include <optional>
 
 #include "Vstudent_top.h"
+#include "Vstudent_top_student_top.h"
+#include "Vstudent_top_myCPU.h"
+#include "Vstudent_top_cache_controller.h"
 #include "verilated.h"
 #include "verilated_vcd_c.h"
+
 
 #include <filesystem> 
 #include <algorithm> 
@@ -17,6 +21,47 @@
 #include <riscv/mmu.h>
 #include <riscv/sim.h>
 #include <riscv/processor.h>
+
+// ============================================================
+// 全局变量：保存顶层模块指针，供读取 cache 统计信息
+// ============================================================
+static Vstudent_top* g_top = nullptr;
+
+// ============================================================
+// 打印 Cache 统计信息
+// ============================================================
+static void print_cache_stats()
+{
+    // 通过 Verilator 的 public 信号访问机制读取 cache 计数器
+    // 注意：需要先 eval() 确保信号值是最新的
+    if (!g_top) return;
+
+    // 通过 Verilator 的 public 信号访问机制读取 cache 计数器
+    // 层次化路径: top -> student_top -> cpu_inst -> i_cache
+    int final_hits    = g_top->student_top->cpu_inst->i_cache->cache_hit_count;
+    int final_misses  = g_top->student_top->cpu_inst->i_cache->cache_miss_count;
+    int final_accesses = final_hits + final_misses;
+
+
+    std::cout << "\n==============================================" << std::endl;
+    std::cout << "   Cache 统计报告 (Cache Statistics)" << std::endl;
+    std::cout << "==============================================" << std::endl;
+    std::cout << "  总访问次数 (Total Accesses) : " << std::dec << final_accesses << std::endl;
+    std::cout << "  命中次数 (Hits)             : " << std::dec << final_hits << std::endl;
+    std::cout << "  缺失次数 (Misses)           : " << std::dec << final_misses << std::endl;
+    if (final_accesses > 0) {
+        double hit_rate = 100.0 * final_hits / final_accesses;
+        double miss_rate = 100.0 * final_misses / final_accesses;
+        std::cout << "  命中率 (Hit Rate)           : " << std::fixed << std::setprecision(2) << hit_rate << "%" << std::endl;
+        std::cout << "  缺失率 (Miss Rate)          : " << std::fixed << std::setprecision(2) << miss_rate << "%" << std::endl;
+    } else {
+        std::cout << "  命中率 (Hit Rate)           : N/A (无访问)" << std::endl;
+    }
+    std::cout << "==============================================\n" << std::endl;
+}
+
+
+
 
 // ============================================================
 // 全局变量
@@ -28,6 +73,7 @@ static processor_t* spike_cpu = nullptr;
 static uint64_t commit_count = 0;
 
 static bool no_difftest = false;
+static bool verbose = false;  // +verbose 打开详细 commit 打印
 static bool ecall_exit  = false;
 
 static VerilatedVcdC* tfp = nullptr;
@@ -54,20 +100,22 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     uint32_t u_pc   = static_cast<uint32_t>(pc);
 
     // ------------------------------------------------------------
-    // 1. 打印 RTL commit 信息
+    // 1. 打印 RTL commit 信息（仅 verbose 模式）
     // ------------------------------------------------------------
-    std::cout << "[Commit "
-              << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
-              << "PC: 0x" << std::hex << std::setw(8) << std::setfill('0') << u_pc
-              << " | Inst: 0x" << std::hex << std::setw(8) << std::setfill('0') << u_inst;
+    if (verbose) {
+        std::cout << "[Commit "
+                  << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
+                  << "PC: 0x" << std::hex << std::setw(8) << std::setfill('0') << u_pc
+                  << " | Inst: 0x" << std::hex << std::setw(8) << std::setfill('0') << u_inst;
 
-    if (wen && waddr != 0) {
-        std::cout << "  ==>  Write x" << std::dec << static_cast<int>(waddr)
-                  << " = 0x" << std::hex << std::setw(8) << std::setfill('0') << static_cast<uint32_t>(wdata);
-    } else {
-        std::cout << "  ==>  (No Reg Write)";
+        if (wen && waddr != 0) {
+            std::cout << "  ==>  Write x" << std::dec << static_cast<int>(waddr)
+                      << " = 0x" << std::hex << std::setw(8) << std::setfill('0') << static_cast<uint32_t>(wdata);
+        } else {
+            std::cout << "  ==>  (No Reg Write)";
+        }
+        std::cout << std::endl;
     }
-    std::cout << std::endl;
 
     // ------------------------------------------------------------
     // 【修改点】：只要遇到 ecall 或 ebreak，不再检查任何寄存器，直接视为成功退出！
@@ -80,9 +128,11 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         std::cout << "\033[32m[TEST PASSED] Program exited gracefully.\033[0m\n";
         std::cout << "\033[1;33m======================================\033[0m\n";
         
-        // 无条件保存波形并以 0 (成功) 状态退出
+        // 打印 Cache 统计信息并退出
+        print_cache_stats();
         close_wave();
         std::exit(0); 
+
     }
 
     // ------------------------------------------------------------
@@ -160,6 +210,8 @@ int main(int argc, char** argv)
 
         if (arg == "+no_difftest") {
             no_difftest = true;
+        } else if (arg == "+verbose") {
+            verbose = true;
         } else if (arg == "+ecall_exit") {
             ecall_exit = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
@@ -195,6 +247,8 @@ int main(int argc, char** argv)
     
     // 【修复点】：移除多余的条件判定，保证 top 能够被正常实例化
     Vstudent_top* top = new Vstudent_top();
+    g_top = top;  // 保存全局指针，供 print_cache_stats 使用
+
 
     tfp = new VerilatedVcdC();
     top->trace(tfp, 99);
@@ -266,6 +320,8 @@ int main(int argc, char** argv)
     // 时钟循环
     // ------------------------------------------------------------
     uint64_t ticks = 0;
+    uint32_t last_led = 0;
+    uint64_t last_seg = 0;
 
     while (!Verilated::gotFinish() && ticks < max_cycles) {
         top->w_cpu_clk = 0;
@@ -276,9 +332,32 @@ int main(int argc, char** argv)
         top->eval();
         tfp->dump(ticks * 10 + 5);
 
+        // LED/SEG 变化时打印
+        uint32_t cur_led = top->virtual_led;
+        uint64_t cur_seg = top->virtual_seg;
+        if (cur_led != last_led) {
+            std::cout << "[LED] Tick: " << std::dec << ticks
+                      << " | LED = 0x" << std::hex << std::setw(8) << std::setfill('0') << cur_led
+                      << " (" << std::dec << cur_led << ")" << std::endl;
+            last_led = cur_led;
+        }
+        if (cur_seg != last_seg) {
+            std::cout << "[SEG] Tick: " << std::dec << ticks
+                      << " | SEG = 0x" << std::hex << std::setw(10) << std::setfill('0') << cur_seg
+                      << std::endl;
+            last_seg = cur_seg;
+        }
+
         ticks++;
     }
 
+    // ------------------------------------------------------------
+    // 打印 Cache 统计信息
+    // ------------------------------------------------------------
+    print_cache_stats();
+
+    std::cout << "\n[FINAL] LED = 0x" << std::hex << std::setw(8) << std::setfill('0') << top->virtual_led
+              << " | SEG = 0x" << std::hex << std::setw(10) << std::setfill('0') << top->virtual_seg << std::endl;
     std::cout << "Simulation Finished. Total committed instructions: "
               << std::dec << commit_count << std::endl;
 
@@ -293,4 +372,6 @@ int main(int argc, char** argv)
     }
 
     return 0;
+
+
 }
