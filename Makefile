@@ -155,6 +155,7 @@ run: build
 	$(OBJ_DIR)/V$(VTOP) $(ELF_DIR)/$(TEST) +hex_file=$(HEX_DIR)/$(TEST).irom.hex +dram_file=$(HEX_RAM_DIR)/$(TEST).dram.hex $(DIFF_ARG) +ecall_exit
 
 # ── COE 测试目标 ──────────────────────────────────────────
+# COE 文件没有对应的 Spike ELF，默认以 RTL-only 模式运行（不带 difftest）
 # 用法: make run-coe COE_TEST=withMext
 #       make run-coe COE_TEST=withMext_fixed
 #       make run-coe COE_TEST=withoutMext
@@ -165,8 +166,8 @@ COE_TEST ?= withMext
 
 run-coe: build
 	@echo ""
-	@echo "[MAKE] === Running COE TEST=$(COE_TEST) with MAX_CYCLES=$(MAX_CYCLES) ==="
-	$(OBJ_DIR)/V$(VTOP) $(COE_ELF_DIR)/$(COE_TEST) +hex_file=$(COE_HEX_DIR)/$(COE_TEST).irom.hex +dram_file=$(COE_HEX_RAM_DIR)/$(COE_TEST).dram.hex $(DIFF_ARG) +ecall_exit
+	@echo "[MAKE] === Running COE TEST=$(COE_TEST) (RTL-Only) with MAX_CYCLES=$(MAX_CYCLES) ==="
+	$(OBJ_DIR)/V$(VTOP) +no_difftest +hex_file=$(COE_HEX_DIR)/$(COE_TEST).irom.hex +dram_file=$(COE_HEX_RAM_DIR)/$(COE_TEST).dram.hex +ecall_exit
 
 # ── COE 转换目标 ──────────────────────────────────────────
 # 将 coe/ 目录下的 .coe 文件转换为 .hex 格式
