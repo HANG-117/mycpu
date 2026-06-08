@@ -28,6 +28,9 @@ DIFFTEST    ?= 1
 HEX_DIR     := $(PROJ_ROOT)/tests/hex
 HEX_RAM_DIR := $(PROJ_ROOT)/tests/hex_ram
 ELF_DIR     := $(PROJ_ROOT)/tests/elf
+COE_HEX_DIR     := $(PROJ_ROOT)/coe_hex/hex
+COE_HEX_RAM_DIR := $(PROJ_ROOT)/coe_hex/hex_ram
+COE_ELF_DIR     := $(PROJ_ROOT)/coe_elf
 
 # ── RTL 文件列表（顺序：package 优先）─────────────────────
 RTL_PKGS := \
@@ -150,6 +153,42 @@ run: build
 	@echo ""
 	@echo "[MAKE] === Running TEST=$(TEST) with MAX_CYCLES=$(MAX_CYCLES) ==="
 	$(OBJ_DIR)/V$(VTOP) $(ELF_DIR)/$(TEST) +hex_file=$(HEX_DIR)/$(TEST).irom.hex +dram_file=$(HEX_RAM_DIR)/$(TEST).dram.hex $(DIFF_ARG) +ecall_exit
+
+# ── COE 测试目标 ──────────────────────────────────────────
+# 用法: make run-coe COE_TEST=withMext
+#       make run-coe COE_TEST=withMext_fixed
+#       make run-coe COE_TEST=withoutMext
+#       make run-coe COE_TEST=withMext_fixed_v2
+#       make run-coe COE_TEST=withMext_fixed_old
+#       make run-coe COE_TEST=withoutMext_new
+COE_TEST ?= withMext
+
+run-coe: build
+	@echo ""
+	@echo "[MAKE] === Running COE TEST=$(COE_TEST) with MAX_CYCLES=$(MAX_CYCLES) ==="
+	$(OBJ_DIR)/V$(VTOP) $(COE_ELF_DIR)/$(COE_TEST) +hex_file=$(COE_HEX_DIR)/$(COE_TEST).irom.hex +dram_file=$(COE_HEX_RAM_DIR)/$(COE_TEST).dram.hex $(DIFF_ARG) +ecall_exit
+
+# ── COE 转换目标 ──────────────────────────────────────────
+# 将 coe/ 目录下的 .coe 文件转换为 .hex 格式
+# 用法: make coe-convert
+COE_CONVERT_SCRIPT := $(PROJ_ROOT)/coe2hex.py
+
+coe-convert:
+	@echo "[MAKE] Converting COE files to HEX..."
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext/irom.coe $(COE_HEX_DIR)/withMext.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext/dram.coe $(COE_HEX_RAM_DIR)/withMext.dram.hex --depth 65536
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext_fixed/irom-new.coe $(COE_HEX_DIR)/withMext_fixed.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext_fixed/dram.coe $(COE_HEX_RAM_DIR)/withMext_fixed.dram.hex --depth 65536
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext_fixed/irom-v2.coe $(COE_HEX_DIR)/withMext_fixed_v2.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withMext_fixed/irom.coe $(COE_HEX_DIR)/withMext_fixed_old.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withoutMext/irom.coe $(COE_HEX_DIR)/withoutMext.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withoutMext/irom-new.coe $(COE_HEX_DIR)/withoutMext_new.irom.hex --depth 4096
+	python3 $(COE_CONVERT_SCRIPT) coe/withoutMext/dram.coe $(COE_HEX_RAM_DIR)/withoutMext.dram.hex --depth 65536
+	@echo "[MAKE] COE conversion complete."
+
+clean-coe:
+	rm -rf $(COE_HEX_DIR) $(COE_HEX_RAM_DIR) $(COE_ELF_DIR)
+	@echo "[MAKE] Cleaned COE artifacts."
 
 clean:
 	rm -rf $(OBJ_DIR)
