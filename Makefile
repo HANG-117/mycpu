@@ -96,6 +96,11 @@ ALL_RTL := $(RTL_PKGS) $(RTL_CORE) $(RTL_RAM) $(RTL_SOC) $(RTL_TOP)
 # Verilator wrapper
 VTOP := student_top
 
+# ── Spike 依赖路径 ─────────────────────────────────────────
+SPIKE_PATH ?= /usr/local
+SPIKE_INC  := $(SPIKE_PATH)/include
+SPIKE_LIB  := $(SPIKE_PATH)/lib
+
 # ── Verilator 编译标志 ─────────────────────────────────────
 VFLAGS := \
 	--cc \
@@ -116,11 +121,14 @@ VFLAGS := \
 	-Wno-DECLFILENAME \
 	-Wno-IMPORTSTAR \
 	-Wno-SYNCASYNCNET \
+	-Wno-UNOPTFLAT \
+	-Wno-TIMESCALEMOD \
 	--trace \
 	--public-flat-rw \
 	-O2 \
 	$(addprefix -I, $(sort $(dir $(ALL_RTL)))) \
-	-CFLAGS "-O2 -std=c++17"
+	-CFLAGS "-O2 -std=c++17 -I$(SPIKE_INC)" \
+	-LDFLAGS "-L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)"
 
 # ── 目标 ──────────────────────────────────────────────────
 .PHONY: all build run clean help
@@ -152,7 +160,7 @@ endif
 run: build
 	@echo ""
 	@echo "[MAKE] === Running TEST=$(TEST) with MAX_CYCLES=$(MAX_CYCLES) ==="
-	$(OBJ_DIR)/V$(VTOP) $(ELF_DIR)/$(TEST) +hex_file=$(HEX_DIR)/$(TEST).irom.hex +dram_file=$(HEX_RAM_DIR)/$(TEST).dram.hex $(DIFF_ARG) +ecall_exit
+	$(OBJ_DIR)/V$(VTOP) $(ELF_DIR)/$(TEST) +hex_file=$(HEX_DIR)/$(TEST).irom.hex +dram_file=$(HEX_RAM_DIR)/$(TEST).dram.hex +max_cycles=$(MAX_CYCLES) $(DIFF_ARG) +ecall_exit
 
 # ── COE 测试目标 ──────────────────────────────────────────
 # COE 文件没有对应的 Spike ELF，默认以 RTL-only 模式运行（不带 difftest）
@@ -167,7 +175,7 @@ COE_TEST ?= withMext
 run-coe: build
 	@echo ""
 	@echo "[MAKE] === Running COE TEST=$(COE_TEST) (RTL-Only) with MAX_CYCLES=$(MAX_CYCLES) ==="
-	$(OBJ_DIR)/V$(VTOP) +no_difftest +hex_file=$(COE_HEX_DIR)/$(COE_TEST).irom.hex +dram_file=$(COE_HEX_RAM_DIR)/$(COE_TEST).dram.hex +ecall_exit
+	$(OBJ_DIR)/V$(VTOP) +no_difftest +hex_file=$(COE_HEX_DIR)/$(COE_TEST).irom.hex +dram_file=$(COE_HEX_RAM_DIR)/$(COE_TEST).dram.hex +max_cycles=$(MAX_CYCLES) +ecall_exit
 
 # ── COE 转换目标 ──────────────────────────────────────────
 # 将 coe/ 目录下的 .coe 文件转换为 .hex 格式

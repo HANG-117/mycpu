@@ -1,4 +1,4 @@
-module myCPU(
+ module myCPU(
     input  cpu_clk,
     input  cpu_rst,
 
@@ -500,8 +500,8 @@ module myCPU(
         .clk           (cpu_clk),
         .reg_rd_wen    (wb_rd_wen),
         .reg_rd_addr   (wb_rd_addr),
-        .reg_rs1_addr  (id_data.rs1),
-        .reg_rs2_addr  (id_data.rs2),
+        .reg_rs1_addr  (if_id_data.instr[19:15]),
+        .reg_rs2_addr  (if_id_data.instr[24:20]),
         .reg_rd_wdata  (wb_rd_wdata),
         .reg_rs1_rdata (reg_rdata1),
         .reg_rs2_rdata (reg_rdata2)
