@@ -321,7 +321,6 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     uint64_t ticks = 0;
     uint32_t last_led = 0;
-    uint64_t last_seg = 0;
 
     while (!Verilated::gotFinish() && ticks < max_cycles) {
         top->w_cpu_clk = 0;
@@ -334,19 +333,13 @@ int main(int argc, char** argv)
 
         // LED/SEG 变化时打印
         uint32_t cur_led = top->virtual_led;
-        uint64_t cur_seg = top->virtual_seg;
         if (cur_led != last_led) {
             std::cout << "[LED] Tick: " << std::dec << ticks
                       << " | LED = 0x" << std::hex << std::setw(8) << std::setfill('0') << cur_led
                       << " (" << std::dec << cur_led << ")" << std::endl;
             last_led = cur_led;
         }
-        if (cur_seg != last_seg) {
-            std::cout << "[SEG] Tick: " << std::dec << ticks
-                      << " | SEG = 0x" << std::hex << std::setw(10) << std::setfill('0') << cur_seg
-                      << std::endl;
-            last_seg = cur_seg;
-        }
+        
 
         ticks++;
     }
