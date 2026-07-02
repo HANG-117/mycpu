@@ -2,7 +2,8 @@
 # MyCPU Verilator + Spike Difftest Makefile
 # ==============================================================================
 #使用教程
-#make run 运行目标测试
+#make run 默认运行floatemu目标测试
+#make run TEST=XXX 直接运行单个测试
 #make run_all 运行所有测试
 #make clean 清理所有生成的文件
 #make prepare_tests 准备测试文件

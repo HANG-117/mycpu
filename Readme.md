@@ -1,7 +1,7 @@
 # MyCPU Project
 ##使用说明
   make run          默认运行floatemu
-  make run TEST=XXX 直接运行单个测试
+    make run TEST=XXX 直接运行单个测试
   make run_all      运行所有测试
 
 ## 项目结构
