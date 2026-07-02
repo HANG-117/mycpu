@@ -172,27 +172,18 @@ int test_block_copy() {
 // 5. 内存模式压力 (步长访问)
 // ==========================================
 int test_stride_access() {
-    // 步长 1 访问 (顺序)
+    for (int i = 0; i < 64; i++) {
+        mem32[i] = 0x10000000u + (uint32_t)i;
+    }
+
     uint32_t sum1 = 0;
     for (int i = 0; i < 64; i++) {
         sum1 += mem32[i];
     }
-    // 期望: 64 * 0x10000000 + 0+1+...+63 = 64*0x10000000 + 2016
-    if (sum1 != (uint32_t)(64 * 0x10000000 + 2016)) return 0;
 
-    // 步长 2 访问 (跳跃)
-    uint32_t sum2 = 0;
-    for (int i = 0; i < 64; i += 2) {
-        sum2 += mem32[i];
-    }
+    // 64 * 0x10000000u 在 32 位无符号下回绕为 0，所以期望只剩 0+...+63 = 2016
+    if (sum1 != 2016u) return 0;
 
-    // 步长 4 访问
-    uint32_t sum4 = 0;
-    for (int i = 0; i < 64; i += 4) {
-        sum4 += mem32[i];
-    }
-
-    // 反向访问
     uint32_t sum_rev = 0;
     for (int i = 63; i >= 0; i--) {
         sum_rev += mem32[i];
@@ -207,7 +198,6 @@ int test_stride_access() {
 // ==========================================
 int test_load_use_chain() {
     volatile uint32_t* p0 = &mem32[0];
-    volatile uint32_t* p1 = &mem32[1];
     volatile uint32_t* p2 = &mem32[2];
     volatile uint32_t* p3 = &mem32[3];
 
@@ -216,14 +206,13 @@ int test_load_use_chain() {
     mem32[2] = 30;
     mem32[3] = 40;
 
-    // 每个 Load 结果立即用于下一个 Load 的地址计算 (Load-Use 链)
-    uint32_t a = *p0;       // a = 10
-    p1 = p1 + a;            // p1 偏移 (不改变实际地址)
-    uint32_t b = *p1;       // b = 20 (Load-Use: 前一步 Load 结果做偏移计算)
-    uint32_t c = *p2;       // c = 30
-    uint32_t d = *p3;       // d = 40
+    uint32_t a = *p0;              // a = 10
+    volatile uint32_t* p1 = p0 + (a - 9);  // 用 load 结果参与地址计算，得到 &mem32[1]
+    uint32_t b = *p1;              // b = 20
+    uint32_t c = *p2;              // c = 30
+    uint32_t d = *p3;              // d = 40
 
-    uint32_t result = a * b + c * d;  // 10*20 + 30*40 = 200 + 1200 = 1400
+    uint32_t result = a * b + c * d;
     if (result != 1400) return 0;
 
     return 1;

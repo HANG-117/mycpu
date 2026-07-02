@@ -32,6 +32,11 @@ static bool ecall_exit  = false;
 
 static VerilatedVcdC* tfp = nullptr;
 
+// 静态变量用于记录最后一次写入特定寄存器的值
+static uint32_t last_gp = 0;  // x3
+static uint32_t last_a0 = 0;  // x10
+static uint32_t last_a7 = 0;  // x17
+
 // ============================================================
 // 工具函数
 // ============================================================
@@ -70,23 +75,54 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     std::cout << std::endl;
 
     // ------------------------------------------------------------
-    // 【修改点】：只要遇到 ecall 或 ebreak，不再检查任何寄存器，直接视为成功退出！
+    // 2. 记录最后一次写入特定寄存器的值（用于 ECALL 退出判断）
     // ------------------------------------------------------------
-    if (u_inst == 0x00000073u || u_inst == 0x00100073u) {
-        std::string inst_name = (u_inst == 0x00000073u) ? "ECALL" : "EBREAK";
-        
-        std::cout << "\n\033[1;33m======================================\033[0m\n";
-        std::cout << "\033[1;31m[" << inst_name << " DETECTED!] PC = 0x" << std::hex << u_pc << "\033[0m\n";
-        std::cout << "\033[32m[TEST PASSED] Program exited gracefully.\033[0m\n";
-        std::cout << "\033[1;33m======================================\033[0m\n";
-        
-        // 无条件保存波形并以 0 (成功) 状态退出
-        close_wave();
-        std::exit(0); 
+    if (wen) {
+        uint32_t reg_waddr = static_cast<uint32_t>(waddr) & 0x1f;
+        uint32_t reg_wdata = static_cast<uint32_t>(wdata);
+
+        if (reg_waddr == 3) {
+            last_gp = reg_wdata;   // x3 (gp)
+        } else if (reg_waddr == 10) {
+            last_a0 = reg_wdata;   // x10 (a0)
+        } else if (reg_waddr == 17) {
+            last_a7 = reg_wdata;   // x17 (a7)
+        }
     }
 
     // ------------------------------------------------------------
-    // 2. RTL-only 模式 (no_difftest) 后续处理
+    // 3. 处理 ECALL（0x00000073）作为测试退出点
+    //    仅当 a7 == 93 时才判定测试结果，否则忽略（用于 trap 测试）
+    // ------------------------------------------------------------
+    if (u_inst == 0x00000073u) {  // ECALL
+        if (last_a7 == 93) {      // 退出系统调用号（通常由测试程序约定）
+            std::cout << "\n======================================\n";
+            std::cout << "[ECALL DETECTED!] PC = 0x"
+                      << std::hex << u_pc << std::dec << "\n";
+
+            if (last_gp == 1) {
+                std::cout << "[TEST PASSED] gp=1\n";
+                close_wave();
+                std::exit(0);      // 成功
+            } else if (last_gp == 2) {
+                std::cerr << "[TEST FAILED] gp=2\n";
+                close_wave();
+                std::exit(1);      // 失败
+            } else {
+                std::cerr << "[TEST UNKNOWN] gp=0x"
+                          << std::hex << last_gp
+                          << ", a0=0x" << last_a0
+                          << ", a7=0x" << last_a7
+                          << std::dec << "\n";
+                close_wave();
+                std::exit(1);      // 未知结果视为失败
+            }
+        }
+        // 若 a7 != 93，则不退出，继续仿真（例如用于 trap 处理测试）
+    }
+
+    // ------------------------------------------------------------
+    // 4. RTL-only 模式 (no_difftest) 后续处理
     // ------------------------------------------------------------
     if (no_difftest) {
         commit_count++;
@@ -103,7 +139,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     }
 
     // ------------------------------------------------------------
-    // 3. 正常 difftest 模式比对
+    // 5. 正常 difftest 模式比对
     // ------------------------------------------------------------
     if (!spike_cpu) {
         std::cerr << "\n[Difftest Error] spike_cpu is null!\n";

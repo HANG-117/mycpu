@@ -52,18 +52,24 @@ int test_fixed_addsub() {
 // ==========================================
 // 2. 定点乘法 (Q15.16 * Q15.16 -> Q15.16)
 // ==========================================
-int32_t fixed_mul(int32_t a, int32_t b) {
-    // 用 MULH 指令取高 32 位模拟 64-bit 乘法 >> 16
-    // 结果的低32位: a*b (截断), 高32位: mulh(a,b)
-    uint32_t lo, hi;
+static inline int32_t fixed_mul(int32_t a, int32_t b) {
+    uint32_t lo;
+    int32_t hi;
+
+    // signed 32x32 -> 64:
+    //   lo = low 32 bits of a*b
+    //   hi = high 32 bits of signed a*b
+    //
+    // 必须用 "=&r" early-clobber，防止输出寄存器和输入寄存器重叠。
     __asm__ volatile (
-        "mul %0, %2, %3\n\t"
+        "mul  %0, %2, %3\n\t"
         "mulh %1, %2, %3"
-        : "=r"(lo), "=r"(hi)
+        : "=&r"(lo), "=&r"(hi)
         : "r"(a), "r"(b)
     );
-    // 组合成 64-bit >> 16: (hi << 16) | (lo >> 16)
-    return (int32_t)((hi << 16) | (lo >> 16));
+
+    // Q15.16 * Q15.16 得到 Q30.32，需要右移 16 位回到 Q15.16。
+    return (int32_t)(((uint32_t)hi << 16) | (lo >> 16));
 }
 
 int test_fixed_mul() {
@@ -73,14 +79,13 @@ int test_fixed_mul() {
     a = (int32_t)(2.5 * FIXED_SCALE);   // 163840
     b = (int32_t)(3.0 * FIXED_SCALE);   // 196608
     c = fixed_mul(a, b);
-    // 期望: 7.5 * 65536 = 491520
     if (c != 491520) return 0;
 
     // 0.5 * 0.5 = 0.25
     a = (int32_t)(0.5 * FIXED_SCALE);   // 32768
     b = (int32_t)(0.5 * FIXED_SCALE);   // 32768
     c = fixed_mul(a, b);
-    if (c != 16384) return 0;  // 0.25 * 65536 = 16384
+    if (c != 16384) return 0;
 
     // -1.0 * 2.5 = -2.5
     a = (int32_t)(-1.0 * FIXED_SCALE);
@@ -88,12 +93,11 @@ int test_fixed_mul() {
     c = fixed_mul(a, b);
     if (c != -163840) return 0;
 
-    // 100.0 * 0.01 = 1.0
+    // 100.0 * 0.01 ≈ 1.0
     a = (int32_t)(100.0 * FIXED_SCALE);
     b = (int32_t)(0.01 * FIXED_SCALE);  // 655
     c = fixed_mul(a, b);
-    // 6553600 * 655 / 65536 = 65500, 近似 1.0 * 65536 = 65536
-    // 允许小误差
+
     int32_t diff = c - FIXED_SCALE;
     if (diff < -500 || diff > 500) return 0;
 
@@ -103,24 +107,67 @@ int test_fixed_mul() {
 // ==========================================
 // 3. 定点除法 (Q15.16 / Q15.16 -> Q15.16)
 // ==========================================
+
+// 计算 abs(x)，避免 -INT32_MIN 的未定义行为。
+static inline uint32_t abs_i32_to_u32(int32_t x) {
+    if (x >= 0) {
+        return (uint32_t)x;
+    } else {
+        return (~(uint32_t)x) + 1u;
+    }
+}
+
+// 计算 (ua << 16) / ub。
+// 为了避免 -nostdlib 下引入 __divdi3，这里不用 64-bit 除法。
+// 这是一个 48-bit numerator / 32-bit denominator 的二进制长除法。
+static uint32_t div_u48_by_u32(uint32_t ua, uint32_t ub) {
+    if (ub == 0) return 0xffffffffu;
+
+    uint32_t num_hi = ua >> 16;  // numerator 的 bit[47:32]
+    uint32_t num_lo = ua << 16;  // numerator 的 bit[31:0]
+
+    uint32_t rem = 0;
+    uint32_t q = 0;
+
+    // 先处理高 16 位。正常 Q15.16 测试不会产生超过 32-bit 的商。
+    for (int i = 15; i >= 0; i--) {
+        rem = (rem << 1) | ((num_hi >> i) & 1u);
+
+        if (rem >= ub) {
+            // 说明商的 bit[32] 以上会被置位，32-bit 结果溢出。
+            // 当前测试不会走到这里；这里做饱和保护。
+            return 0xffffffffu;
+        }
+    }
+
+    // 再处理低 32 位，得到 32-bit 商。
+    for (int i = 31; i >= 0; i--) {
+        rem = (rem << 1) | ((num_lo >> i) & 1u);
+
+        if (rem >= ub) {
+            rem -= ub;
+            q |= (1u << i);
+        }
+    }
+
+    return q;
+}
+
 int32_t fixed_div(int32_t a, int32_t b) {
-    // 用 32-bit 移位除法模拟，避免 int64_t 除法触发 __divdi3
-    if (b == 0) return 0x7FFFFFFF;
-    // Q15.16 / Q15.16: 用高32位扩展技巧
-    // (a << 16) / b 但避免 64-bit
-    int sign = 1;
-    uint32_t ua, ub;
-    if (a < 0) { sign = -sign; ua = (uint32_t)(-a); } else { ua = (uint32_t)a; }
-    if (b < 0) { sign = -sign; ub = (uint32_t)(-b); } else { ub = (uint32_t)b; }
-    // 先取高 16 位 (a 的高位部分) 做除法
-    uint32_t hi = ua >> 16;
-    uint32_t lo = ua & 0xFFFF;
-    uint32_t q_hi = hi / ub;
-    uint32_t r_hi = hi % ub;
-    uint32_t mid = (r_hi << 16) | lo;
-    uint32_t q_lo = mid / ub;
-    int32_t result = (int32_t)((q_hi << 16) | q_lo);
-    return sign > 0 ? result : -result;
+    if (b == 0) return 0x7fffffff;
+
+    int neg = ((a < 0) ^ (b < 0));
+
+    uint32_t ua = abs_i32_to_u32(a);
+    uint32_t ub = abs_i32_to_u32(b);
+
+    uint32_t uq = div_u48_by_u32(ua, ub);
+
+    if (neg) {
+        return -(int32_t)uq;
+    } else {
+        return (int32_t)uq;
+    }
 }
 
 int test_fixed_div() {
