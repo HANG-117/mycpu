@@ -608,22 +608,26 @@ module myCPU(
 
     always_ff @(posedge cpu_clk) begin
         if (commit_en) begin
-            $display(
-                "[TRAPDBG] PC=0x%08x INST=0x%08x exc_valid=%0b exc_cause=0x%08x sys_ecall=%0b sys_mret=%0b trap_enter=%0b trap_redirect_valid=%0b trap_redirect_pc=0x%08x mtvec=0x%08x mepc=0x%08x",
-                mem_wb_data.pc,
-                mem_wb_data.instr,
-                mem_wb_ctrl.exc_valid,
-                mem_wb_ctrl.exc_cause,
-                mem_wb_ctrl.sys_ecall,
-                mem_wb_ctrl.sys_mret,
-                trap_enter,
-                trap_redirect_valid,
-                trap_redirect_pc,
-                mtvec,
-                mepc
-            );
+            // 官方 v2 长程序会跑很多周期，不能每条 commit 都打印。
+            // 运行 make run_v2 时传入 +quiet_commit，只保留 DPI-C 的稀疏进度/错误尾迹输出。
+            if (!$test$plusargs("quiet_commit")) begin
+                $display(
+                    "[TRAPDBG] PC=0x%08x INST=0x%08x exc_valid=%0b exc_cause=0x%08x sys_ecall=%0b sys_mret=%0b trap_enter=%0b trap_redirect_valid=%0b trap_redirect_pc=0x%08x mtvec=0x%08x mepc=0x%08x",
+                    mem_wb_data.pc,
+                    mem_wb_data.instr,
+                    mem_wb_ctrl.exc_valid,
+                    mem_wb_ctrl.exc_cause,
+                    mem_wb_ctrl.sys_ecall,
+                    mem_wb_ctrl.sys_mret,
+                    trap_enter,
+                    trap_redirect_valid,
+                    trap_redirect_pc,
+                    mtvec,
+                    mepc
+                );
 
-            $display("[Retirement] PC: 0x%08x", mem_wb_data.pc);
+                $display("[Retirement] PC: 0x%08x", mem_wb_data.pc);
+            end
 
             difftest_step(
                 mem_wb_data.pc,
@@ -640,7 +644,7 @@ module myCPU(
 `ifdef VIVADO_SIM_DEBUG
 
 always_ff @(posedge cpu_clk) begin
-    if (commit_en) begin
+    if (commit_en && !$test$plusargs("quiet_commit")) begin
         $display(
             "[Commit] PC=0x%08x INST=0x%08x rd_wen=%0b rd=%0d wdata=0x%08x",
             mem_wb_data.pc,

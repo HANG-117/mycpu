@@ -1,0 +1,180 @@
+====================================================
+ Official V2 Board MMIO Trace Report
+====================================================
+Date              : Sat Jul  4 17:28:34 CST 2026
+Mode              : board_trace
+Spike difftest    : disabled
+V2 flat MMIO      : disabled
+Real MMIO         : enabled
+Elapsed seconds   : 307
+Exit code         : 0
+Max cycles        : 1050000000
+Progress interval : 50000000
+History size      : 200
+Log file          : coe/withMext_fixed/reports/run_v2_board_trace_20260704_172327.log
+
+-------------------- Result ------------------------
+RESULT            : REACHED FINAL IDLE LOOP
+Reason            : official v2 reached its final self-loop in real-MMIO simulation
+
+-------------------- MMIO Summary -------------------
+MMIO-WR total      : 
+MMIO-RD total      : 
+LED writes         : 
+SEG writes         : 5
+CNT writes         : 
+
+---------------- Last MMIO Lines --------------------
+[V2] v2_flat_mmio=disabled  (enabled=core_diff, disabled=board_trace/real-MMIO)
+[V2-MMIO] Flat shadow disabled, using real board MMIO
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00000001 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000001 be=1111
+[BRIDGE-WR-SEG-REAL] time=0 addr=0x80200020 wdata=0x37800000 be=1111
+[MMIO-WR] time=0 pc=0x8000075c inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37800000 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-WR-CNT-REAL] time=0 addr=0x80200050 wdata=0x80000000 be=1111 cnt_enable_next=1
+[MMIO-WR] time=0 pc=0x80000904 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=1
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020001 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020001 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020101 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020101 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020103 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020103 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00030303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x01030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x01030303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x03030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x03030303 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=1
+[BRIDGE-WR-CNT-REAL] time=0 addr=0x80200050 wdata=0xffffffff be=1111 cnt_enable_next=0
+[MMIO-WR] time=0 pc=0x80000938 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0xffffffff be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[MMIO-RD] time=0 pc=0x80000968 inst=0x0007a783 raw_addr=0x80200050 addr=0x80200050 rdata=0x00004eb8
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[MMIO-RD] time=0 pc=0x800007ac inst=0x0007a683 raw_addr=0x80200020 addr=0x80200020 rdata=0x37800000
+[BRIDGE-WR-SEG-REAL] time=0 addr=0x80200020 wdata=0x37820152 be=1111
+[MMIO-WR] time=0 pc=0x800007c0 inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37820152 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x078b7323 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x078b7323 be=1111
+
+---------------- Last Progress Lines ---------------
+[V2-PROGRESS]  #56066373 cycle=150000003 RTL_PC=0x80000b38 RTL_INST=0xbe87a783 | RTL_ONLY | RTL_WRITE x15=0x8010643c
+[V2-PROGRESS]  #75479702 cycle=200000000 RTL_PC=0x80000c54 RTL_INST=0x00178793 | RTL_ONLY | RTL_WRITE x15=0x0000002d
+[V2-PROGRESS]  #93815437 cycle=250000002 RTL_PC=0x80000a2c RTL_INST=0x00178793 | RTL_ONLY | RTL_WRITE x15=0x00000023
+[V2-PROGRESS]  #113218422 cycle=300000001 RTL_PC=0x80000c20 RTL_INST=0x00279793 | RTL_ONLY | RTL_WRITE x15=0x00000040
+[V2-PROGRESS]  #131570954 cycle=350000002 RTL_PC=0x80000a3c RTL_INST=0xf6e7dee3 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #150957137 cycle=400000001 RTL_PC=0x80000bdc RTL_INST=0x00e787b3 | RTL_ONLY | RTL_WRITE x15=0x00000177
+[V2-PROGRESS]  #169326474 cycle=450000000 RTL_PC=0x800009f4 RTL_INST=0x00e787b3 | RTL_ONLY | RTL_WRITE x15=0x00000096
+[V2-PROGRESS]  #188695857 cycle=500000007 RTL_PC=0x80000c40 RTL_INST=0x02f687b3 | RTL_ONLY | RTL_WRITE x15=0x00000b22
+[V2-PROGRESS]  #207081991 cycle=550000002 RTL_PC=0x80000a04 RTL_INST=0x00e78733 | RTL_ONLY | RTL_WRITE x14=0x8010b93c
+[V2-PROGRESS]  #226434576 cycle=600000003 RTL_PC=0x80000c08 RTL_INST=0x0007a683 | RTL_ONLY | RTL_WRITE x13=0x00000039
+[V2-PROGRESS]  #244837509 cycle=650000001 RTL_PC=0x800009e0 RTL_INST=0x00f707b3 | RTL_ONLY | RTL_WRITE x15=0x80105be4
+[V2-PROGRESS]  #264173294 cycle=700000003 RTL_PC=0x80000c3c RTL_INST=0xbf07a783 | RTL_ONLY | RTL_WRITE x15=0x00000052
+[V2-PROGRESS]  #282593025 cycle=750000001 RTL_PC=0x800009ec RTL_INST=0x00070793 | RTL_ONLY | RTL_WRITE x15=0x00000040
+[V2-PROGRESS]  #301912012 cycle=800000002 RTL_PC=0x80000c00 RTL_INST=0x00279793 | RTL_ONLY | RTL_WRITE x15=0x000000d8
+[V2-PROGRESS]  #320348543 cycle=850000002 RTL_PC=0x80000a24 RTL_INST=0xfef42023 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #339650731 cycle=900000003 RTL_PC=0x80000bf4 RTL_INST=0xbec7a783 | RTL_ONLY | RTL_WRITE x15=0x8010003c
+[V2-PROGRESS]  #358104059 cycle=950000000 RTL_PC=0x80000a30 RTL_INST=0xfef42223 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #377389447 cycle=1000000000 RTL_PC=0x80000c48 RTL_INST=0x00f707b3 | RTL_ONLY | RTL_WRITE x15=0x00002048
+[V2] Final idle loop observed first time at cycle=1007622341, commit=380344412, PC=0x80000014, INST=0x0000006f
+cycle=1007622360
+
+---------------- Final 100 Lines --------------------
+[IMAGE] IROM hex: coe/withMext_fixed/irom-v2.hex (2216 words)
+[IMAGE] DRAM hex: coe/withMext_fixed/dram.hex (14 words)
+[V2] Long official test mode enabled
+[V2] v2_flat_mmio=disabled  (enabled=core_diff, disabled=board_trace/real-MMIO)
+[V2] max_cycles=1050000000, progress_interval=50000000, history_size=200
+[Difftest] Disabled by +no_difftest
+[VCD] Disabled by +no_wave
+[RTL] IROM Loaded from: coe/withMext_fixed/irom-v2.hex
+[RTL] IROM Loaded from: coe/withMext_fixed/irom-v2.hex
+[RTL] IROM Loaded from: coe/withMext_fixed/irom-v2.hex
+[RTL] IROM Loaded from: coe/withMext_fixed/irom-v2.hex
+[V2-MMIO] Flat shadow disabled, using real board MMIO
+[RTL] DRAM Loaded from: coe/withMext_fixed/dram.hex
+RTL-only simulation started...
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00000001 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000001 be=1111
+[BRIDGE-WR-SEG-REAL] time=0 addr=0x80200020 wdata=0x37800000 be=1111
+[MMIO-WR] time=0 pc=0x8000075c inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37800000 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-WR-CNT-REAL] time=0 addr=0x80200050 wdata=0x80000000 be=1111 cnt_enable_next=1
+[MMIO-WR] time=0 pc=0x80000904 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=1
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020001 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020001 be=1111
+[V2-PROGRESS]  #18340398 cycle=50000001 RTL_PC=0x80000c14 RTL_INST=0x00878633 | RTL_ONLY | RTL_WRITE x12=0x8011b000
+[V2-PROGRESS]  #37741001 cycle=100000000 RTL_PC=0x80000c3c RTL_INST=0xbf07a783 | RTL_ONLY | RTL_WRITE x15=0x0000003c
+[V2-PROGRESS]  #56066373 cycle=150000003 RTL_PC=0x80000b38 RTL_INST=0xbe87a783 | RTL_ONLY | RTL_WRITE x15=0x8010643c
+[V2-PROGRESS]  #75479702 cycle=200000000 RTL_PC=0x80000c54 RTL_INST=0x00178793 | RTL_ONLY | RTL_WRITE x15=0x0000002d
+[V2-PROGRESS]  #93815437 cycle=250000002 RTL_PC=0x80000a2c RTL_INST=0x00178793 | RTL_ONLY | RTL_WRITE x15=0x00000023
+[V2-PROGRESS]  #113218422 cycle=300000001 RTL_PC=0x80000c20 RTL_INST=0x00279793 | RTL_ONLY | RTL_WRITE x15=0x00000040
+[V2-PROGRESS]  #131570954 cycle=350000002 RTL_PC=0x80000a3c RTL_INST=0xf6e7dee3 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #150957137 cycle=400000001 RTL_PC=0x80000bdc RTL_INST=0x00e787b3 | RTL_ONLY | RTL_WRITE x15=0x00000177
+[V2-PROGRESS]  #169326474 cycle=450000000 RTL_PC=0x800009f4 RTL_INST=0x00e787b3 | RTL_ONLY | RTL_WRITE x15=0x00000096
+[V2-PROGRESS]  #188695857 cycle=500000007 RTL_PC=0x80000c40 RTL_INST=0x02f687b3 | RTL_ONLY | RTL_WRITE x15=0x00000b22
+[V2-PROGRESS]  #207081991 cycle=550000002 RTL_PC=0x80000a04 RTL_INST=0x00e78733 | RTL_ONLY | RTL_WRITE x14=0x8010b93c
+[V2-PROGRESS]  #226434576 cycle=600000003 RTL_PC=0x80000c08 RTL_INST=0x0007a683 | RTL_ONLY | RTL_WRITE x13=0x00000039
+[V2-PROGRESS]  #244837509 cycle=650000001 RTL_PC=0x800009e0 RTL_INST=0x00f707b3 | RTL_ONLY | RTL_WRITE x15=0x80105be4
+[V2-PROGRESS]  #264173294 cycle=700000003 RTL_PC=0x80000c3c RTL_INST=0xbf07a783 | RTL_ONLY | RTL_WRITE x15=0x00000052
+[V2-PROGRESS]  #282593025 cycle=750000001 RTL_PC=0x800009ec RTL_INST=0x00070793 | RTL_ONLY | RTL_WRITE x15=0x00000040
+[V2-PROGRESS]  #301912012 cycle=800000002 RTL_PC=0x80000c00 RTL_INST=0x00279793 | RTL_ONLY | RTL_WRITE x15=0x000000d8
+[V2-PROGRESS]  #320348543 cycle=850000002 RTL_PC=0x80000a24 RTL_INST=0xfef42023 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #339650731 cycle=900000003 RTL_PC=0x80000bf4 RTL_INST=0xbec7a783 | RTL_ONLY | RTL_WRITE x15=0x8010003c
+[V2-PROGRESS]  #358104059 cycle=950000000 RTL_PC=0x80000a30 RTL_INST=0xfef42223 | RTL_ONLY | NoRegWrite
+[V2-PROGRESS]  #377389447 cycle=1000000000 RTL_PC=0x80000c48 RTL_INST=0x00f707b3 | RTL_ONLY | RTL_WRITE x15=0x00002048
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020101 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020101 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020103 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020103 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00020303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00020303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x00030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00030303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x01030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x01030303 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x03030303 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x03030303 be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=1
+[BRIDGE-WR-CNT-REAL] time=0 addr=0x80200050 wdata=0xffffffff be=1111 cnt_enable_next=0
+[MMIO-WR] time=0 pc=0x80000938 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0xffffffff be=1111
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[MMIO-RD] time=0 pc=0x80000968 inst=0x0007a783 raw_addr=0x80200050 addr=0x80200050 rdata=0x00004eb8
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[BRIDGE-RD-CNT-REAL] time=0 addr=0x80200050 cnt_rdata=0x00004eb8 cnt_enable_cpu=0
+[MMIO-RD] time=0 pc=0x800007ac inst=0x0007a683 raw_addr=0x80200020 addr=0x80200020 rdata=0x37800000
+[BRIDGE-WR-SEG-REAL] time=0 addr=0x80200020 wdata=0x37820152 be=1111
+[MMIO-WR] time=0 pc=0x800007c0 inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37820152 be=1111
+[BRIDGE-WR-LED-REAL] time=0 addr=0x80200040 wdata=0x078b7323 be=1111
+[MMIO-WR] time=0 pc=0x800007f8 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x078b7323 be=1111
+[V2] Final idle loop observed first time at cycle=1007622341, commit=380344412, PC=0x80000014, INST=0x0000006f
+
+======================================
+[V2 REACHED FINAL IDLE LOOP]
+PC=0x80000014 INST=0x0000006f
+stable_count=16
+cycle=1007622360
+commit_count=380344427
+v2_flat_mmio=disabled
+======================================
+Simulation Finished. ticks=1007622361, committed instructions=380344428
+[SIM] Stopped because official v2 final idle loop was reached.
+====================================================

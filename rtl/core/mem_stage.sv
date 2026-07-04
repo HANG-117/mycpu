@@ -142,4 +142,47 @@ module mem_stage (
     assign ctrl_o.exc_cause  = ctrl_i.exc_cause;
     assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
 
+    `ifdef VERILATOR
+    always_ff @(posedge clk) begin
+        if (!rst) begin
+            // ============================================================
+            // MMIO store trace
+            //
+            // 注意：
+            //   mem_stage 里的 byte enable 端口叫 perip_wea_o，
+            //   不是 perip_be。
+            // ============================================================
+            if (perip_wen_o && perip_addr_o[31:12] == 20'h80200) begin
+                $display("[MMIO-WR] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h wdata=0x%08h be=%b",
+                        $time,
+                        data_i.pc,
+                        data_i.instr,
+                        data_i.alu_result,
+                        perip_addr_o,
+                        perip_wdata_o,
+                        perip_wea_o);
+            end
+
+            // ============================================================
+            // MMIO load trace
+            //
+            // load_wait_cnt == 1 时，本模块正要采样 perip_rdata_i。
+            // 这里直接打印 perip_rdata_i，方便看真实 MMIO 返回值。
+            // ============================================================
+            if (load_active &&
+                load_wait_cnt == 2'd1 &&
+                perip_addr_o[31:12] == 20'h80200) begin
+                $display("[MMIO-RD] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h rdata=0x%08h",
+                        $time,
+                        data_i.pc,
+                        data_i.instr,
+                        data_i.alu_result,
+                        perip_addr_o,
+                        perip_rdata_i);
+            end
+        end
+    end
+    `endif
+
+
 endmodule
