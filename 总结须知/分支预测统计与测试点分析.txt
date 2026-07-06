@@ -1,0 +1,191 @@
+分支预测统计与测试点分析
+========================
+
+一、IPC / 分支预测正确率统计方法
+--------------------------------
+
+已经在仿真侧增加固定格式统计输出：
+
+1. sim/sim_main.cpp
+   - 输出 [SIM-STATS]：
+     cycles、commits、ipc、cpi。
+   - 输出 [BP-STATS]：
+     branch/jump 总数、预测正确数、mispredict 数、总预测正确率、taken 次数。
+   - 输出 [BP-STATS-COND]：
+     条件分支总数、mispredict 数、条件分支预测正确率。
+   - 输出 [BP-STATS-JUMP]：
+     JAL/JALR 等无条件跳转总数、mispredict 数、跳转目标预测正确率。
+
+2. rtl/core_top/myCPU.sv
+   - 在 ENABLE_DIFFTEST 仿真宏下增加 branch_stat_step DPI 回调。
+   - 统计口径和预测器训练口径一致：
+     EX/MEM 有效、指令是 branch 或 jump、无 LSU/MUL/DIV stall、无 trap_flush。
+   - 这样可以避免流水 hold 时同一条分支被重复训练或重复计数。
+
+3. makefile
+   - run_v2_core_diff 和 run_v2_board_trace 的 summary 会自动摘录 [SIM-STATS] / [BP-STATS] 行。
+   - 推荐命令：
+     make run_v2_core_diff
+     make run_v2_board_trace
+
+4. run_all.py
+   - 运行 17 个 C 测试后生成：
+     tests/logs/run_all_stats.csv
+   - 每个测试一行，包含 status、cycles、commits、ipc、cpi、bp_accuracy、cond_accuracy、jump_accuracy。
+   - 推荐命令：
+     make run_all
+
+二、当前分支预测器修改情况
+--------------------------
+
+当前 rtl/core/branch_predictor.sv 已由单表局部 2-bit 预测器升级为半全局半局部混合预测器。
+
+主要结构：
+
+1. BTB
+   - 64 项，保持 BTB_AW=6。
+   - 保存 valid、tag、target、is_jump。
+   - JAL/JALR 命中 BTB 后直接预测 taken 到 target。
+
+2. 局部方向预测
+   - local_hist[64]：每个 PC entry 保存 4-bit 局部历史。
+   - local_pht[64]：2-bit 饱和计数器。
+   - 索引：pc_idx XOR local_hist。
+
+3. 全局方向预测
+   - global_history[5:0]。
+   - global_pht[64]：2-bit 饱和计数器。
+   - 索引：pc_idx XOR global_history。
+
+4. 选择器
+   - chooser[64]：2-bit 饱和计数器。
+   - 索引：pc_idx XOR local_hist XOR global_history。
+   - local/global 分歧时，用 chooser 决定相信哪一路。
+
+5. 五类分流
+   - BTB miss/tag miss：默认 not taken。
+   - BTB hit 且 is_jump：直接 taken。
+   - 条件分支 local/global 都 taken：预测 taken。
+   - 条件分支 local/global 都 not taken：预测 not taken。
+   - local/global 分歧：交给 chooser。
+
+三、进一步提升方案
+------------------
+
+1. 短期最稳妥：调表大小
+   - 把 BTB/PHT 从 64 项提升到 128 或 256 项。
+   - 优点：改动小，接口不变，命中率通常提升。
+   - 风险：IF 组合读表路径变大，Vivado 时序可能更紧。
+
+2. 中期高性价比：记录预测元数据
+   - 当前 MEM 更新时用 mem_pc 重新计算索引，简单稳妥。
+   - 更精确的做法是把 IF 当拍使用的 local_idx/global_idx/chooser_idx 随流水传到 MEM。
+   - 优点：训练和预测完全同索引，遇到历史寄存器中途变化时更准确。
+   - 风险：需要扩大 IF/ID、ID/EX、EX1/EX2、EX/MEM 流水包，改动面明显变大。
+
+3. 升级成“五个预测表”是否方便
+   - 可以做，但不是小改。
+   - 需要定义五张表各自负责的模式，例如 bimodal、local、global、loop、indirect/jump target。
+   - 还需要投票器或 meta-chooser，并决定每张表的训练规则。
+   - 对当前六级流水来说，最大问题是 IF 组合路径会变长：多表读、多路比较、多路选择都压在取指到 PC 更新路径上。
+   - 如果上板时序优先，不建议直接五表并行。更现实的路线是：
+     先加 loop predictor 或 return-address stack 这种专用小表；
+     再考虑把 chooser 做成两级，而不是一次性五表投票。
+
+4. 对 v2 程序更有帮助的方向
+   - 如果 jump accuracy 低：优先增强 BTB tag/target 或加 JALR 小型 target cache。
+   - 如果 cond accuracy 低：优先扩大 global_pht 或增加局部历史位数到 5-6 bit。
+   - 如果 IPC 低但预测率高：瓶颈可能在 ICache miss、load stall、M/DIV stall，而不是预测器。
+
+四、17 个 C 测试点合理性分析
+---------------------------
+
+总体评价：
+
+这些测试整体覆盖面不错，适合作为 RV32IM_Zicsr 六级流水的功能/压力回归。优点是大量使用 volatile、内联汇编和固定数据，能降低编译器优化造成的误判。主要问题是注释有乱码和少量注释/代码不一致；个别测试还存在 C 语言未定义行为或“声称覆盖但实际没有覆盖”的点。
+
+逐项评价：
+
+1. bitfield.c
+   - 覆盖移位、逻辑、popcount、立即数边界，方向合理。
+   - 问题：注释说测试移位量 32/33，但内联汇编实际用了 slli/srli 立即数 0/1。RISC-V I-type shift 立即数字段本来只能编码 0..31，所以这不能证明变量移位 rs2[4:0] 掩码逻辑。
+   - 建议：补充 sll/srl/sra 寄存器移位，rs2=32/33/63。
+
+2. branch.c
+   - 是当前分支预测器最关键的 C 测试，覆盖条件分支、JAL/JALR、交替模式、嵌套分支、循环边界。
+   - 建议：增加两个同低位 PC 冲突的循环分支，专门压 BTB/PHT alias。
+
+3. divtest.c
+   - 写得较严谨，除零和 INT_MIN/-1 都用内联汇编测试 RISC-V 语义，避开 C UB。
+   - 可作为 M 扩展边界测试主参考。
+
+4. floatemu.c
+   - 固定点计算能压 MUL、DIV、长循环和有符号运算。
+   - 使用浮点常量只发生在编译期常量折叠，不要求 CPU 支持 F 扩展，基本可接受。
+
+5. graph.c
+   - Floyd/Prim/BFS 很适合测嵌套循环、矩阵访存、分支密集控制流。
+   - 数据规模 V=8 偏小，适合快速回归；若测 IPC，可另加 V=12 或 V=16 版本。
+
+6. hashtable.c
+   - 指针、链表、静态内存池覆盖良好。
+   - 问题：碰撞测试使用 i * HT_SIZE + i，并不能保证相同 hash。注释和实际不一致。
+   - 建议：预先搜索同一 hash bucket 的 key，或固定一组已验证 collision key。
+
+7. linkedlist.c
+   - pointer chasing、双向链表、反转、Floyd 判环覆盖合理。
+   - 建议：判环后只恢复 tail->next，没有恢复 tail->prev 不影响当前测试，但文档可注明。
+
+8. main.c
+   - CSR/trap smoke test 有价值，能测 mtvec/ecall/mret 基本路径。
+   - 风险：依赖 GCC interrupt("machine") 生成正确 prologue/epilogue，适合作 smoke，不适合作精确 CSR 边界测试。
+   - CSR 精测仍应以 csr_test/tests 下汇编用例为准。
+
+9. matmul.c
+   - 能压 MUL、load/store 和三重循环。
+   - 问题：C[7][7] 注释写 1148，代码检查 588。按当前初始化计算，588 是正确值，注释应修正。
+
+10. mat_trans.c
+   - 覆盖矩阵转置、原地交换、行/列优先访存、块乘法，合理。
+   - 局部数组 a/b/c 较大，需确保链接脚本栈空间足够；当前能跑则说明暂时安全。
+
+11. memcpy_bench.c
+   - 连续 byte/word copy、memset、checksum、ping-pong 覆盖实用。
+   - 建议：增加非 4 字节对齐的 byte copy 起始地址，进一步压 byte enable。
+
+12. memmove.c
+   - 重叠复制、混合宽度、store burst、大块清零覆盖很好。
+   - 优点：byte/halfword 使用内联汇编，避开 C strict-aliasing 风险。
+
+13. memstress.c
+   - 覆盖多宽度 load/store、结构体、stride、load-use chain。
+   - 问题：用 uint16_t*/uint8_t* 访问 uint32_t[] 有 strict-aliasing 风险；虽然 O0 下通常没事，但 memmove.c 的内联汇编写法更严谨。
+   - 建议：把 SB/SH/LBU/LHU 部分改成内联汇编 helper。
+
+14. pipeline.c
+   - ALU forwarding、load-use、分支 flush 压力方向正确。
+   - 严重问题：`int32_t div_res = min_int / -1;` 在 C 语言是未定义行为。
+   - 建议：改成和 divtest.c 一样的内联汇编 div。
+
+15. prime.c
+   - REM/DIV、循环分支、GCD/LCM、快速幂覆盖合理。
+   - 风险较低，适合观察分支预测在数学循环中的表现。
+
+16. ringbuf.c
+   - 环形队列、wrap-around、生产者/消费者、交替读写很适合测 store-load 与分支。
+   - 建议：增加 RB_SIZE 非 2 的版本可以覆盖真实取模/除法路径；当前 64 用掩码，偏向 ALU。
+
+17. sort.c
+   - 多种排序覆盖比较分支、嵌套循环和数组访存，适合作 predictor 压力。
+   - 建议：除了验证有序和首尾值，再加 checksum，防止错误实现刚好首尾正确但中间元素丢失。
+
+五、建议优先修的测试问题
+------------------------
+
+1. pipeline.c：用内联汇编替换 INT_MIN / -1。
+2. bitfield.c：补真正的寄存器变量移位 32/33/63。
+3. hashtable.c：修正 collision key 构造。
+4. matmul.c：修正 C[7][7] 注释。
+5. sort.c：增加排序前后 checksum。
+
+这些修改不会改变 CPU 设计，但会让 17 个测试点更像“硬件验证用例”，而不是普通 C 程序冒烟测试。

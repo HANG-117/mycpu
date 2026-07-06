@@ -1,77 +1,136 @@
 module branch_predictor #(
-    parameter BTB_AW = 6  // 64项 (2^6)
+    parameter BTB_AW = 6
 )(
     input  logic        clk,
     input  logic        rst,
 
-    // IF级预测接口 (组合逻辑) - 保持不变
-    input  logic [31:0] if_pc_i,          
-    output logic        pred_taken_o,     
-    output logic [31:0] pred_target_o,    
+    // IF stage prediction path. Keep this combinational and short.
+    input  logic [31:0] if_pc_i,
+    output logic        pred_taken_o,
+    output logic [31:0] pred_target_o,
 
-    //  --- 修改：EX 级更新接口全面更名为 MEM 级接口 --- 
-    input  logic [31:0] mem_pc_i,           // 此时执行更新的指令 PC (来自 MEM 级)
-    input  logic        mem_is_branch_i,    // 指令是否为分支指令
-    input  logic        mem_actual_taken_i, // 真实是否跳转
-    input  logic [31:0] mem_actual_target_i // 真实跳转目标
-    //  ----------------------------------------------- 
+    // MEM stage update path.
+    input  logic [31:0] mem_pc_i,
+    input  logic        mem_is_branch_i,
+    input  logic        mem_is_jump_i,
+    input  logic        mem_actual_taken_i,
+    input  logic [31:0] mem_actual_target_i
 );
 
-    localparam BTB_DEPTH = 1 << BTB_AW;
+    localparam int BTB_DEPTH       = 1 << BTB_AW;
+    localparam int LOCAL_HIST_BITS = 4;
 
     localparam logic [1:0]
-        Not_Taken_Strongly = 2'b00,
-        Not_Taken_Weakly   = 2'b01,
-        Taken_Weakly       = 2'b10,
-        Taken_Strongly     = 2'b11;
+        NT_STRONG = 2'b00,
+        NT_WEAK   = 2'b01,
+        T_WEAK    = 2'b10,
+        T_STRONG  = 2'b11;
 
-    // 1. 存储结构定义 (保持不变)
-    (* ram_style = "distributed" *) logic [31:0] btb_target [BTB_DEPTH];
-    (* ram_style = "distributed" *) logic [7:0]  btb_tag    [BTB_DEPTH];
-    logic       btb_valid [BTB_DEPTH];
-    logic [1:0] bht_state [BTB_DEPTH];
+    (* ram_style = "distributed" *) logic [31:0] btb_target [0:BTB_DEPTH-1];
+    (* ram_style = "distributed" *) logic [7:0]  btb_tag    [0:BTB_DEPTH-1];
+    logic                                btb_valid  [0:BTB_DEPTH-1];
+    logic                                btb_is_jump[0:BTB_DEPTH-1];
 
-    // 2. 地址计算逻辑 
+    logic [LOCAL_HIST_BITS-1:0] local_hist [0:BTB_DEPTH-1];
+    (* ram_style = "distributed" *) logic [1:0] local_pht [0:BTB_DEPTH-1];
+    (* ram_style = "distributed" *) logic [1:0] global_pht[0:BTB_DEPTH-1];
+    (* ram_style = "distributed" *) logic [1:0] chooser   [0:BTB_DEPTH-1];
+
+    logic [BTB_AW-1:0] global_history;
+
     wire [BTB_AW-1:0] if_idx = if_pc_i[BTB_AW+1:2];
     wire [7:0]        if_tag = if_pc_i[BTB_AW+9:BTB_AW+2];
 
-    //  --- 修改：配合新的输入接口改名 --- 
     wire [BTB_AW-1:0] mem_idx = mem_pc_i[BTB_AW+1:2];
     wire [7:0]        mem_tag = mem_pc_i[BTB_AW+9:BTB_AW+2];
-    //  --------------------------------- 
 
-    // 3. IF级：预测逻辑 (组合逻辑保持不变)
-    assign pred_taken_o  = btb_valid[if_idx] && (btb_tag[if_idx] == if_tag) && (bht_state[if_idx][1]);
+    wire [LOCAL_HIST_BITS-1:0] if_local_hist  = local_hist[if_idx];
+    wire [LOCAL_HIST_BITS-1:0] mem_local_hist = local_hist[mem_idx];
+
+    wire [BTB_AW-1:0] if_local_hist_ext =
+        {{(BTB_AW-LOCAL_HIST_BITS){1'b0}}, if_local_hist};
+    wire [BTB_AW-1:0] mem_local_hist_ext =
+        {{(BTB_AW-LOCAL_HIST_BITS){1'b0}}, mem_local_hist};
+
+    wire [BTB_AW-1:0] if_local_pht_idx  = if_idx  ^ if_local_hist_ext;
+    wire [BTB_AW-1:0] mem_local_pht_idx = mem_idx ^ mem_local_hist_ext;
+
+    wire [BTB_AW-1:0] if_global_pht_idx  = if_idx  ^ global_history;
+    wire [BTB_AW-1:0] mem_global_pht_idx = mem_idx ^ global_history;
+
+    wire [BTB_AW-1:0] if_chooser_idx  = if_idx  ^ if_local_hist_ext  ^ global_history;
+    wire [BTB_AW-1:0] mem_chooser_idx = mem_idx ^ mem_local_hist_ext ^ global_history;
+
+    wire if_btb_hit     = btb_valid[if_idx] && (btb_tag[if_idx] == if_tag);
+    wire if_local_taken = local_pht[if_local_pht_idx][1];
+    wire if_global_taken = global_pht[if_global_pht_idx][1];
+    wire if_use_global  = chooser[if_chooser_idx][1];
+
+    wire if_direction_taken =
+        (if_local_taken == if_global_taken) ? if_local_taken :
+        (if_use_global ? if_global_taken : if_local_taken);
+
+    assign pred_taken_o =
+        if_btb_hit &&
+        (btb_is_jump[if_idx] || if_direction_taken);
+
     assign pred_target_o = pred_taken_o ? btb_target[if_idx] : 32'h0000_0000;
 
-    // 4. MEM级：更新逻辑 (时序逻辑)
-    // 【优化2 - 模块A】：带复位的状态与标志寄存器
+    wire mem_update_valid = mem_is_branch_i;
+    wire mem_update_cond  = mem_update_valid && !mem_is_jump_i;
+
+    wire mem_local_was_right  = (local_pht[mem_local_pht_idx][1]  == mem_actual_taken_i);
+    wire mem_global_was_right = (global_pht[mem_global_pht_idx][1] == mem_actual_taken_i);
+
+    function automatic logic [1:0] sat_update(
+        input logic [1:0] state,
+        input logic       taken
+    );
+        begin
+            unique case (state)
+                NT_STRONG: sat_update = taken ? NT_WEAK  : NT_STRONG;
+                NT_WEAK:   sat_update = taken ? T_WEAK   : NT_STRONG;
+                T_WEAK:    sat_update = taken ? T_STRONG : NT_WEAK;
+                T_STRONG:  sat_update = taken ? T_STRONG : T_WEAK;
+                default:   sat_update = NT_WEAK;
+            endcase
+        end
+    endfunction
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
+            global_history <= '0;
             for (int i = 0; i < BTB_DEPTH; i++) begin
-                btb_valid[i] <= 1'b0;
-                bht_state[i] <= Not_Taken_Weakly; 
+                btb_valid[i]   <= 1'b0;
+                btb_is_jump[i] <= 1'b0;
+                local_hist[i]  <= '0;
+                local_pht[i]   <= NT_WEAK;
+                global_pht[i]  <= NT_WEAK;
+                chooser[i]     <= NT_WEAK;
             end
-        //  --- 修改：全部使用 mem_ 开头的信号 --- 
-        end else if (mem_is_branch_i) begin
-            btb_valid[mem_idx] <= 1'b1;
-            case (bht_state[mem_idx])
-                Not_Taken_Strongly: bht_state[mem_idx] <= mem_actual_taken_i ? Not_Taken_Weakly : Not_Taken_Strongly;
-                Not_Taken_Weakly:   bht_state[mem_idx] <= mem_actual_taken_i ? Taken_Weakly     : Not_Taken_Strongly;
-                Taken_Weakly:       bht_state[mem_idx] <= mem_actual_taken_i ? Taken_Strongly   : Not_Taken_Weakly;
-                Taken_Strongly:     bht_state[mem_idx] <= mem_actual_taken_i ? Taken_Strongly   : Taken_Weakly;
-                default:            bht_state[mem_idx] <= Not_Taken_Weakly;
-            endcase
+        end else if (mem_update_valid) begin
+            btb_valid[mem_idx]   <= 1'b1;
+            btb_is_jump[mem_idx] <= mem_is_jump_i;
+
+            if (mem_update_cond) begin
+                local_pht[mem_local_pht_idx]   <= sat_update(local_pht[mem_local_pht_idx], mem_actual_taken_i);
+                global_pht[mem_global_pht_idx] <= sat_update(global_pht[mem_global_pht_idx], mem_actual_taken_i);
+
+                if (mem_local_was_right != mem_global_was_right) begin
+                    chooser[mem_chooser_idx] <= sat_update(chooser[mem_chooser_idx], mem_global_was_right);
+                end
+
+                local_hist[mem_idx] <= {mem_local_hist[LOCAL_HIST_BITS-2:0], mem_actual_taken_i};
+                global_history      <= {global_history[BTB_AW-2:0], mem_actual_taken_i};
+            end
         end
     end
 
-    // 【优化2 - 模块B】：绝对不能带复位的 RAM 阵列
-    always_ff @(posedge clk) begin 
-        if (mem_is_branch_i) begin
-            btb_tag[mem_idx] <= mem_tag;
-            if (mem_actual_taken_i) begin
-                btb_target[mem_idx] <= mem_actual_target_i;
-            end
+    always_ff @(posedge clk) begin
+        if (mem_update_valid) begin
+            btb_tag[mem_idx]    <= mem_tag;
+            btb_target[mem_idx] <= mem_actual_target_i;
         end
     end
+
 endmodule

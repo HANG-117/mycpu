@@ -68,6 +68,16 @@ static uint32_t last_gp = 0;  // x3
 static uint32_t last_a0 = 0;  // x10
 static uint32_t last_a7 = 0;  // x17
 
+// Runtime performance and branch-predictor statistics.
+static uint64_t bp_total = 0;
+static uint64_t bp_cond_total = 0;
+static uint64_t bp_jump_total = 0;
+static uint64_t bp_taken_total = 0;
+static uint64_t bp_correct_total = 0;
+static uint64_t bp_mispredict_total = 0;
+static uint64_t bp_cond_mispredict = 0;
+static uint64_t bp_jump_mispredict = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -107,6 +117,46 @@ static std::string hex32(uint32_t v)
     std::ostringstream oss;
     oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << v;
     return oss.str();
+}
+
+static double ratio_or_zero(uint64_t num, uint64_t den)
+{
+    if (den == 0) return 0.0;
+    return static_cast<double>(num) / static_cast<double>(den);
+}
+
+static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
+{
+    uint64_t cycles = (cycle_count == 0) ? 1 : cycle_count;
+    uint64_t bp_cond_correct = bp_cond_total - bp_cond_mispredict;
+    uint64_t bp_jump_correct = bp_jump_total - bp_jump_mispredict;
+
+    std::cout << std::fixed << std::setprecision(6);
+    std::cout << "[SIM-STATS] cycles=" << std::dec << cycle_count
+              << " commits=" << committed
+              << " ipc=" << ratio_or_zero(committed, cycles)
+              << " cpi=" << ratio_or_zero(cycles, committed)
+              << "\n";
+
+    std::cout << "[BP-STATS] total=" << bp_total
+              << " correct=" << bp_correct_total
+              << " mispredict=" << bp_mispredict_total
+              << " accuracy=" << ratio_or_zero(bp_correct_total * 100, bp_total)
+              << "% taken=" << bp_taken_total
+              << "\n";
+
+    std::cout << "[BP-STATS-COND] total=" << bp_cond_total
+              << " correct=" << bp_cond_correct
+              << " mispredict=" << bp_cond_mispredict
+              << " accuracy=" << ratio_or_zero(bp_cond_correct * 100, bp_cond_total)
+              << "%\n";
+
+    std::cout << "[BP-STATS-JUMP] total=" << bp_jump_total
+              << " correct=" << bp_jump_correct
+              << " mispredict=" << bp_jump_mispredict
+              << " accuracy=" << ratio_or_zero(bp_jump_correct * 100, bp_jump_total)
+              << "%\n";
+    std::cout.unsetf(std::ios::floatfield);
 }
 
 static void close_wave()
@@ -255,6 +305,7 @@ static void print_history()
 
     std::cerr << "\n[Difftest Error] " << reason << "\n";
     print_history();
+    print_sim_stats(current_cycle + 1, commit_count);
 
     close_wave();
     std::exit(1);
@@ -315,6 +366,32 @@ static void check_v2_final_idle_loop(const CommitRecord& rec)
 // DPI-C 回调：RTL 每提交一条指令会调用一次
 // ============================================================
 
+extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)
+{
+    (void)pc;
+    (void)inst;
+
+    bool jump = (is_jump != 0);
+    bool taken = (actual_taken != 0);
+    bool miss = (mispredict != 0);
+
+    bp_total++;
+    if (jump) {
+        bp_jump_total++;
+        if (miss) bp_jump_mispredict++;
+    } else {
+        bp_cond_total++;
+        if (miss) bp_cond_mispredict++;
+    }
+
+    if (taken) bp_taken_total++;
+    if (miss) {
+        bp_mispredict_total++;
+    } else {
+        bp_correct_total++;
+    }
+}
+
 extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 {
     uint32_t u_inst = static_cast<uint32_t>(inst);
@@ -370,17 +447,20 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
                     std::cout << ", a0=" << hex32(last_a0);
                 }
                 std::cout << "\n";
+                print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(0);
             } else if (last_gp == 2) {
                 std::cerr << "[TEST FAILED] gp=2, a0="
                           << hex32(last_a0) << "\n";
+                print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);
             } else {
                 std::cerr << "[TEST UNKNOWN] gp=" << hex32(last_gp)
                           << ", a0=" << hex32(last_a0)
                           << ", a7=" << hex32(last_a7) << "\n";
+                print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);
             }
@@ -695,6 +775,8 @@ int main(int argc, char** argv)
             print_history();
         }
     }
+
+    print_sim_stats(ticks, commit_count);
 
     close_wave();
 

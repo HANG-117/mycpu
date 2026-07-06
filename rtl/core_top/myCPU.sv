@@ -522,7 +522,10 @@ module myCPU(
         .mem_is_branch_i    (ex_mem_valid &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
                               !mem_stall_w &&
+                              !mul_stall &&
+                              !div_stall &&
                               !trap_flush),
+        .mem_is_jump_i      (ex_mem_ctrl.jump),
 
         .mem_actual_taken_i (ex_mem_data.actual_taken),
         .mem_actual_target_i(ex_mem_data.actual_target)
@@ -605,6 +608,31 @@ module myCPU(
         input byte waddr,
         input int wdata
     );
+
+    import "DPI-C" function void branch_stat_step(
+        input int pc,
+        input int inst,
+        input byte is_jump,
+        input byte actual_taken,
+        input byte mispredict
+    );
+
+    always_ff @(posedge cpu_clk) begin
+        if (ex_mem_valid &&
+            (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
+            !mem_stall_w &&
+            !mul_stall &&
+            !div_stall &&
+            !trap_flush) begin
+            branch_stat_step(
+                ex_mem_data.pc,
+                ex_mem_data.instr,
+                {7'b0, ex_mem_ctrl.jump},
+                {7'b0, ex_mem_data.actual_taken},
+                {7'b0, ex_mem_data.mispredict}
+            );
+        end
+    end
 
     always_ff @(posedge cpu_clk) begin
         if (commit_en) begin

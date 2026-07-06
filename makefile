@@ -232,6 +232,9 @@ run_v2_core_diff: sim prepare_v2
 			echo "Reason            : simulation returned non-zero exit code"; \
 		fi; \
 		echo ""; \
+		echo "---------------- Performance / BP Stats ------------"; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS' "$$LOG" | tail -20 || true; \
+		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
 		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
@@ -342,6 +345,9 @@ run_v2_board_trace: sim prepare_v2
 		echo "LED writes         : $$(grep -c -E '\\[BRIDGE-WR-LED\\]|addr=0x80200040' "$$LOG" || true)"; \
 		echo "SEG writes         : $$(grep -c -E '\\[BRIDGE-WR-SEG\\]|addr=0x80200020' "$$LOG" || true)"; \
 		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
+		echo ""; \
+		echo "---------------- Performance / BP Stats ------------"; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS' "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Last MMIO Lines --------------------"; \
 		grep -E "MMIO|BRIDGE-WR|BRIDGE-RD|8020" "$$LOG" | tail -80 || true; \
