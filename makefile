@@ -1,28 +1,19 @@
 # ==============================================================================
-# MyCPU Verilator + Spike Difftest Makefile
+# MyCPU Verilator + Spike 差分测试构建脚本
 # ==============================================================================
-# 使用教程：
-#   make run                    默认运行 tests/ 下的 floatemu
-#   make run TEST=xxx            运行 tests/ 下的单个 C 测试
-#   make run_all                 只运行 tests/elf 下的测试集，不运行官方 v2
+# 常用目标：
+#   make run                         运行单个 C 测试，默认 TEST=floatemu
+#   make run TEST=branch             运行 tests/src 下的指定 C 用例
+#   make run_all                     运行全部 tests/elf 用例并输出表格统计
 #
-#   make run_v2_core_diff        官方 v2 核心差分模式：
-#                                用 Spike 差分，开启 +v2_flat_mmio。
-#                                目标：验证 CPU 指令级是否正确。
-#
-#   make run_v2_board_trace      官方 v2 板级外设 trace 模式：
-#                                不用 Spike 差分，不开 shadow MMIO。
-#                                目标：验证真实 0x8020_xxxx 外设访问。
-#
-#   make run_v2                  兼容别名，等价于 make run_v2_core_diff
-#
-#   make clean                   清理常规生成文件
-#   make clean_v2                清理所有 v2 转换产物和 v2 reports
+# 官方数据集（dataset）目标：
+#   make run_core_diff               数据集核心差分模式，启用 Spike
+#   make run_dataset                 数据集板级真实 MMIO 轨迹，仅 RTL
+#   make clean_dataset               清理数据集生成文件和报告
 # ==============================================================================
 
 SHELL := /bin/bash
 
-# --- 1. 基础配置 ---
 TOP_MODULE = student_top
 RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
@@ -42,32 +33,29 @@ ELF_FILE      = tests/elf/$(TEST)
 HEX_FILE      = tests/hex/$(TEST).irom.hex
 DRAM_HEX_FILE = tests/hex_ram/$(TEST).dram.hex
 
-# --- 1.1 官方 v2 测试配置 ---
-V2_DIR        = coe/withMext_fixed
-V2_IROM_COE   = $(V2_DIR)/irom-v2.coe
-V2_DRAM_COE   = $(V2_DIR)/dram.coe
-V2_IROM_HEX   = $(V2_DIR)/irom-v2.hex
-V2_DRAM_HEX   = $(V2_DIR)/dram.hex
-V2_ELF        = $(V2_DIR)/v2.elf
-V2_PREPARE    = $(V2_DIR)/prepare_v2.py
+# --- 官方数据集配置 ---
+DATASET_DIR        = coe/test_dataset
+DATASET_IROM_COE   = $(DATASET_DIR)/irom.coe
+DATASET_DRAM_COE   = $(DATASET_DIR)/dram.coe
+DATASET_IROM_HEX   = $(DATASET_DIR)/irom.hex
+DATASET_DRAM_HEX   = $(DATASET_DIR)/dram.hex
+DATASET_IROM_BIN   = $(DATASET_DIR)/irom.bin
+DATASET_DRAM_BIN   = $(DATASET_DIR)/dram.bin
+DATASET_ELF        = $(DATASET_DIR)/irom.elf
+DATASET_PREPARE    = $(DATASET_DIR)/prepare.py
 
-# 官方 v2 预计可能跑很久。可以命令行覆盖：
-#   make run_v2_core_diff V2_MAX_CYCLES=1000000000
-#   make run_v2_board_trace V2_MAX_CYCLES=1200000000
-V2_MAX_CYCLES ?= 5000000000
-V2_PROGRESS_INTERVAL ?= 10000000
-V2_HISTORY_SIZE ?= 200
-V2_REPORT_DIR ?= $(V2_DIR)/reports
+DATASET_MAX_CYCLES ?= 5000000000
+DATASET_PROGRESS_INTERVAL ?= 10000000
+DATASET_HISTORY_SIZE ?= 200
+DATASET_REPORT_DIR ?= $(DATASET_DIR)/reports
 
-# --- 2. 源码文件查找 ---
+# --- RTL 与 C 源文件查找 ---
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
 
 V_TOP_FILE    = $(RTL_DIR)/soc/student_top.sv
 V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
 V_PKG_FILES   = $(sort $(wildcard $(RTL_DIR)/package/*.sv))
 
-# 这些文件作为依赖，保证你改了 core/myCPU/ex/mem/perip_bridge 等 RTL 后会重新 Verilate。
-# 注意：命令行仍然只显式传 package + student_top + clint_timer，其余模块由 -I 目录查找。
 V_RTL_DEPS = \
 	$(sort $(wildcard $(RTL_DIR)/package/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/core/*.sv)) \
@@ -77,12 +65,12 @@ V_RTL_DEPS = \
 
 C_SRC = $(SIM_DIR)/sim_main.cpp
 
-# --- 3. Spike 依赖路径 ---
+# --- Spike 依赖路径 ---
 SPIKE_PATH = /usr/local
 SPIKE_INC  = $(SPIKE_PATH)/include
 SPIKE_LIB  = $(SPIKE_PATH)/lib
 
-# --- 4. 编译参数配置 ---
+# --- 构建参数 ---
 VFLAGS  = --cc --exe --build -j 8
 VFLAGS += --top-module $(TOP_MODULE)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))
@@ -93,131 +81,98 @@ VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
-# ==============================================================================
-# 构建目标
-# ==============================================================================
-.PHONY: all build sim run run_all clean prepare_tests prepare_v2 \
-        run_v2 run_v2_core_diff run_v2_board_trace clean_v2
+.PHONY: all build sim run run_all clean prepare_tests \
+        prepare_dataset run_core_diff run_dataset clean_dataset
 
 all: build run
 
 prepare_tests:
 	@echo "-------------------------------------------------------"
-	@echo "=> [0/2] Preparing test files (running scripts)..."
+	@echo "=> [0/2] Preparing C test files..."
 	@echo "-------------------------------------------------------"
 	@cd tests && bash build_c_tests.sh
 	@cd tests && python3 convert_all.py
 
-# 完整 build 会先准备 tests，再编译仿真器。run_all 仍然只针对 tests。
 build: prepare_tests $(SIM_EXEC)
 
-# 只编译 Verilator 仿真器，不重新准备 tests。
 sim: $(SIM_EXEC)
 
 $(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC)
 	@echo "-------------------------------------------------------"
-	@echo "=> [1/2] Building Verilator Simulation Model..."
+	@echo "=> [1/2] Building Verilator simulation model..."
 	@echo "-------------------------------------------------------"
 	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
 
-# 运行 tests/ 下的单个 C 测试
 run: build $(SIM_EXEC)
 	@echo "-------------------------------------------------------"
-	@echo "=> [2/2] Running Difftest for $(TEST)..."
+	@echo "=> [2/2] Running difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
-# 只运行 tests/elf 下的测试集，不运行官方 v2。
 run_all:
 	@python3 run_all.py
 
-# 生成官方 v2 的 hex/bin/elf
-prepare_v2:
+prepare_dataset:
 	@echo "-------------------------------------------------------"
-	@echo "=> [V2 0/2] Preparing official v2 image..."
+	@echo "=> [DATASET 0/2] Preparing official dataset image..."
 	@echo "-------------------------------------------------------"
-	@test -f $(V2_IROM_COE) || (echo "Missing $(V2_IROM_COE)" && exit 1)
-	@test -f $(V2_DRAM_COE) || (echo "Missing $(V2_DRAM_COE)" && exit 1)
-	@test -f $(V2_PREPARE)  || (echo "Missing $(V2_PREPARE). Please copy prepare_v2.py to $(V2_DIR)/" && exit 1)
-	@cd $(V2_DIR) && python3 ./prepare_v2.py
+	@test -f $(DATASET_IROM_COE) || (echo "Missing $(DATASET_IROM_COE)" && exit 1)
+	@test -f $(DATASET_DRAM_COE) || (echo "Missing $(DATASET_DRAM_COE)" && exit 1)
+	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
+	@cd $(DATASET_DIR) && python3 ./prepare.py
 
-# 兼容旧习惯：make run_v2 等价于 make run_v2_core_diff
-run_v2: run_v2_core_diff
-
-# ==============================================================================
-# 官方 v2：核心差分模式
-#
-# 用途：
-#   验证 CPU 核心指令级行为是否和 Spike 一致。
-#
-# 特点：
-#   1. 开 Spike difftest。
-#   2. 开 +v2_flat_mmio，让 0x8020_xxxx 在 RTL 中临时变成 shadow RAM。
-#   3. 这是为了匹配 Spike 的 flat memory 语义。
-#   4. 不用于验证真实 FPGA LED / SEG / CNT 外设行为。
-#
-# 短跑：
-#   make run_v2_core_diff V2_MAX_CYCLES=1000000 V2_PROGRESS_INTERVAL=100000
-#
-# 长跑：
-#   make run_v2_core_diff
-#
-# 日志：
-#   coe/withMext_fixed/reports/run_v2_core_diff_时间戳.log
-#   coe/withMext_fixed/reports/run_v2_core_diff_时间戳.summary.txt
-# ==============================================================================
-run_v2_core_diff: sim prepare_v2
-	@mkdir -p $(V2_REPORT_DIR)
+run_core_diff: sim prepare_dataset
+	@mkdir -p $(DATASET_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(V2_REPORT_DIR)/run_v2_core_diff_$${TS}.log"; \
-	REPORT="$(V2_REPORT_DIR)/run_v2_core_diff_$${TS}.summary.txt"; \
+	LOG="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.log"; \
+	REPORT="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
 	echo "-------------------------------------------------------"; \
-	echo "=> [V2 CORE DIFF] Running official v2 with Spike difftest..."; \
+	echo "=> [DATASET CORE DIFF] Running official dataset with Spike difftest..."; \
 	echo "-------------------------------------------------------"; \
 	echo "MODE              = core_diff"; \
 	echo "SPIKE_DIFF        = enabled"; \
-	echo "V2_FLAT_MMIO      = enabled"; \
-	echo "MAX_CYCLES        = $(V2_MAX_CYCLES)"; \
-	echo "PROGRESS_INTERVAL = $(V2_PROGRESS_INTERVAL)"; \
-	echo "HISTORY_SIZE      = $(V2_HISTORY_SIZE)"; \
+	echo "DATASET_FLAT_MMIO = enabled"; \
+	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
+	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
+	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
 	echo "LOG               = $$LOG"; \
 	echo "REPORT            = $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(V2_ELF) \
-		+hex_file=$(V2_IROM_HEX) \
-		+dram_file=$(V2_DRAM_HEX) \
-		+v2_mode \
-		+v2_flat_mmio \
+	./$(SIM_EXEC) $(DATASET_ELF) \
+		+hex_file=$(DATASET_IROM_HEX) \
+		+dram_file=$(DATASET_DRAM_HEX) \
+		+dataset_mode \
+		+dataset_flat_mmio \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=$(V2_MAX_CYCLES) \
-		+progress_interval=$(V2_PROGRESS_INTERVAL) \
-		+history_size=$(V2_HISTORY_SIZE) \
+		+max_cycles=$(DATASET_MAX_CYCLES) \
+		+progress_interval=$(DATASET_PROGRESS_INTERVAL) \
+		+history_size=$(DATASET_HISTORY_SIZE) \
 		2>&1 | tee "$$LOG"; \
 	RUN_RESULT=$$?; \
 	END_TIME=$$(date +%s); \
 	ELAPSED=$$((END_TIME - START_TIME)); \
 	{ \
 		echo "===================================================="; \
-		echo " Official V2 Core Difftest Report"; \
+		echo " Official Dataset Core Difftest Report"; \
 		echo "===================================================="; \
 		echo "Date              : $$(date)"; \
 		echo "Mode              : core_diff"; \
 		echo "Spike difftest    : enabled"; \
-		echo "V2 flat MMIO      : enabled"; \
+		echo "Dataset flat MMIO : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
-		echo "Max cycles        : $(V2_MAX_CYCLES)"; \
-		echo "Progress interval : $(V2_PROGRESS_INTERVAL)"; \
-		echo "History size      : $(V2_HISTORY_SIZE)"; \
+		echo "Max cycles        : $(DATASET_MAX_CYCLES)"; \
+		echo "Progress interval : $(DATASET_PROGRESS_INTERVAL)"; \
+		echo "History size      : $(DATASET_HISTORY_SIZE)"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "V2 TEST PASSED|V2 REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : PASSED"; \
-			echo "Reason            : official v2 reached final idle loop without mismatch"; \
+			echo "Reason            : official dataset reached final idle loop without mismatch"; \
 		elif grep -q -E "Difftest Error|Mismatch|mismatch|FAILED|TEST FAILED" "$$LOG"; then \
 			echo "RESULT            : FAILED"; \
 			echo "Reason            : difftest mismatch or failure detected"; \
@@ -236,7 +191,7 @@ run_v2_core_diff: sim prepare_v2
 		grep -E '^\[SIM-STATS\]|^\[BP-STATS' "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
-		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Error Context ----------------------"; \
 		grep -n -E "Difftest Error|Mismatch|mismatch|FAILED|TEST FAILED" "$$LOG" | tail -40 || true; \
@@ -247,87 +202,66 @@ run_v2_core_diff: sim prepare_v2
 	} > "$$REPORT"; \
 	echo ""; \
 	echo "-------------------------------------------------------"; \
-	echo "=> V2 core diff finished."; \
+	echo "=> Dataset core diff finished."; \
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	exit $$RUN_RESULT
 
-# ==============================================================================
-# 官方 v2：板级真实 MMIO trace 模式
-#
-# 用途：
-#   验证 irom-v2 是否真的访问 0x8020_xxxx 外设，
-#   以及 CPU/mem_stage/perip_bridge 是否真的发出了 LED/SEG/CNT 读写。
-#
-# 特点：
-#   1. 不开 Spike difftest：+no_difftest。
-#   2. 不开 +v2_flat_mmio。
-#   3. 0x8020_xxxx 保持真实板级 MMIO 行为。
-#   4. 需要你在 mem_stage.sv / perip_bridge.sv 中加入 MMIO trace 打印，
-#      例如 [MMIO-WR]、[MMIO-RD]、[BRIDGE-WR-LED]、[BRIDGE-WR-SEG]、[BRIDGE-WR-CNT]。
-#
-# 推荐运行：
-#   make run_v2_board_trace V2_MAX_CYCLES=1200000000 V2_PROGRESS_INTERVAL=10000000
-#
-# 日志：
-#   coe/withMext_fixed/reports/run_v2_board_trace_时间戳.log
-#   coe/withMext_fixed/reports/run_v2_board_trace_时间戳.summary.txt
-# ==============================================================================
-run_v2_board_trace: sim prepare_v2
-	@mkdir -p $(V2_REPORT_DIR)
+run_dataset: sim prepare_dataset
+	@mkdir -p $(DATASET_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(V2_REPORT_DIR)/run_v2_board_trace_$${TS}.log"; \
-	REPORT="$(V2_REPORT_DIR)/run_v2_board_trace_$${TS}.summary.txt"; \
+	LOG="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.log"; \
+	REPORT="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
 	echo "-------------------------------------------------------"; \
-	echo "=> [V2 BOARD TRACE] Running official v2 with real MMIO..."; \
+	echo "=> [DATASET BOARD TRACE] Running official dataset with real MMIO..."; \
 	echo "-------------------------------------------------------"; \
-	echo "MODE              = board_trace"; \
+	echo "MODE              = dataset"; \
 	echo "SPIKE_DIFF        = disabled"; \
-	echo "V2_FLAT_MMIO      = disabled"; \
+	echo "DATASET_FLAT_MMIO = disabled"; \
 	echo "REAL_MMIO         = enabled"; \
-	echo "MAX_CYCLES        = $(V2_MAX_CYCLES)"; \
-	echo "PROGRESS_INTERVAL = $(V2_PROGRESS_INTERVAL)"; \
-	echo "HISTORY_SIZE      = $(V2_HISTORY_SIZE)"; \
+	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
+	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
+	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
 	echo "LOG               = $$LOG"; \
 	echo "REPORT            = $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(V2_ELF) \
-		+hex_file=$(V2_IROM_HEX) \
-		+dram_file=$(V2_DRAM_HEX) \
-		+v2_mode \
+	./$(SIM_EXEC) $(DATASET_ELF) \
+		+hex_file=$(DATASET_IROM_HEX) \
+		+dram_file=$(DATASET_DRAM_HEX) \
+		+dataset_mode \
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=$(V2_MAX_CYCLES) \
-		+progress_interval=$(V2_PROGRESS_INTERVAL) \
-		+history_size=$(V2_HISTORY_SIZE) \
+		+max_cycles=$(DATASET_MAX_CYCLES) \
+		+progress_interval=$(DATASET_PROGRESS_INTERVAL) \
+		+history_size=$(DATASET_HISTORY_SIZE) \
 		2>&1 | tee "$$LOG"; \
 	RUN_RESULT=$$?; \
 	END_TIME=$$(date +%s); \
 	ELAPSED=$$((END_TIME - START_TIME)); \
 	{ \
 		echo "===================================================="; \
-		echo " Official V2 Board MMIO Trace Report"; \
+		echo " Official Dataset Board MMIO Trace Report"; \
 		echo "===================================================="; \
 		echo "Date              : $$(date)"; \
-		echo "Mode              : board_trace"; \
+		echo "Mode              : dataset"; \
 		echo "Spike difftest    : disabled"; \
-		echo "V2 flat MMIO      : disabled"; \
+		echo "Dataset flat MMIO : disabled"; \
 		echo "Real MMIO         : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
-		echo "Max cycles        : $(V2_MAX_CYCLES)"; \
-		echo "Progress interval : $(V2_PROGRESS_INTERVAL)"; \
-		echo "History size      : $(V2_HISTORY_SIZE)"; \
+		echo "Max cycles        : $(DATASET_MAX_CYCLES)"; \
+		echo "Progress interval : $(DATASET_PROGRESS_INTERVAL)"; \
+		echo "History size      : $(DATASET_HISTORY_SIZE)"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "V2 REACHED FINAL IDLE LOOP|V2 TEST PASSED|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : REACHED FINAL IDLE LOOP"; \
-			echo "Reason            : official v2 reached its final self-loop in real-MMIO simulation"; \
+			echo "Reason            : official dataset reached its final self-loop in real-MMIO simulation"; \
 		elif grep -q -E "Max cycles reached|max_cycles|MAX CYCLES" "$$LOG"; then \
 			echo "RESULT            : REACHED MAX CYCLES"; \
 			echo "Reason            : simulation did not reach final idle loop before max cycle"; \
@@ -353,7 +287,7 @@ run_v2_board_trace: sim prepare_v2
 		grep -E "MMIO|BRIDGE-WR|BRIDGE-RD|8020" "$$LOG" | tail -80 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
-		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Final 100 Lines --------------------"; \
 		tail -100 "$$LOG" || true; \
@@ -361,14 +295,14 @@ run_v2_board_trace: sim prepare_v2
 	} > "$$REPORT"; \
 	echo ""; \
 	echo "-------------------------------------------------------"; \
-	echo "=> V2 board trace finished."; \
+	echo "=> Dataset board trace finished."; \
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	exit $$RUN_RESULT
 
 clean:
-	@echo "=> Cleaning up..."
+	@echo "=> Cleaning common generated files..."
 	rm -rf $(OBJ_DIR)
 	rm -f wave.vcd
 	rm -f tests/logs/*
@@ -376,9 +310,9 @@ clean:
 	rm -f tests/hex_ram/*.hex
 	rm -f tests/vcd/*.vcd
 
-clean_v2:
-	@echo "=> Cleaning v2 generated files and reports..."
-	rm -f $(V2_IROM_HEX) $(V2_DRAM_HEX)
-	rm -f $(V2_DIR)/irom-v2.bin $(V2_DIR)/dram.bin
-	rm -f $(V2_DIR)/v2_image.S $(V2_DIR)/v2_link.ld $(V2_ELF)
-	rm -rf $(V2_REPORT_DIR)
+clean_dataset:
+	@echo "=> Cleaning dataset generated files and reports..."
+	rm -f $(DATASET_IROM_HEX) $(DATASET_DRAM_HEX)
+	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
+	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
+	rm -rf $(DATASET_REPORT_DIR)

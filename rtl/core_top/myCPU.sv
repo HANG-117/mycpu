@@ -8,10 +8,10 @@ module myCPU(
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
 
-    // CSR：来自 SoC/CLINT/PLIC 的机器态中断输入
-    input         irq_soft_i,   // MSIP: machine software interrupt pending
-    input         irq_timer_i,  // MTIP: machine timer interrupt pending
-    input         irq_ext_i,     // MEIP: machine external interrupt pending
+    // 控制状态寄存器（CSR）：来自 SoC/CLINT/PLIC 的机器态中断输入
+    input         irq_soft_i,   // MSIP：机器软件中断待处理
+    input         irq_timer_i,  // MTIP：机器定时器中断待处理
+    input         irq_ext_i,     // MEIP：机器外部中断待处理
     output wire [13:0]  inst_mem_read_addr,
     output wire         inst_mem_read_req,
     input  wire         inst_mem_read_ready,
@@ -26,7 +26,7 @@ module myCPU(
     import cpu_mem_pkg::*;
 
     // ============================================================
-    // IF 阶段
+    // 取指（IF）阶段
     // ============================================================
     if_id_data_t if_data;
     if_id_data_t if_id_data;
@@ -37,7 +37,7 @@ module myCPU(
     wire        cache_stall_cpu;   // Cache 喊停流水线的信号
 
     // ============================================================
-    // ID 阶段
+    // 译码（ID）阶段
     // ============================================================
     id_ex_data_t id_ex_data;
     id_ex_ctrl_t id_ex_ctrl;
@@ -46,7 +46,7 @@ module myCPU(
     logic        id_ex_valid;
 
     // ============================================================
-    // EX1 -> EX2 pipeline signals
+    // 执行一到执行二的流水寄存信号
     // ============================================================
     ex1_ex2_data_t ex1_data;
     ex1_ex2_ctrl_t ex1_ctrl;
@@ -59,7 +59,7 @@ module myCPU(
     logic          ex1_ex2_flush;
 
     // ============================================================
-    // EX2 -> MEM pipeline signals
+    // 执行二到访存的流水寄存信号
     // ============================================================
     ex_mem_data_t  ex_data;
     ex_mem_ctrl_t  ex_ctrl;
@@ -70,7 +70,7 @@ module myCPU(
     logic          ex_mem_valid;
 
     // ============================================================
-    // MEM 阶段
+    // 访存（MEM）阶段
     // ============================================================
     mem_wb_data_t mem_wb_data;
     mem_wb_data_t mem_data;
@@ -92,13 +92,13 @@ module myCPU(
     logic [31:0] if_pred_target;
 
     // ============================================================
-    // MEM stall
+    // 访存（MEM）停顿
     // ============================================================
     logic mem_stall_w;
     logic if_stall_w;
 
     // ============================================================
-    // WBU 输出
+    // 写回单元（WBU）输出
     // ============================================================
     logic [4:0]  wb_rd_addr;
     logic        wb_rd_wen;
@@ -147,7 +147,7 @@ module myCPU(
         redirect_valid  = 1'b0;
         redirect_target = 32'b0;
 
-        // trap/mret 仍然最高优先级
+        // 陷入和 mret 仍然最高优先级
         if (trap_redirect_valid) begin
             redirect_valid  = 1'b1;
             redirect_target = trap_redirect_pc;
@@ -158,7 +158,7 @@ module myCPU(
     end
 
     // ============================================================
-    // commit / retirement
+    // 提交 / 退休
     // ============================================================
     logic commit_en;
     logic commit_stall;
@@ -166,15 +166,15 @@ module myCPU(
     assign commit_stall = mem_stall_w || mul_stall || div_stall;
     assign commit_en    = mem_wb_valid && !commit_stall;
     // ============================================================
-    // interrupt 返回 PC
+    // 中断返回 PC
     // ============================================================
     // 异步中断发生在“指令边界”，mepc 应该是当前提交指令之后
-    // 真正要执行的下一条 PC：普通指令：pc + 4；taken branch / jump：actual_target
+    // 真正要执行的下一条 PC：普通指令：pc + 4；跳转成立的分支 / 无条件跳转：actual_target
     logic [31:0] commit_next_pc;
     assign commit_next_pc = mem_wb_data.next_pc;
 
     // ============================================================
-    // CSR / trap 信号
+    // 控制状态寄存器（CSR）/ 陷入信号
     // ============================================================
     logic [31:0] csr_rdata_raw;
     logic [31:0] csr_rdata_bypass;
@@ -197,7 +197,7 @@ module myCPU(
     // 中断源不再在 core 内部 tie 0，改由 SoC 输入。
     // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
 
-    // CSR bypass：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
+    // 控制状态寄存器（CSR）旁路：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
     // 拆 EX 后，CSR 真正执行点在 EX2，
     // 所以 bypass 判断必须看 EX1/EX2，而不是 ID/EX。
     always_comb begin
@@ -287,7 +287,7 @@ module myCPU(
     );
 
     // ============================================================
-    // PC
+    // 程序计数器（PC）
     // ============================================================
     pc_reg u_pc_reg (
         .clk               (cpu_clk),
@@ -304,7 +304,7 @@ module myCPU(
     );
 
     // ============================================================
-    // IF
+    // 取指（IF）
     // ============================================================
     if_stage u_if_stage(
         .pc_from_reg_i     (pc_curr),
@@ -320,7 +320,7 @@ module myCPU(
         .cpu_pc         (pc_curr [13:0]),    // 取低 14 位给 Cache
         .cpu_read_req   (1'b1),            // 永远在取指
         .cpu_data_out   (cache_to_if_inst),// 取出的指令，准备送给译码段
-        .cpu_stall      (cache_stall_cpu), // 【关键信号】准备送到 Hazard Unit
+        .cpu_stall      (cache_stall_cpu), // 【关键信号】准备送到冒险控制单元
         
         .mem_read_addr  (inst_mem_read_addr),
         .mem_read_req   (inst_mem_read_req),
@@ -341,7 +341,7 @@ module myCPU(
     );
 
     // ============================================================
-    // ID
+    // 译码（ID）
     // ============================================================
     id_stage u_id(
         .id_pc_i             (if_id_data.pc),
@@ -370,7 +370,7 @@ module myCPU(
     );
 
     // ============================================================
-    // EX
+    // 执行（EX）
     // ============================================================
     ex1_stage u_ex1_stage (
         .data_i            (id_ex_data),
@@ -438,7 +438,7 @@ module myCPU(
     );
 
     // ============================================================
-    // MEM
+    // 访存（MEM）
     // ============================================================
     mem_stage u_mem(
         .clk             (cpu_clk),
@@ -472,7 +472,7 @@ module myCPU(
     );
 
     // ============================================================
-    // WBU
+    // 写回单元（WBU）
     // ============================================================
     wbu u_wbu(
         .wb_rd_i          (mem_wb_data.rd),
@@ -494,7 +494,7 @@ module myCPU(
     );
 
     // ============================================================
-    // Regfile
+    // 寄存器堆
     // ============================================================
     regfile u_regfile(
         .clk           (cpu_clk),
@@ -508,7 +508,7 @@ module myCPU(
     );
 
     // ============================================================
-    // Branch predictor
+    // 分支预测器
     // ============================================================
     branch_predictor u_bp (
         .clk                (cpu_clk),
@@ -532,7 +532,7 @@ module myCPU(
     );
 
     // ============================================================
-    // Pipeline control
+    // 流水线控制
     // ============================================================
     assign if_stall_w = 1'b0;
 
@@ -636,8 +636,8 @@ module myCPU(
 
     always_ff @(posedge cpu_clk) begin
         if (commit_en) begin
-            // 官方 v2 长程序会跑很多周期，不能每条 commit 都打印。
-            // 运行 make run_v2 时传入 +quiet_commit，只保留 DPI-C 的稀疏进度/错误尾迹输出。
+            // 官方数据集长程序会跑很多周期，不能每条提交记录都打印。
+            // 运行数据集目标时传入 +quiet_commit，只保留 DPI-C 的稀疏进度/错误尾迹输出。
             if (!$test$plusargs("quiet_commit")) begin
                 $display(
                     "[TRAPDBG] PC=0x%08x INST=0x%08x exc_valid=%0b exc_cause=0x%08x sys_ecall=%0b sys_mret=%0b trap_enter=%0b trap_redirect_valid=%0b trap_redirect_pc=0x%08x mtvec=0x%08x mepc=0x%08x",

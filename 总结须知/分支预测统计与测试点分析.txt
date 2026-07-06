@@ -23,10 +23,10 @@
    - 这样可以避免流水 hold 时同一条分支被重复训练或重复计数。
 
 3. makefile
-   - run_v2_core_diff 和 run_v2_board_trace 的 summary 会自动摘录 [SIM-STATS] / [BP-STATS] 行。
+   - run_core_diff 和 run_dataset 的 summary 会自动摘录 [SIM-STATS] / [BP-STATS] 行。
    - 推荐命令：
-     make run_v2_core_diff
-     make run_v2_board_trace
+     make run_core_diff
+     make run_dataset
 
 4. run_all.py
    - 运行 17 个 C 测试后生成：
@@ -92,7 +92,7 @@
      先加 loop predictor 或 return-address stack 这种专用小表；
      再考虑把 chooser 做成两级，而不是一次性五表投票。
 
-4. 对 v2 程序更有帮助的方向
+4. 对官方 dataset 程序更有帮助的方向
    - 如果 jump accuracy 低：优先增强 BTB tag/target 或加 JALR 小型 target cache。
    - 如果 cond accuracy 低：优先扩大 global_pht 或增加局部历史位数到 5-6 bit。
    - 如果 IPC 低但预测率高：瓶颈可能在 ICache miss、load stall、M/DIV stall，而不是预测器。

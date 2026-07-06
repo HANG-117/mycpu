@@ -1,14 +1,13 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
-// perip_bridge
+// 外设桥接 perip_bridge
 //
-// 修改说明：
-//   - 原 0x8020_xxxx 是板级 MMIO 区：SW/KEY/SEG/LED/CNT。
-//   - 但 run_v2 的 Spike 端没有这些 MMIO 设备模型，Spike 会把 0x8020_xxxx
-//     当普通内存处理。
-//   - 因此 Verilator +v2_flat_mmio 下增加一块 0x8020_0000~0x8020_0fff 的 shadow RAM
-//     +v2_mode 只表示官方 v2 长程序模式，不再自动开启 shadow RAM。
-//   - 非 +v2_mode 下完全保持原 MMIO 行为；综合/上板不受影响。
+// 说明：
+//   - 0x8020_xxxx 是板级 MMIO 区：SW/KEY/SEG/LED/CNT。
+//   - Spike 没有这些外设模型，会把这段地址当作普通内存。
+//   - Verilator +dataset_flat_mmio 会启用 0x8020_0000~0x8020_0fff
+//     影子 RAM，用于核心差分模式。
+//   - 普通数据集板级轨迹和 FPGA 综合/上板都使用真实 MMIO。
 //////////////////////////////////////////////////////////////////////////////////
 
 module perip_bridge(
@@ -42,10 +41,9 @@ module perip_bridge(
     localparam LED_ADDR  = 32'h8020_0040;
     localparam CNT_ADDR  = 32'h8020_0050;
 
-    // run_v2 专用 flat-MMIO shadow 范围。
-    // Spike 端没有真实 LED/CNT 设备，所以这段地址必须在 RTL 里也像内存一样读写。
-    localparam V2_MMIO_ADDR_START = 32'h8020_0000;
-    localparam V2_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
+    // 数据集核心差分模式使用的平坦 MMIO 影子范围。
+    localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
+    localparam DATASET_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
 
     logic [31:0] LED;
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, dram_rdata;
@@ -54,57 +52,57 @@ module perip_bridge(
     logic [39:0] seg_output;
 
     // ============================================================
-    // #verilator run_v2 flat-MMIO shadow
+    // 仿真器 Verilator 使用的数据集平坦 MMIO 影子 RAM
     // ============================================================
     `ifdef VERILATOR
 
-    logic        v2_flat_mmio_en;
-    logic        v2_flat_mmio_hit;
-    logic [9:0]  v2_flat_mmio_index;
-    logic [31:0] v2_flat_mmio_rdata;
+    logic        dataset_flat_mmio_en;
+    logic        dataset_flat_mmio_hit;
+    logic [9:0]  dataset_flat_mmio_index;
+    logic [31:0] dataset_flat_mmio_rdata;
 
-    logic [31:0] v2_flat_mmio_mem [0:1023];
+    logic [31:0] dataset_flat_mmio_mem [0:1023];
 
-    integer v2_init_i;
+    integer dataset_init_i;
 
     initial begin
-        v2_flat_mmio_en = $test$plusargs("v2_flat_mmio");
+        dataset_flat_mmio_en = $test$plusargs("dataset_flat_mmio");
 
-        for (v2_init_i = 0; v2_init_i < 1024; v2_init_i = v2_init_i + 1) begin
-            v2_flat_mmio_mem[v2_init_i] = 32'd0;
+        for (dataset_init_i = 0; dataset_init_i < 1024; dataset_init_i = dataset_init_i + 1) begin
+            dataset_flat_mmio_mem[dataset_init_i] = 32'd0;
         end
 
-        if (v2_flat_mmio_en) begin
-            $display("[V2-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
+        if (dataset_flat_mmio_en) begin
+            $display("[DATASET-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
         end else begin
-            $display("[V2-MMIO] Flat shadow disabled, using real board MMIO");
+            $display("[DATASET-MMIO] Flat shadow disabled, using real board MMIO");
         end
     end
 
-    assign v2_flat_mmio_hit =
-        v2_flat_mmio_en &&
-        (perip_addr >= V2_MMIO_ADDR_START) &&
-        (perip_addr <  V2_MMIO_ADDR_END);
+    assign dataset_flat_mmio_hit =
+        dataset_flat_mmio_en &&
+        (perip_addr >= DATASET_MMIO_ADDR_START) &&
+        (perip_addr <  DATASET_MMIO_ADDR_END);
 
-    assign v2_flat_mmio_index = perip_addr[11:2];
-    assign v2_flat_mmio_rdata = v2_flat_mmio_mem[v2_flat_mmio_index];
+    assign dataset_flat_mmio_index = perip_addr[11:2];
+    assign dataset_flat_mmio_rdata = dataset_flat_mmio_mem[dataset_flat_mmio_index];
 
     always_ff @(posedge clk) begin
-        if (v2_flat_mmio_hit && perip_wen) begin
-            if (perip_be[0]) v2_flat_mmio_mem[v2_flat_mmio_index][7:0]   <= perip_wdata[7:0];
-            if (perip_be[1]) v2_flat_mmio_mem[v2_flat_mmio_index][15:8]  <= perip_wdata[15:8];
-            if (perip_be[2]) v2_flat_mmio_mem[v2_flat_mmio_index][23:16] <= perip_wdata[23:16];
-            if (perip_be[3]) v2_flat_mmio_mem[v2_flat_mmio_index][31:24] <= perip_wdata[31:24];
+        if (dataset_flat_mmio_hit && perip_wen) begin
+            if (perip_be[0]) dataset_flat_mmio_mem[dataset_flat_mmio_index][7:0]   <= perip_wdata[7:0];
+            if (perip_be[1]) dataset_flat_mmio_mem[dataset_flat_mmio_index][15:8]  <= perip_wdata[15:8];
+            if (perip_be[2]) dataset_flat_mmio_mem[dataset_flat_mmio_index][23:16] <= perip_wdata[23:16];
+            if (perip_be[3]) dataset_flat_mmio_mem[dataset_flat_mmio_index][31:24] <= perip_wdata[31:24];
         end
     end
 
     `else
 
-        logic        v2_flat_mmio_hit;
-        logic [31:0] v2_flat_mmio_rdata;
+        logic        dataset_flat_mmio_hit;
+        logic [31:0] dataset_flat_mmio_rdata;
 
-        assign v2_flat_mmio_hit   = 1'b0;
-        assign v2_flat_mmio_rdata = 32'd0;
+        assign dataset_flat_mmio_hit   = 1'b0;
+        assign dataset_flat_mmio_rdata = 32'd0;
 
     `endif
 
@@ -122,8 +120,9 @@ module perip_bridge(
             LED <= 32'd0;
             seg_wdata <= 32'd0;
             cnt_enable_cpu <= 1'b0;
-        end else if (perip_wen && !v2_flat_mmio_hit) begin
-            // +v2_mode 下 0x8020_xxxx 由 flat shadow 处理，不再触发真实 LED/CNT 副作用。
+        end else if (perip_wen && !dataset_flat_mmio_hit) begin
+            // 在 dataset_flat_mmio 模式下，0x8020_xxxx 由影子 RAM 处理，
+            // 不能触发真实 LED/CNT 副作用。
             case (perip_addr)
                 LED_ADDR:   LED <= perip_wdata;
                 SEG_ADDR:   seg_wdata <= perip_wdata;
@@ -134,13 +133,13 @@ module perip_bridge(
                         cnt_enable_cpu <= 1'b0;
                 end
                 default: begin
-                    // no-op
+                    // 无操作
                 end
             endcase
         end
     end
 
-    // MMIO 读逻辑：仅包含 0 延迟外设
+    // 外设 MMIO 读逻辑：仅包含 0 延迟外设
     always_comb begin
         case (perip_addr)
             SW0_ADDR:  mmio_rdata = virtual_sw_input[31:0];
@@ -200,12 +199,11 @@ module perip_bridge(
 
     assign irq_ext_o = 1'b0;
 
-    // 读数据选择：
-    // +v2_mode 下 0x8020_xxxx 必须优先返回 shadow RAM，
-    // 否则 0x80200050 会返回真实 counter，和 Spike 的 flat memory 不一致。
+    // 读数据选择。dataset_flat_mmio 模式下，影子 RAM 必须优先于真实板级 MMIO，
+    // 这样 Spike 和 RTL 才能看到一致的平坦内存行为。
     always_comb begin
-        if (v2_flat_mmio_hit) begin
-            perip_rdata = v2_flat_mmio_rdata;
+        if (dataset_flat_mmio_hit) begin
+            perip_rdata = dataset_flat_mmio_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
         end else if (dram_hit) begin
@@ -223,7 +221,7 @@ module perip_bridge(
     `ifdef VERILATOR
         always_ff @(posedge clk) begin
             if (!rst && perip_wen && perip_addr[31:12] == 20'h80200) begin
-                if (v2_flat_mmio_hit) begin
+                if (dataset_flat_mmio_hit) begin
                     $display("[BRIDGE-WR-SHADOW] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                             $time, perip_addr, perip_wdata, perip_be);
                 end else begin
@@ -258,7 +256,7 @@ module perip_bridge(
 
     `ifdef VERILATOR
         always_ff @(posedge clk) begin
-            if (!rst && !v2_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
+            if (!rst && !dataset_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
                 $display("[BRIDGE-RD-CNT-REAL] time=%0t addr=0x%08h cnt_rdata=0x%08h cnt_enable_cpu=%b",
                         $time, perip_addr, cnt_rdata, cnt_enable_cpu);
             end

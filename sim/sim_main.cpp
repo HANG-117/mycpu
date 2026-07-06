@@ -15,7 +15,7 @@
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
-// Spike headers
+// 仿真参考模型 Spike 头文件
 #include <riscv/mmu.h>
 #include <riscv/sim.h>
 #include <riscv/processor.h>
@@ -33,29 +33,26 @@ static uint64_t current_cycle = 0;
 static bool no_difftest = false;
 static bool ecall_exit  = false;
 
-// 官方 v2 长程序模式：
-//   - 不逐条打印 commit
-//   - 每隔 progress_interval 个 cycle 打印一条进度
-//   - mismatch 时打印最近 history_size 条 commit
-static bool v2_mode = false;
+// 官方数据集长程序模式：
+//   - 不逐条打印提交记录
+//   - 每隔 progress_interval 个周期打印一条进度
+//   - 不匹配时打印最近 history_size 条提交记录
+static bool dataset_mode = false;
 static bool no_wave = false;
 
-// +v2_flat_mmio 只作为仿真参数记录：
-//   - perip_bridge.sv 会自己用 $test$plusargs("v2_flat_mmio") 决定是否启用 shadow MMIO。
-//   - sim_main.cpp 这里记录它，是为了让 log/summary 明确区分 core_diff 和 board_trace。
-static bool v2_flat_mmio = false;
+// +dataset_flat_mmio 在这里仅用于日志/报告记录。
+// 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
+static bool dataset_flat_mmio = false;
 
-// 官方 v2 程序结束点：
-//   v2.dump 中 _start 最后三条测试调用返回后，会进入
+// 官方数据集最终自旋点：
 //       0x80000014: 0x0000006f
 //   即 jal x0, 0 原地自旋。
-// 这里连续观察到若干次该提交后，认为 v2 已经到达最终 idle loop，停止仿真。
-static bool     v2_finish_requested = false;
-static uint32_t v2_final_idle_seen  = 0;
+static bool     dataset_finish_requested = false;
+static uint32_t dataset_final_idle_seen  = 0;
 
-static constexpr uint32_t V2_FINAL_IDLE_PC           = 0x80000014u;
-static constexpr uint32_t V2_FINAL_IDLE_INST         = 0x0000006fu;
-static constexpr uint32_t V2_FINAL_IDLE_STABLE_COUNT = 16u;
+static constexpr uint32_t DATASET_FINAL_IDLE_PC           = 0x80000014u;
+static constexpr uint32_t DATASET_FINAL_IDLE_INST         = 0x0000006fu;
+static constexpr uint32_t DATASET_FINAL_IDLE_STABLE_COUNT = 16u;
 
 static uint64_t progress_interval = 10000000ull;
 static uint64_t next_progress_cycle = 10000000ull;
@@ -68,7 +65,7 @@ static uint32_t last_gp = 0;  // x3
 static uint32_t last_a0 = 0;  // x10
 static uint32_t last_a7 = 0;  // x17
 
-// Runtime performance and branch-predictor statistics.
+// 运行性能与分支预测器统计。
 static uint64_t bp_total = 0;
 static uint64_t bp_cond_total = 0;
 static uint64_t bp_jump_total = 0;
@@ -85,8 +82,8 @@ static uint64_t bp_jump_mispredict = 0;
 static std::vector<uint32_t> irom_words;
 static std::vector<uint32_t> dram_words;
 
-static constexpr uint32_t V2_IROM_BASE = 0x80000000u;
-static constexpr uint32_t V2_DRAM_BASE = 0x80100000u;
+static constexpr uint32_t DATASET_IROM_BASE = 0x80000000u;
+static constexpr uint32_t DATASET_DRAM_BASE = 0x80100000u;
 
 struct CommitRecord {
     uint64_t commit_id = 0;
@@ -183,7 +180,7 @@ static std::vector<uint32_t> load_hex_words(const std::string& path)
 
     std::string tok;
     while (fin >> tok) {
-        // 兼容极少数带逗号/分号的输入，但正常应为 prepare_v2.py 生成的纯 hex。
+        // 兼容极少数带逗号/分号的输入，但正常应为 prepare.py 生成的纯十六进制文本。
         while (!tok.empty() && (tok.back() == ',' || tok.back() == ';')) {
             tok.pop_back();
         }
@@ -202,15 +199,15 @@ static std::optional<uint32_t> memory_inst_at(uint32_t pc)
         return std::nullopt;
     }
 
-    if (pc >= V2_IROM_BASE) {
-        uint32_t index = (pc - V2_IROM_BASE) >> 2;
+    if (pc >= DATASET_IROM_BASE) {
+        uint32_t index = (pc - DATASET_IROM_BASE) >> 2;
         if (index < irom_words.size()) {
             return irom_words[index];
         }
     }
 
-    if (pc >= V2_DRAM_BASE) {
-        uint32_t index = (pc - V2_DRAM_BASE) >> 2;
+    if (pc >= DATASET_DRAM_BASE) {
+        uint32_t index = (pc - DATASET_DRAM_BASE) >> 2;
         if (index < dram_words.size()) {
             return dram_words[index];
         }
@@ -313,10 +310,10 @@ static void print_history()
 
 static void maybe_print_progress(const CommitRecord& rec)
 {
-    if (!v2_mode) return;
+    if (!dataset_mode) return;
 
     if (current_cycle >= next_progress_cycle) {
-        std::cout << "[V2-PROGRESS] ";
+        std::cout << "[DATASET-PROGRESS] ";
         print_commit_line(rec, "");
         std::cout.flush();
 
@@ -326,44 +323,44 @@ static void maybe_print_progress(const CommitRecord& rec)
     }
 }
 
-static void check_v2_final_idle_loop(const CommitRecord& rec)
+static void check_dataset_final_idle_loop(const CommitRecord& rec)
 {
-    if (!v2_mode || v2_finish_requested) {
+    if (!dataset_mode || dataset_finish_requested) {
         return;
     }
 
-    if (rec.rtl_pc == V2_FINAL_IDLE_PC && rec.rtl_inst == V2_FINAL_IDLE_INST) {
-        v2_final_idle_seen++;
+    if (rec.rtl_pc == DATASET_FINAL_IDLE_PC && rec.rtl_inst == DATASET_FINAL_IDLE_INST) {
+        dataset_final_idle_seen++;
 
-        if (v2_final_idle_seen == 1) {
-            std::cout << "[V2] Final idle loop observed first time at cycle="
+        if (dataset_final_idle_seen == 1) {
+            std::cout << "[DATASET] Final idle loop observed first time at cycle="
                       << std::dec << rec.cycle
                       << ", commit=" << rec.commit_id
                       << ", PC=" << hex32(rec.rtl_pc)
                       << ", INST=" << hex32(rec.rtl_inst) << "\n";
         }
 
-        if (v2_final_idle_seen >= V2_FINAL_IDLE_STABLE_COUNT) {
+        if (dataset_final_idle_seen >= DATASET_FINAL_IDLE_STABLE_COUNT) {
             std::cout << "\n======================================\n";
-            std::cout << "[V2 REACHED FINAL IDLE LOOP]\n";
+            std::cout << "[DATASET REACHED FINAL IDLE LOOP]\n";
             std::cout << "PC=" << hex32(rec.rtl_pc)
                       << " INST=" << hex32(rec.rtl_inst) << "\n";
-            std::cout << "stable_count=" << std::dec << v2_final_idle_seen << "\n";
+            std::cout << "stable_count=" << std::dec << dataset_final_idle_seen << "\n";
             std::cout << "cycle=" << rec.cycle << "\n";
             std::cout << "commit_count=" << rec.commit_id << "\n";
-            std::cout << "v2_flat_mmio="
-                      << (v2_flat_mmio ? "enabled" : "disabled") << "\n";
+            std::cout << "dataset_flat_mmio="
+                      << (dataset_flat_mmio ? "enabled" : "disabled") << "\n";
             std::cout << "======================================\n";
 
-            v2_finish_requested = true;
+            dataset_finish_requested = true;
         }
     } else {
-        v2_final_idle_seen = 0;
+        dataset_final_idle_seen = 0;
     }
 }
 
 // ============================================================
-// DPI-C 回调：RTL 每提交一条指令会调用一次
+// 差分接口 DPI-C 回调：RTL 每提交一条指令会调用一次
 // ============================================================
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)
@@ -401,9 +398,10 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     uint32_t reg_wdata = static_cast<uint32_t>(wdata);
 
     // ------------------------------------------------------------
-    // 1. 非 v2 模式才逐条打印 commit。v2 长程序模式只打印进度和错误尾迹。
+    // 1. 非数据集模式才逐条打印提交记录。
+    //    数据集长程序只打印稀疏进度和错误尾迹。
     // ------------------------------------------------------------
-    if (!v2_mode) {
+    if (!dataset_mode) {
         std::cout << "[Commit "
                   << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
                   << "PC: " << hex32(u_pc)
@@ -433,7 +431,8 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 
     // ------------------------------------------------------------
     // 3. ECALL 退出只用于 tests 下的 C 单测。
-    //    run_v2 不传 +ecall_exit，因此官方程序里的 ecall/mret 不会被误当成结束。
+    //    数据集目标不会传 +ecall_exit，因此官方程序内部的 ecall/mret
+    //    不会被误认为仿真结束。
     // ------------------------------------------------------------
     if (ecall_exit && u_inst == 0x00000073u) {
         if (last_a7 == 93) {
@@ -468,7 +467,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     }
 
     // ------------------------------------------------------------
-    // 4. 形成本条 commit 的记录
+    // 4. 形成本条提交记录
     // ------------------------------------------------------------
     CommitRecord rec;
     rec.commit_id = commit_count;
@@ -480,14 +479,14 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     rec.rtl_wdata = reg_wdata;
 
     // ------------------------------------------------------------
-    // 5. RTL-only 模式
+    // 5. 仅 RTL 模式
     // ------------------------------------------------------------
     if (no_difftest) {
         rec.spike_pc = 0;
         rec.spike_inst_valid = false;
         push_history(rec);
         maybe_print_progress(rec);
-        check_v2_final_idle_loop(rec);
+        check_dataset_final_idle_loop(rec);
 
         commit_count++;
 
@@ -509,7 +508,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         fail_and_exit("spike_cpu is null", rec);
     }
 
-    // Spike 当前 PC，也就是“正确差分模型下一条应该提交的 PC”。
+    // 当前 Spike PC，也就是“正确差分模型下一条应该提交的 PC”。
     uint32_t spike_pc = static_cast<uint32_t>(spike_cpu->get_state()->pc);
     rec.spike_pc = spike_pc;
 
@@ -564,13 +563,13 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 
     push_history(rec);
     maybe_print_progress(rec);
-    check_v2_final_idle_loop(rec);
+    check_dataset_final_idle_loop(rec);
 
     commit_count++;
 }
 
 // ============================================================
-// main
+// 主函数
 // ============================================================
 
 int main(int argc, char** argv)
@@ -594,10 +593,10 @@ int main(int argc, char** argv)
             no_difftest = true;
         } else if (arg == "+ecall_exit") {
             ecall_exit = true;
-        } else if (arg == "+v2_mode") {
-            v2_mode = true;
-        } else if (arg == "+v2_flat_mmio") {
-            v2_flat_mmio = true;
+        } else if (arg == "+dataset_mode") {
+            dataset_mode = true;
+        } else if (arg == "+dataset_flat_mmio") {
+            dataset_flat_mmio = true;
         } else if (arg == "+no_wave") {
             no_wave = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
@@ -628,12 +627,12 @@ int main(int argc, char** argv)
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
-                  << "[+no_difftest] [+ecall_exit] [+v2_mode] [+v2_flat_mmio] [+no_wave] "
+                  << "[+no_difftest] [+ecall_exit] [+dataset_mode] [+dataset_flat_mmio] [+no_wave] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;
     }
 
-    // 加载 hex 镜像，用于打印 Spike PC 对应的指令、以及检测取指不一致。
+    // 加载十六进制镜像，用于打印 Spike PC 对应的指令、以及检测取指不一致。
     irom_words = load_hex_words(hex_file_path);
     dram_words = load_hex_words(dram_file_path);
 
@@ -646,12 +645,12 @@ int main(int argc, char** argv)
                   << " (" << dram_words.size() << " words)\n";
     }
 
-    if (v2_mode) {
-        std::cout << "[V2] Long official test mode enabled\n";
-        std::cout << "[V2] v2_flat_mmio="
-                  << (v2_flat_mmio ? "enabled" : "disabled")
-                  << "  (enabled=core_diff, disabled=board_trace/real-MMIO)\n";
-        std::cout << "[V2] max_cycles=" << std::dec << max_cycles
+    if (dataset_mode) {
+        std::cout << "[DATASET] Long official test mode enabled\n";
+        std::cout << "[DATASET] dataset_flat_mmio="
+                  << (dataset_flat_mmio ? "enabled" : "disabled")
+                  << "  (enabled=core_diff, disabled=dataset/real-MMIO)\n";
+        std::cout << "[DATASET] max_cycles=" << std::dec << max_cycles
                   << ", progress_interval=" << progress_interval
                   << ", history_size=" << history_size << "\n";
     }
@@ -744,7 +743,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     uint64_t ticks = 0;
 
-    while (!Verilated::gotFinish() && !v2_finish_requested && ticks < max_cycles) {
+    while (!Verilated::gotFinish() && !dataset_finish_requested && ticks < max_cycles) {
         current_cycle = ticks;
 
         top->w_cpu_clk = 0;
@@ -765,13 +764,13 @@ int main(int argc, char** argv)
               << ", committed instructions="
               << commit_count << std::endl;
 
-    if (v2_finish_requested) {
-        std::cout << "[SIM] Stopped because official v2 final idle loop was reached.\n";
+    if (dataset_finish_requested) {
+        std::cout << "[SIM] Stopped because official dataset final idle loop was reached.\n";
     }
 
     if (ticks >= max_cycles) {
         std::cerr << "[SIM] Reached max_cycles without explicit PASS/FAIL.\n";
-        if (v2_mode) {
+        if (dataset_mode) {
             print_history();
         }
     }
