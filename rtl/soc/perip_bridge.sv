@@ -121,8 +121,6 @@ module perip_bridge(
             seg_wdata <= 32'd0;
             cnt_enable_cpu <= 1'b0;
         end else if (perip_wen && !dataset_flat_mmio_hit) begin
-            // 在 dataset_flat_mmio 模式下，0x8020_xxxx 由影子 RAM 处理，
-            // 不能触发真实 LED/CNT 副作用。
             case (perip_addr)
                 LED_ADDR:   LED <= perip_wdata;
                 SEG_ADDR:   seg_wdata <= perip_wdata;
@@ -131,9 +129,6 @@ module perip_bridge(
                         cnt_enable_cpu <= 1'b1;
                     else if (perip_wdata == 32'hFFFF_FFFF)
                         cnt_enable_cpu <= 1'b0;
-                end
-                default: begin
-                    // 无操作
                 end
             endcase
         end

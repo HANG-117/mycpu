@@ -35,10 +35,28 @@ module student_top#(
     logic        irq_soft;
     logic        irq_timer;
     logic        irq_ext;
+    logic [31:0] bridge_virtual_led;
+    logic        cache_mem_req_q;
     wire [13:0]  cache_mem_addr;   // 块首地址
     wire         cache_mem_req;    // 读请求
     wire         cache_mem_ready;  // 存储器就绪
     wire [127:0] cache_mem_data;   // 128-bit 指令块
+    wire [127:0] irom_data_raw;
+    logic [127:0] irom_data_q;
+
+    // ============================================================
+    // 上板诊断信号
+    // LED[31]：CPU 时钟心跳
+    // LED[30]：CPU 复位已释放
+    // LED[29]：CPU 已发起过 IROM 取指请求
+    // LED[28]：CPU 已发起过 0x8020_xxxx MMIO 写
+    // ============================================================
+`ifdef BOARD_DIAG_LED
+    logic [25:0] board_diag_cnt;
+    logic        board_irom_req_seen;
+    logic        board_mmio_write_seen;
+    logic [31:0] board_diag_led;
+`endif
 
     // ============================================================
     // 地址映射逻辑
@@ -82,8 +100,18 @@ module student_top#(
     // 在仿真模式下，通过MEM_FILE参数加载指令文件
      IROM_128bit IROM_inst (
         .a                  (cache_mem_addr[13:4]), // 块地址
-        .spo                (cache_mem_data)        // 输出 128 位数据
+        .spo                (irom_data_raw)         // 输出 128 位数据
     );
+
+    always_ff @(posedge w_cpu_clk) begin
+        if (safe_cpu_rst) begin
+            cache_mem_req_q <= 1'b0;
+            irom_data_q     <= 128'd0;
+        end else begin
+            cache_mem_req_q <= cache_mem_req;
+            irom_data_q     <= irom_data_raw;
+        end
+    end
 
     // --- 外设桥接器 (perip_bridge) ---
     perip_bridge bridge_inst (
@@ -98,12 +126,46 @@ module student_top#(
         .virtual_sw_input   (virtual_sw),
         .virtual_key_input  (virtual_key),
         .virtual_seg_output (virtual_seg),
-        .virtual_led_output (virtual_led),
+        .virtual_led_output (bridge_virtual_led),
         .irq_soft_o         (irq_soft),
         .irq_timer_o        (irq_timer),
         .irq_ext_o          (irq_ext)
     );
-    assign cache_mem_ready = 1'b1; // 仿真暂设为 1，代表存储器无延迟
+
+`ifdef BOARD_DIAG_LED
+    always_ff @(posedge w_cpu_clk) begin
+        if (safe_cpu_rst) begin
+            board_diag_cnt       <= 26'd0;
+            board_irom_req_seen  <= 1'b0;
+            board_mmio_write_seen <= 1'b0;
+        end else begin
+            board_diag_cnt <= board_diag_cnt + 26'd1;
+
+            if (cache_mem_req) begin
+                board_irom_req_seen <= 1'b1;
+            end
+
+            if (perip_wen && perip_addr[31:12] == 20'h80200) begin
+                board_mmio_write_seen <= 1'b1;
+            end
+        end
+    end
+
+    assign board_diag_led = {
+        board_diag_cnt[25],
+        !safe_cpu_rst,
+        board_irom_req_seen,
+        board_mmio_write_seen,
+        28'd0
+    };
+
+    assign virtual_led = bridge_virtual_led | board_diag_led;
+`else
+    assign virtual_led = bridge_virtual_led;
+`endif
+
+    assign cache_mem_data = irom_data_q;
+    assign cache_mem_ready = cache_mem_req_q;
 
 
 endmodule

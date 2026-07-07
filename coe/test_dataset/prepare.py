@@ -6,6 +6,7 @@
 #   1. 供 RTL $readmemh 读取的纯十六进制文件
 #   2. 小端序二进制文件
 #   3. 供 Spike 差分测试加载的 irom.elf
+#   4. 供调试和比对的 irom.dump（带反汇编）和 dram.dump（带地址的原始数据）
 #
 # 输入：
 #   coe/test_dataset/irom.coe
@@ -17,6 +18,8 @@
 #   coe/test_dataset/irom.bin
 #   coe/test_dataset/dram.bin
 #   coe/test_dataset/irom.elf
+#   coe/test_dataset/irom.dump
+#   coe/test_dataset/dram.dump 
 # ==============================================================================
 
 from pathlib import Path
@@ -66,6 +69,14 @@ def write_bin_le32(path: Path, words):
     with path.open("wb") as f:
         for word in words:
             f.write(int(word).to_bytes(4, byteorder="little", signed=False))
+
+
+def write_dump_raw(path: Path, words, base_addr):
+    """生成带地址的原始十六进制转储（用于 dram 等纯数据区）"""
+    with path.open("w", encoding="utf-8") as f:
+        for i, word in enumerate(words):
+            addr = base_addr + i * 4
+            f.write(f"{addr:08x}: {word:08x}\n")
 
 
 def find_tool(names):
@@ -135,6 +146,28 @@ def build_elf(out_dir: Path, out_elf: Path):
     subprocess.run(cmd, cwd=out_dir, check=True)
 
 
+def generate_irom_disassembly(elf_path: Path, dump_path: Path) -> bool:
+    objdump = find_tool([
+        "riscv32-unknown-elf-objdump",
+        "riscv64-unknown-elf-objdump"
+    ])
+
+    if objdump is None:
+        print("[WARN] 未找到 riscv-objdump，无法生成反汇编 irom.dump，将回退为原始 hex dump")
+        return False
+
+    # 显式指定架构，强制开启指令译码
+    cmd = [objdump, "-d", "-S", "-m", "riscv", "-M", "rv32", str(elf_path)]
+
+    print("[DATASET] 生成反汇编 Dump (irom.dump):")
+    print("          " + " ".join(cmd))
+
+    with dump_path.open("w", encoding="utf-8") as f:
+        subprocess.run(cmd, cwd=elf_path.parent, stdout=f, stderr=subprocess.PIPE, check=True)
+
+    return True
+
+
 def main():
     out_dir = Path(__file__).resolve().parent
 
@@ -147,11 +180,16 @@ def main():
     irom_bin = out_dir / "irom.bin"
     dram_bin = out_dir / "dram.bin"
 
+    irom_dump = out_dir / "irom.dump"
+    dram_dump = out_dir / "dram.dump"
+
     out_elf = out_dir / "irom.elf"
 
+    # ---------- 1. 解析 COE ----------
     irom_words = parse_coe(irom_coe)
     dram_words = parse_coe(dram_coe)
 
+    # ---------- 2. 生成 .hex / .bin ----------
     write_hex(irom_hex, irom_words)
     write_hex(dram_hex, dram_words)
     write_bin_le32(irom_bin, irom_words)
@@ -160,8 +198,23 @@ def main():
     print(f"[DATASET] {irom_coe} -> {irom_hex} ({len(irom_words)} words)")
     print(f"[DATASET] {dram_coe} -> {dram_hex} ({len(dram_words)} words)")
 
+    # ---------- 3. 构建 ELF ----------
     build_elf(out_dir, out_elf)
     print(f"[DATASET] ELF ready: {out_elf}")
+
+    # ---------- 4. 生成 Dump 文件（核心改动）----------
+    # 4.1 irom.dump：优先使用 objdump 反汇编（完美复现你贴出的效果）
+    success = generate_irom_disassembly(out_elf, irom_dump)
+    if not success:
+        # 如果环境缺少 objdump（比如纯 Windows 无 RISCV 工具链），降级为原始 hex dump
+        write_dump_raw(irom_dump, irom_words, IROM_BASE)
+        print(f"[DATASET] 降级生成 irom 原始 hex dump: {irom_dump}")
+    else:
+        print(f"[DATASET] 反汇编 dump 已生成: {irom_dump}")
+
+    # 4.2 dram.dump：DRAM 通常放数据，反汇编无意义，保留原始带地址的十六进制快照
+    write_dump_raw(dram_dump, dram_words, DRAM_BASE)
+    print(f"[DATASET] dram 原始数据 dump 已生成: {dram_dump}")
 
 
 if __name__ == "__main__":

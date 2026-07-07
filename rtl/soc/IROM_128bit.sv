@@ -6,9 +6,12 @@ module IROM_128bit (
     // 用于接收 4 个例化的 32-bit 输出
     wire [31:0] word0, word1, word2, word3;
 
-    // a[9:0] 是块地址，左移两位（拼接 2'b00）后即为该块第 0 个字的基地址
-    // 由于 IROM 的地址线要求是 16 位，我们做一下高位补零扩展
-    wire [15:0] base_addr = {4'b0000, a, 2'b00};
+    // a[9:0] 是 128-bit 块地址，末两位直接拼出块内 4 个 32-bit 字地址。
+    // 不使用 base_addr + 常数，避免加法器进入 IROM 地址路径。
+    wire [15:0] word0_addr = {4'b0000, a, 2'b00};
+    wire [15:0] word1_addr = {4'b0000, a, 2'b01};
+    wire [15:0] word2_addr = {4'b0000, a, 2'b10};
+    wire [15:0] word3_addr = {4'b0000, a, 2'b11};
 
     // ============================================================
     // 例化 4 个 32-bit IROM
@@ -16,22 +19,22 @@ module IROM_128bit (
     // ============================================================
 
     IROM u_irom_word0 (
-        .a   (base_addr + 16'd0), 
+        .a   (word0_addr),
         .spo (word0)
     );
 
     IROM u_irom_word1 (
-        .a   (base_addr + 16'd1), 
+        .a   (word1_addr),
         .spo (word1)
     );
 
     IROM u_irom_word2 (
-        .a   (base_addr + 16'd2), 
+        .a   (word2_addr),
         .spo (word2)
     );
 
     IROM u_irom_word3 (
-        .a   (base_addr + 16'd3), 
+        .a   (word3_addr),
         .spo (word3)
     );
 
