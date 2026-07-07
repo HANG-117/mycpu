@@ -43,6 +43,8 @@ module student_top#(
     wire [127:0] cache_mem_data;   // 128-bit 指令块
     wire [127:0] irom_data_raw;
     logic [127:0] irom_data_q;
+    logic [31:0] pc_curr;
+    logic [31:0] inst;
 
     // ============================================================
     // 上板诊断信号
@@ -80,10 +82,8 @@ module student_top#(
     myCPU cpu_inst (
         .cpu_clk     (w_cpu_clk),
         .cpu_rst     (safe_cpu_rst),
-        .inst_mem_read_addr  (cache_mem_addr),
-        .inst_mem_read_req   (cache_mem_req),
-        .inst_mem_read_ready (cache_mem_ready),
-        .inst_mem_read_data  (cache_mem_data),
+        .pc          (pc_curr),
+        .inst        (inst),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
@@ -92,15 +92,6 @@ module student_top#(
         .irq_soft_i  (irq_soft),
         .irq_timer_i (irq_timer),
         .irq_ext_i   (1'b0)
-    );
-
-
-    // --- 仿真用IROM ---
-    // 异步ROM，深度4096，32位宽
-    // 在仿真模式下，通过MEM_FILE参数加载指令文件
-     IROM_128bit IROM_inst (
-        .a                  (cache_mem_addr[13:4]), // 块地址
-        .spo                (irom_data_raw)         // 输出 128 位数据
     );
 
     always_ff @(posedge w_cpu_clk) begin
@@ -132,6 +123,10 @@ module student_top#(
         .irq_ext_o          (irq_ext)
     );
 
+    IROM u_irom(
+            .a(pc_curr[13:2]),
+            .spo(inst)
+        );
 `ifdef BOARD_DIAG_LED
     always_ff @(posedge w_cpu_clk) begin
         if (safe_cpu_rst) begin

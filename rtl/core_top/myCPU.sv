@@ -1,7 +1,8 @@
 module myCPU(
     input  cpu_clk,
-    input  cpu_rst,
-
+    input  cpu_rst, 
+    output [31:0] pc,
+    input [31:0]  inst,
     output [31:0] perip_addr,
     output        perip_wen,
     output [3:0]  perip_be,
@@ -11,11 +12,8 @@ module myCPU(
     // 控制状态寄存器（CSR）：来自 SoC/CLINT/PLIC 的机器态中断输入
     input         irq_soft_i,   // MSIP：机器软件中断待处理
     input         irq_timer_i,  // MTIP：机器定时器中断待处理
-    input         irq_ext_i,     // MEIP：机器外部中断待处理
-    output wire [13:0]  inst_mem_read_addr,
-    output wire         inst_mem_read_req,
-    input  wire         inst_mem_read_ready,
-    input  wire [127:0] inst_mem_read_data
+    input         irq_ext_i     // MEIP：机器外部中断待处理
+
 );
 
     import cpu_csr_pkg::*;
@@ -25,6 +23,7 @@ module myCPU(
     import cpu_ex_pkg::*;
     import cpu_mem_pkg::*;
 
+    assign pc = pc_curr;
     // ============================================================
     // 取指（IF）阶段
     // ============================================================
@@ -33,8 +32,7 @@ module myCPU(
     logic [31:0] pc_curr;
     logic        if_id_valid;
 
-    wire [31:0] cache_to_if_inst;  // Cache 给 IF 段的指令
-    wire        cache_stall_cpu;   // Cache 喊停流水线的信号
+    
 
     // ============================================================
     // 译码（ID）阶段
@@ -309,24 +307,11 @@ module myCPU(
     if_stage u_if_stage(
         .pc_from_reg_i     (pc_curr),
         .if_pred_target_i  (if_pred_target),
-        .if_irom_data_i   (cache_to_if_inst), 
+        .if_irom_data_i    (inst), 
         .if_data_o         (if_data)
     );
-    cache_controller i_cache (
-        .clk            (cpu_clk),
-        .rstn           (!cpu_rst),
-        
-        // --- CPU 侧 ---
-        .cpu_pc         (pc_curr [13:0]),    // 取低 14 位给 Cache
-        .cpu_read_req   (1'b1),            // 永远在取指
-        .cpu_data_out   (cache_to_if_inst),// 取出的指令，准备送给译码段
-        .cpu_stall      (cache_stall_cpu), // 【关键信号】准备送到冒险控制单元
-        
-        .mem_read_addr  (inst_mem_read_addr),
-        .mem_read_req   (inst_mem_read_req),
-        .mem_read_ready (inst_mem_read_ready),
-        .mem_read_data  (inst_mem_read_data)
-    );
+    
+    
 
     if_id_reg u_if_id_reg(
         .clk          (cpu_clk),
@@ -564,7 +549,7 @@ module myCPU(
         .lsu_stall       (mem_stall_w),
         .mul_stall       (mul_stall),
         .div_stall       (div_stall),
-        .if_stall        (cache_stall_cpu),
+        .if_stall        (1'b0),
         .trap_flush      (trap_flush),
 
         .IF_ID_Valid     (if_id_valid),
