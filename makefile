@@ -5,6 +5,7 @@
 #   make run                         运行单个 C 测试，默认 TEST=floatemu
 #   make run TEST=branch             运行 tests/src 下的指定 C 用例
 #   make run_all                     运行全部 tests/elf 用例并输出表格统计
+#   make import_rv32ui               导入 riscv-tests/isa/rv32ui 到 tests 目录
 #
 # 官方数据集（dataset）目标：
 #   make run_core_diff               数据集核心差分模式，启用 Spike
@@ -81,7 +82,7 @@ VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
-.PHONY: all build sim run run_all clean prepare_tests \
+.PHONY: all build sim run run_all clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset
 
 all: build run
@@ -111,6 +112,9 @@ run: build $(SIM_EXEC)
 
 run_all:
 	@python3 run_all.py
+
+import_rv32ui:
+	@python3 tests/import_rv32ui.py
 
 prepare_dataset:
 	@echo "-------------------------------------------------------"
