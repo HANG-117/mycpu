@@ -471,7 +471,8 @@ module myCPU(
         .wb_pc_plus4_i    (mem_wb_data.pc_plus4),
         .wb_csr_result_i  (mem_wb_data.csr_rdata),
         .wb_sel_i         (mem_wb_ctrl.wb_sel),
-
+        .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
+        .mem_size_i       (mem_wb_ctrl.mem_size),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
         .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid),
 

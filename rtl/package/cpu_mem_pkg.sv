@@ -28,6 +28,8 @@ package cpu_mem_pkg;
         logic        csr;
         logic        csr_write;
 
+        logic        mem_unsigned;
+        logic [1:0]  mem_size;
         logic        sys_ecall;
         logic        sys_ebreak;
         logic        sys_mret;
