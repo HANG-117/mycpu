@@ -1,5 +1,5 @@
 CROSS ?= riscv64-unknown-elf-
-ARCH  ?= rv32im
+ARCH  ?= rv32im_zicsr
 ABI   ?= ilp32
 
 CC      := $(CROSS)gcc
@@ -34,7 +34,11 @@ CFLAGS := \
 	-Wl,--no-relax \
 	-T linker.ld
 
-.PHONY: all clean list one run_t08
+.PHONY: all clean list one run run_all run_t08
+
+RUN_TIMEOUT ?= 30s
+CSR_MAX_CYCLES ?= 20000
+T08_MAX_CYCLES ?= 8000
 
 all: $(ELFS) $(DUMPS) $(BINS) $(HEXS)
 
@@ -55,13 +59,83 @@ $(OUT_DIR)/%.hex: $(OUT_DIR)/%.bin bin2hex.py
 
 one:
 	@if [ -z "$(TEST)" ]; then \
-		echo "Usage: make one TEST=t07_clint_timer_irq ARCH=rv32im"; \
+		echo "Usage: make one TEST=t07_clint_timer_irq ARCH=rv32im_zicsr"; \
 		exit 1; \
 	fi
 	$(MAKE) $(OUT_DIR)/$(TEST).elf $(OUT_DIR)/$(TEST).dump $(OUT_DIR)/$(TEST).bin $(OUT_DIR)/$(TEST).hex ARCH=$(ARCH) ABI=$(ABI) CROSS=$(CROSS)
 
 list:
 	@echo $(TESTS)
+
+run: run_all
+
+run_all: all
+	@$(MAKE) -C .. sim
+	@mkdir -p $(LOG_DIR)
+	@rm -f $(LOG_DIR)/run_*.log $(LOG_DIR)/csr_summary.txt
+	@PASS_COUNT=0; \
+	FAIL_COUNT=0; \
+	{ \
+		echo "========================================"; \
+		echo "CSR TEST SUMMARY"; \
+		echo "========================================"; \
+		echo "SIM: $(SIM)"; \
+		echo "TESTS: $(TESTS)"; \
+		echo ""; \
+	} > $(LOG_DIR)/csr_summary.txt; \
+	for T in $(TESTS); do \
+		LOG="$(LOG_DIR)/run_$${T}.log"; \
+		ELF="$(OUT_DIR)/$${T}.elf"; \
+		HEX="$(OUT_DIR)/$${T}.hex"; \
+		MAX_CYCLES="$(CSR_MAX_CYCLES)"; \
+		if [ "$${T}" = "t08_forward_mux" ]; then \
+			MAX_CYCLES="$(T08_MAX_CYCLES)"; \
+		fi; \
+		echo "----------------------------------------"; \
+		echo "Running $${T}"; \
+		echo "ELF: $${ELF}"; \
+		echo "HEX: $${HEX}"; \
+		echo "LOG: $${LOG}"; \
+		echo "MAX_CYCLES: $${MAX_CYCLES}"; \
+		echo "----------------------------------------"; \
+		timeout $(RUN_TIMEOUT) $(SIM) "$${ELF}" +hex_file="$${HEX}" +no_difftest +no_wave +max_cycles="$${MAX_CYCLES}" > "$${LOG}" 2>&1 || true; \
+		if [ "$${T}" = "t08_forward_mux" ]; then \
+			VALUE=$$(grep -E "Write x10 = 0x[0-9a-fA-F]+" "$${LOG}" | tail -1 | sed -E 's/.*Write x10 = (0x[0-9a-fA-F]+).*/\1/'); \
+			PASS_VALUE="0x00000000"; \
+			REG_NAME="x10"; \
+		else \
+			VALUE=$$(grep -E "Write x31 = 0x[0-9a-fA-F]+" "$${LOG}" | tail -1 | sed -E 's/.*Write x31 = (0x[0-9a-fA-F]+).*/\1/'); \
+			PASS_VALUE="0x00000001"; \
+			REG_NAME="x31"; \
+		fi; \
+		if [ "$${VALUE}" = "$${PASS_VALUE}" ]; then \
+			echo "[PASS] $${T} ($${REG_NAME}=$${VALUE})"; \
+			echo "PASS,$${T},$${REG_NAME},$${VALUE},$${LOG}" >> $(LOG_DIR)/csr_summary.txt; \
+			PASS_COUNT=$$((PASS_COUNT + 1)); \
+		else \
+			echo "[FAIL] $${T} ($${REG_NAME}=$${VALUE:-N/A}, expected $${PASS_VALUE})"; \
+			echo "FAIL,$${T},$${REG_NAME},$${VALUE:-N/A},$${LOG}" >> $(LOG_DIR)/csr_summary.txt; \
+			echo "Important lines:"; \
+			grep -n -iE "RTL-ONLY|PASSED|FAILED|Write x10|Write x31|ecall|mret|trap|mcause|mepc|Mismatch|Difftest|fail" "$${LOG}" | tail -80 || true; \
+			echo "Last 40 lines:"; \
+			tail -40 "$${LOG}" || true; \
+			FAIL_COUNT=$$((FAIL_COUNT + 1)); \
+		fi; \
+		echo ""; \
+	done; \
+	{ \
+		echo ""; \
+		echo "PASS: $${PASS_COUNT}"; \
+		echo "FAIL: $${FAIL_COUNT}"; \
+		if [ "$${FAIL_COUNT}" -eq 0 ]; then \
+			echo "ALL CSR TESTS PASSED"; \
+		else \
+			echo "SOME CSR TESTS FAILED"; \
+		fi; \
+	} | tee -a $(LOG_DIR)/csr_summary.txt; \
+	if [ "$${FAIL_COUNT}" -ne 0 ]; then \
+		exit 1; \
+	fi
 
 
 run_t08:

@@ -77,6 +77,7 @@ def parse_args():
     parser.add_argument("--prefix", default="", help="only run tests whose ELF name starts with this prefix")
     parser.add_argument("--expected-count", type=int, default=0, help="fail before running if the selected test count differs")
     parser.add_argument("--stats", default="run_all_stats.csv", help="CSV filename under tests/logs")
+    parser.add_argument("--save-logs", action="store_true", help="save one log file for every selected test")
     return parser.parse_args()
 
 
@@ -104,6 +105,8 @@ def main():
         return 1
 
     if args.prefix:
+        for old_log in log_dir.glob(f"log_{args.prefix}*.log"):
+            old_log.unlink()
         for old_log in log_dir.glob(f"fail_{args.prefix}*.log"):
             old_log.unlink()
 
@@ -134,11 +137,15 @@ def main():
         combined_log = result.stdout + "\n--- STDERR ---\n" + result.stderr
         stats = parse_stats(combined_log)
         passed = result.returncode == 0 and "[TEST PASSED]" in result.stdout
+        log_path = log_dir / f"log_{test}.log"
+        if args.save_logs:
+            log_path.write_text(combined_log, encoding="utf-8")
 
         row = {
             "test": test,
             "status": "PASS" if passed else "FAIL",
             "returncode": result.returncode,
+            "log": str(log_path) if args.save_logs else "",
         }
         row.update(stats)
         rows.append(row)
@@ -154,7 +161,7 @@ def main():
 
     csv_path = log_dir / args.stats
     fieldnames = [
-        "test", "status", "returncode",
+        "test", "status", "returncode", "log",
         "cycles", "commits", "ipc", "cpi",
         "bp_total", "bp_correct", "bp_mispredict", "bp_accuracy", "bp_taken",
         "cond_total", "cond_mispredict", "cond_accuracy",
@@ -172,6 +179,8 @@ def main():
     print(f"Passed : {len(passed_tests)}")
     print(f"Failed : {len(failed_tests)}")
     print(f"Stats  : {csv_path}")
+    if args.save_logs:
+        print(f"Logs   : {log_dir / 'log_<test>.log'}")
 
     if failed_tests:
         print("\nFailed cases:")
