@@ -31,7 +31,9 @@ module myCPU(
     if_id_data_t if_id_data;
     logic [31:0] pc_curr;
     logic        if_id_valid;
-
+    logic  [1:0] if_local_pht_state;
+    logic  [1:0] if_global_pht_state;
+    logic  [1:0] if_chooser_state;
     
 
     // ============================================================
@@ -310,6 +312,9 @@ module myCPU(
         .pc_from_reg_i     (pc_curr),
         .if_pred_target_i  (if_pred_target),
         .if_irom_data_i    (inst), 
+        .if_local_pht_state_i (if_local_pht_state),
+        .if_global_pht_state_i(if_global_pht_state),
+        .if_chooser_state_i   (if_chooser_state),
         .if_data_o         (if_data)
     );
     
@@ -331,15 +336,12 @@ module myCPU(
     // 译码（ID）
     // ============================================================
     id_stage u_id(
-        .id_pc_i             (if_id_data.pc),
-        .id_instr_i          (if_id_data.instr),
+        .data_i              (if_id_data),
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
         .if_id_pred_taken_i  (if_id_pred_taken),
-        .if_id_pred_target_i (if_id_data.pred_target),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
-
         .current_priv_i      (current_priv)
     );
 
@@ -516,7 +518,13 @@ module myCPU(
         .mem_is_jump_i      (ex_mem_ctrl.jump),
 
         .mem_actual_taken_i (ex_mem_data.actual_taken),
-        .mem_actual_target_i(ex_mem_data.actual_target)
+        .mem_actual_target_i(ex_mem_data.actual_target),
+        .if_local_pht_state_o (if_local_pht_state),
+        .if_global_pht_state_o(if_global_pht_state),
+        .if_chooser_state_o   (if_chooser_state),
+        .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
+        .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
+        .mem_old_chooser_state_i   (ex_mem_data.chooser_state)
     );
 
     // ============================================================

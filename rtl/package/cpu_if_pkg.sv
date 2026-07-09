@@ -4,5 +4,8 @@ package cpu_if_pkg;
         logic [31:0] pc;
         logic [31:0] instr;
         logic [31:0] pred_target;
+        logic [1:0] local_pht_state;
+        logic [1:0] global_pht_state;
+        logic [1:0] chooser_state;
     } if_id_data_t;
 endpackage

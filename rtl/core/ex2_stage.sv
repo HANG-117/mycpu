@@ -172,7 +172,10 @@ module ex2_stage(
     // ============================================================
     // Data output to EX/MEM
     // ============================================================
-
+    assign data_o.local_pht_state  = data_i.local_pht_state;
+    assign data_o.global_pht_state = data_i.global_pht_state;
+    assign data_o.chooser_state    = data_i.chooser_state;
+    
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
     assign data_o.rd            = data_i.rd;

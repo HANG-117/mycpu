@@ -19,7 +19,8 @@ module if_id_reg import cpu_if_pkg::*;(
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             // 物理复位，全部初始化
-            if_id_data_o <= '{pc: 32'h0000_0000, instr: 32'h0000_0013, pred_target: 32'b0};
+            if_id_data_o <= '{pc: 32'h0000_0000, instr: 32'h0000_0013, pred_target: 32'b0,
+                              local_pht_state: 2'b0, global_pht_state: 2'b0, chooser_state: 2'b0};
             if_pred_taken_o <= 1'b0;
             if_id_valid_o <= 1'b0;
         end else begin

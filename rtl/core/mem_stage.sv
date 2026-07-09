@@ -9,7 +9,7 @@ module mem_stage (
 
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
-
+ 
     output mem_wb_data_t data_o,
     output mem_wb_ctrl_t ctrl_o,
 
@@ -68,7 +68,6 @@ module mem_stage (
         endcase
     end
 
-    
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;

@@ -12,6 +12,9 @@ package cpu_id_pkg;
         logic [31:0] branch_target;
         logic [31:0] pc_plus4;
         logic [31:0] pred_target;
+        logic [1:0] local_pht_state;
+        logic [1:0] global_pht_state;
+        logic [1:0] chooser_state;
 
         // CSR 元信息
         logic [11:0] csr_addr;

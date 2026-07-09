@@ -1,6 +1,5 @@
-module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
-    input  logic [31:0] id_pc_i,
-    input  logic [31:0] id_instr_i,
+module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::*; (
+    input  if_id_data_t data_i,
     input  logic [31:0] reg_rdata1_i,
     input  logic [31:0] reg_rdata2_i,
     input  logic        if_id_pred_taken_i,
@@ -52,7 +51,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
     logic        dec_illegal_instr;
 
     decoder u_decoder (
-        .opcode_i          (id_instr_i),
+        .opcode_i          (data_i.instr),
 
         .exec_o            (dec_exec),
         .load_o            (dec_load),
@@ -91,7 +90,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
     );
 
     imm_gen u_imm_gen (
-        .instr_i (id_instr_i),
+        .instr_i (data_i.instr),
         .imm_o   (id_data_o.imm)
     );
 
@@ -99,20 +98,24 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
     // 数据包
     // ============================================================
 
-    assign id_data_o.pc            = id_pc_i;
-    assign id_data_o.instr         = id_instr_i;
+    assign id_data_o.pc            = data_i.pc;
+    assign id_data_o.instr         = data_i.instr;
     assign id_data_o.rs1_val       = reg_rdata1_i;
     assign id_data_o.rs2_val       = reg_rdata2_i;
-    assign id_data_o.pred_target   = if_id_pred_target_i;
-    assign id_data_o.branch_target = id_pc_i + id_data_o.imm;
-    assign id_data_o.pc_plus4      = id_pc_i + 32'd4;
+    assign id_data_o.pred_target   = data_i.pred_target;
+    assign id_data_o.branch_target = data_i.pc + id_data_o.imm;
+    assign id_data_o.pc_plus4      = data_i.pc + 32'd4;
 
-    assign id_data_o.rs1           = id_instr_i[19:15];
-    assign id_data_o.rs2           = id_instr_i[24:20];
-    assign id_data_o.rd            = id_instr_i[11:7];
+    assign id_data_o.rs1           = data_i.instr[19:15];
+    assign id_data_o.rs2           = data_i.instr[24:20];
+    assign id_data_o.rd            = data_i.instr[11:7];
 
-    assign id_data_o.csr_addr      = id_instr_i[31:20];
-    assign id_data_o.csr_zimm      = id_instr_i[19:15];
+    assign id_data_o.csr_addr      = data_i.instr[31:20];
+    assign id_data_o.csr_zimm      = data_i.instr[19:15];
+
+    assign id_data_o.local_pht_state  = data_i.local_pht_state;
+    assign id_data_o.global_pht_state = data_i.global_pht_state;
+    assign id_data_o.chooser_state    = data_i.chooser_state;
 
     // ============================================================
     // 控制包
@@ -145,7 +148,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
         id_ctrl_o.alu_rs1_sel     = dec_alu_rs1_sel;
         id_ctrl_o.alu_rs2_sel     = dec_alu_rs2_sel;
 
-        id_ctrl_o.br_type         = id_instr_i[14:12];
+        id_ctrl_o.br_type         = data_i.instr[14:12];
         id_ctrl_o.pred_taken      = if_id_pred_taken_i;
 
         id_ctrl_o.csr             = dec_csr;
@@ -164,7 +167,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; (
         if (dec_illegal_instr) begin
             id_ctrl_o.exc_valid = 1'b1;
             id_ctrl_o.exc_cause = CAUSE_ILLEGAL_INSN;
-            id_ctrl_o.exc_tval  = id_instr_i;
+            id_ctrl_o.exc_tval  = data_i.instr;
         end else if (dec_sys_ecall) begin
             id_ctrl_o.exc_valid = 1'b1;
             id_ctrl_o.exc_cause = (current_priv_i == PRIV_U) ? CAUSE_ECALL_U : CAUSE_ECALL_M;

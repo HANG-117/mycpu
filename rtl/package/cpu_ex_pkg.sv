@@ -15,6 +15,10 @@ package cpu_ex_pkg;
         logic [31:0] branch_target;
         logic [31:0] pred_target;
 
+        logic [1:0] local_pht_state;
+        logic [1:0] global_pht_state;
+        logic [1:0] chooser_state;
+
         logic [11:0] csr_addr;
         logic [31:0] csr_src;
     } ex1_ex2_data_t;
@@ -79,6 +83,10 @@ package cpu_ex_pkg;
         logic [31:0] div_result;
         logic        mul_valid;
         logic        div_valid;
+
+        logic [1:0]  local_pht_state;
+        logic [1:0]  global_pht_state;
+        logic [1:0]  chooser_state;
 
         // CSR 在 EX 阶段读旧值、算新值，WB 阶段提交写入
         logic [11:0] csr_addr;
