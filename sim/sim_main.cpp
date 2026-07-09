@@ -44,15 +44,18 @@ static bool no_wave = false;
 // 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
 static bool dataset_flat_mmio = false;
 
-// 官方数据集最终自旋点：
-//       0x80000014: 0x0000006f
-//   即 jal x0, 0 原地自旋。
+// Dataset final idle-loop candidates:
+//   - official irom-v2 commonly ends at 0x80000014: 0x0000006f
+//   - src2/test_dataset image currently ends at 0x80000010: 0x0000006f
+// Require the same self-loop to be observed continuously before stopping.
 static bool     dataset_finish_requested = false;
 static uint32_t dataset_final_idle_seen  = 0;
+static uint32_t dataset_final_idle_pc_seen = 0;
 
-static constexpr uint32_t DATASET_FINAL_IDLE_PC           = 0x80000014u;
 static constexpr uint32_t DATASET_FINAL_IDLE_INST         = 0x0000006fu;
 static constexpr uint32_t DATASET_FINAL_IDLE_STABLE_COUNT = 16u;
+static constexpr uint32_t DATASET_FINAL_IDLE_PC_OLD       = 0x80000014u;
+static constexpr uint32_t DATASET_FINAL_IDLE_PC_SRC2      = 0x80000010u;
 
 static uint64_t progress_interval = 10000000ull;
 static uint64_t next_progress_cycle = 10000000ull;
@@ -329,7 +332,18 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
         return;
     }
 
-    if (rec.rtl_pc == DATASET_FINAL_IDLE_PC && rec.rtl_inst == DATASET_FINAL_IDLE_INST) {
+    bool is_final_idle_pc = (rec.rtl_pc == DATASET_FINAL_IDLE_PC_OLD) ||
+                            (rec.rtl_pc == DATASET_FINAL_IDLE_PC_SRC2);
+    bool is_final_idle = is_final_idle_pc &&
+                         (rec.rtl_inst == DATASET_FINAL_IDLE_INST);
+
+    if (is_final_idle) {
+        if (dataset_final_idle_seen != 0 &&
+            dataset_final_idle_pc_seen != rec.rtl_pc) {
+            dataset_final_idle_seen = 0;
+        }
+
+        dataset_final_idle_pc_seen = rec.rtl_pc;
         dataset_final_idle_seen++;
 
         if (dataset_final_idle_seen == 1) {
@@ -356,6 +370,7 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
         }
     } else {
         dataset_final_idle_seen = 0;
+        dataset_final_idle_pc_seen = 0;
     }
 }
 
@@ -452,6 +467,14 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             } else if (last_gp == 2) {
                 std::cerr << "[TEST FAILED] gp=2, a0="
                           << hex32(last_a0) << "\n";
+                print_sim_stats(current_cycle + 1, commit_count + 1);
+                close_wave();
+                std::exit(1);
+            } else if ((last_gp & 1u) != 0u) {
+                std::cerr << "[TEST FAILED] riscv-tests gp="
+                          << hex32(last_gp)
+                          << ", testnum=" << std::dec << (last_gp >> 1)
+                          << ", a0=" << hex32(last_a0) << "\n";
                 print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);

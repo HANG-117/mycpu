@@ -1,0 +1,69 @@
+====================================================
+ Official Dataset Core Difftest Report
+====================================================
+Date              : Thu Jul  9 14:24:57 CST 2026
+Mode              : core_diff
+Spike difftest    : enabled
+Dataset flat MMIO : enabled
+Elapsed seconds   : 23
+Exit code         : 130
+Max cycles        : 5000000000
+Progress interval : 10000000
+History size      : 200
+Log file          : coe/test_dataset/reports/run_core_diff_20260709_142434.log
+
+-------------------- Result ------------------------
+RESULT            : REACHED MAX CYCLES WITHOUT MISMATCH
+Reason            : no mismatch before configured max cycle
+
+---------------- Performance / BP Stats ------------
+
+---------------- Last Progress Lines ---------------
+[DATASET-PROGRESS]  #5944206 cycle=10000001 RTL_PC=0x800007c8 RTL_INST=0x00070793 | SPIKE_PC=0x800007c8 SPIKE_INST=0x00070793 | RTL_WRITE x15=0x0000081c SPIKE_x15=0x0000081c
+[DATASET-PROGRESS]  #11912740 cycle=20000001 RTL_PC=0x80000814 RTL_INST=0xfe842783 | SPIKE_PC=0x80000814 SPIKE_INST=0xfe842783 | RTL_WRITE x15=0x8010c7d0 SPIKE_x15=0x8010c7d0
+[DATASET-PROGRESS]  #17785547 cycle=30000000 RTL_PC=0x80001f0c RTL_INST=0x00050613 | SPIKE_PC=0x80001f0c SPIKE_INST=0x00050613 | RTL_WRITE x12=0x00000177 SPIKE_x12=0x00000177
+[DATASET-PROGRESS]  #23725400 cycle=40000001 RTL_PC=0x80001e88 RTL_INST=0x00000513 | SPIKE_PC=0x80001e88 SPIKE_INST=0x00000513 | RTL_WRITE x10=0x00000000 SPIKE_x10=0x00000000
+
+---------------- Error Context ----------------------
+
+---------------- Final 100 Lines --------------------
+[IMAGE] IROM hex: coe/test_dataset/irom.hex (1996 words)
+[IMAGE] DRAM hex: coe/test_dataset/dram.hex (12 words)
+[DATASET] Long official test mode enabled
+[DATASET] dataset_flat_mmio=enabled  (enabled=core_diff, disabled=dataset/real-MMIO)
+[DATASET] max_cycles=5000000000, progress_interval=10000000, history_size=200
+[Spike] Loading ELF from: coe/test_dataset/irom.elf
+warning: tohost and fromhost symbols not in ELF; can't communicate with target
+[VCD] Disabled by +no_wave
+[DATASET-MMIO] Flat shadow enabled for 0x80200000..0x80200fff
+[RTL] DRAM Loaded from: coe/test_dataset/dram.hex
+[RTL] IROM Loaded from: coe/test_dataset/irom.hex
+[RTL] IROM Loaded from: coe/test_dataset/irom.hex
+Difftest Started...
+[MMIO-WR] time=0 pc=0x80000138 inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200020 wdata=0x37000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[MMIO-WR] time=0 pc=0x80000358 inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-WR-SHADOW] time=0 addr=0x80200050 wdata=0x80000000 be=1111
+[DATASET-PROGRESS]  #5944206 cycle=10000001 RTL_PC=0x800007c8 RTL_INST=0x00070793 | SPIKE_PC=0x800007c8 SPIKE_INST=0x00070793 | RTL_WRITE x15=0x0000081c SPIKE_x15=0x0000081c
+[DATASET-PROGRESS]  #11912740 cycle=20000001 RTL_PC=0x80000814 RTL_INST=0xfe842783 | SPIKE_PC=0x80000814 SPIKE_INST=0xfe842783 | RTL_WRITE x15=0x8010c7d0 SPIKE_x15=0x8010c7d0
+[DATASET-PROGRESS]  #17785547 cycle=30000000 RTL_PC=0x80001f0c RTL_INST=0x00050613 | SPIKE_PC=0x80001f0c SPIKE_INST=0x00050613 | RTL_WRITE x12=0x00000177 SPIKE_x12=0x00000177
+[DATASET-PROGRESS]  #23725400 cycle=40000001 RTL_PC=0x80001e88 RTL_INST=0x00000513 | SPIKE_PC=0x80001e88 SPIKE_INST=0x00000513 | RTL_WRITE x10=0x00000000 SPIKE_x10=0x00000000
+====================================================

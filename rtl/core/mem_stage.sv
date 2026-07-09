@@ -29,18 +29,16 @@ module mem_stage (
 
     assign load_active = ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid;
 
-    // load 现在等待 2 个周期：
-    // 第 1 拍：给同步 BRAM 出数据
-    // 第 2 拍：把 load_result_w 捕获到 load_result_q
-    assign mem_stall_o = load_active && (load_wait_cnt != 2'd2);
+    // 同步BRAM读取需要1个周期的加载等待。
+    // 下一周期解除暂停，使MEM/WB能捕获稳定的perip_rdata_i。
+    assign mem_stall_o = load_active && (load_wait_cnt == 2'd0);
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             load_wait_cnt <= 2'd0;
         end else if (!load_active) begin
             load_wait_cnt <= 2'd0;
-        end else if (load_wait_cnt == 2'd2) begin 
-
+        end else if (load_wait_cnt == 2'd1) begin
             load_wait_cnt <= 2'd0;
         end else begin
             load_wait_cnt <= load_wait_cnt + 2'd1;
@@ -73,34 +71,24 @@ module mem_stage (
     logic [7:0]  selected_byte;
     logic [15:0] selected_half;
     logic [31:0] load_result_w;
-    logic [31:0] perip_rdata_q;
-
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            perip_rdata_q <= 32'd0;
-        end else if (load_active && load_wait_cnt == 2'd1) begin
-            perip_rdata_q <= perip_rdata_i;
-        end
-    end
-
     always_comb begin
         case (addr_offset)
-            2'b00: selected_byte = perip_rdata_q[7:0];
-            2'b01: selected_byte = perip_rdata_q[15:8];
-            2'b10: selected_byte = perip_rdata_q[23:16];
-            2'b11: selected_byte = perip_rdata_q[31:24];
+            2'b00: selected_byte = perip_rdata_i[7:0];
+            2'b01: selected_byte = perip_rdata_i[15:8];
+            2'b10: selected_byte = perip_rdata_i[23:16];
+            2'b11: selected_byte = perip_rdata_i[31:24];
         endcase
     end
 
     assign selected_half = (addr_offset[1] == 1'b0)
-                        ? perip_rdata_q[15:0]
-                        : perip_rdata_q[31:16];
+                        ? perip_rdata_i[15:0]
+                        : perip_rdata_i[31:16];
 
     always_comb begin
         case (ctrl_i.mem_size)
             2'b00: load_result_w = ctrl_i.mem_unsigned ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
             2'b01: load_result_w = ctrl_i.mem_unsigned ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
-            default: load_result_w = perip_rdata_q;
+            default: load_result_w = perip_rdata_i;
         endcase
     end
 
@@ -166,8 +154,7 @@ module mem_stage (
             // ============================================================
             // MMIO load trace
             //
-            // load_wait_cnt == 1 时，本模块正要采样 perip_rdata_i。
-            // 这里直接打印 perip_rdata_i，方便看真实 MMIO 返回值。
+            // load_wait_cnt == 1 时，MEM/WB 将使用当前稳定的 perip_rdata_i。
             // ============================================================
             if (load_active &&
                 load_wait_cnt == 2'd1 &&

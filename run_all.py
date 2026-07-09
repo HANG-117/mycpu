@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import csv
 import re
 import subprocess
@@ -71,7 +72,16 @@ def parse_stats(text):
     return row
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Run MyCPU difftest cases and collect stats.")
+    parser.add_argument("--prefix", default="", help="only run tests whose ELF name starts with this prefix")
+    parser.add_argument("--expected-count", type=int, default=0, help="fail before running if the selected test count differs")
+    parser.add_argument("--stats", default="run_all_stats.csv", help="CSV filename under tests/logs")
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
     elf_dir = Path("tests/elf")
     log_dir = Path("tests/logs")
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -81,9 +91,21 @@ def main():
         return 1
 
     tests = sorted(f.name for f in elf_dir.iterdir() if f.is_file() and not f.name.startswith("."))
+    if args.prefix:
+        tests = [name for name in tests if name.startswith(args.prefix)]
+
     if not tests:
-        print(f"ERROR: no tests found under {elf_dir}.")
+        suffix = f" with prefix {args.prefix!r}" if args.prefix else ""
+        print(f"ERROR: no tests found under {elf_dir}{suffix}.")
         return 1
+
+    if args.expected_count and len(tests) != args.expected_count:
+        print(f"ERROR: expected {args.expected_count} tests, found {len(tests)}.")
+        return 1
+
+    if args.prefix:
+        for old_log in log_dir.glob(f"fail_{args.prefix}*.log"):
+            old_log.unlink()
 
     print("=======================================================")
     print(" Step 1: build latest Verilator model")
@@ -130,7 +152,7 @@ def main():
             fail_log_path = log_dir / f"fail_{test}.log"
             fail_log_path.write_text(combined_log, encoding="utf-8")
 
-    csv_path = log_dir / "run_all_stats.csv"
+    csv_path = log_dir / args.stats
     fieldnames = [
         "test", "status", "returncode",
         "cycles", "commits", "ipc", "cpi",

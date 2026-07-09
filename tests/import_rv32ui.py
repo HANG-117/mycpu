@@ -2,76 +2,248 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tempfile
+
+
+RVTEST_HEADER = r"""
+#ifndef __MYCPU_MINIMAL_RISCV_TEST_H
+#define __MYCPU_MINIMAL_RISCV_TEST_H
+
+#define TESTNUM x28
+
+#define RVTEST_RV32U
+#define RVTEST_RV64U
+#define RVTEST_RV32M
+#define RVTEST_RV64M
+#define RVTEST_RV32UF
+#define RVTEST_RV64UF
+#define RVTEST_RV32UV
+#define RVTEST_RV64UV
+
+#define RVTEST_CODE_BEGIN \
+  .section .text.init; \
+  .globl _start; \
+_start:
+
+#define RVTEST_CODE_END
+
+#define RVTEST_PASS \
+  li gp, 1; \
+  li a7, 93; \
+  ecall
+
+#define RVTEST_FAIL \
+  slli gp, TESTNUM, 1; \
+  ori gp, gp, 1; \
+  li a7, 93; \
+  ecall
+
+#define RVTEST_DATA_BEGIN \
+  .align 4; \
+  .global begin_signature; \
+begin_signature:
+
+#define RVTEST_DATA_END \
+  .align 4; \
+  .global end_signature; \
+end_signature:
+
+#endif
+"""
+
+
+LINKER_SCRIPT = r"""
+OUTPUT_ARCH("riscv")
+ENTRY(_start)
+
+MEMORY
+{
+    irom (R)  : ORIGIN = 0x80000000, LENGTH = 64K
+    dram (RW) : ORIGIN = 0x80100000, LENGTH = 256K
+}
+
+SECTIONS
+{
+    . = ORIGIN(irom);
+    .text : {
+        *(.text.init)
+        *(.text)
+        *(.text.*)
+    } > irom
+
+    . = ORIGIN(dram);
+    .rodata : {
+        *(.rodata*)
+        *(.srodata*)
+    } > dram
+
+    .data : {
+        *(.data*)
+        *(.sdata*)
+    } > dram
+
+    .bss : {
+        *(.bss*)
+        *(.sbss*)
+        *(COMMON)
+    } > dram
+}
+"""
+
+
+def run_cmd(cmd, *, cwd=None):
+    try:
+        result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    except FileNotFoundError as exc:
+        print(f"ERROR: command not found: {cmd[0]}")
+        print(exc)
+        raise SystemExit(127)
+    if result.returncode != 0:
+        print("ERROR: command failed:")
+        print(" ".join(str(part) for part in cmd))
+        if result.stdout:
+            print(result.stdout)
+        if result.stderr:
+            print(result.stderr)
+        raise SystemExit(result.returncode)
+    return result
+
+
+def bin_to_hex(bin2hex_script, bin_file, hex_file):
+    run_cmd([sys.executable, str(bin2hex_script), str(bin_file), str(hex_file)])
+
+
+def objcopy_section(objcopy, elf_file, bin_file, sections):
+    cmd = [objcopy]
+    for section in sections:
+        cmd.append(f"--only-section={section}")
+    cmd += ["-O", "binary", str(elf_file), str(bin_file)]
+    run_cmd(cmd)
+
+
+def export_images(tool_prefix, bin2hex_script, elf_file, test_name, hex_dir, dram_hex_dir, dump_dir):
+    objcopy = f"{tool_prefix}objcopy"
+    objdump = f"{tool_prefix}objdump"
+    irom_bin = hex_dir / f"{test_name}.irom.bin"
+    dram_bin = dram_hex_dir / f"{test_name}.dram.bin"
+    irom_hex = hex_dir / f"{test_name}.irom.hex"
+    dram_hex = dram_hex_dir / f"{test_name}.dram.hex"
+    dump_file = dump_dir / f"{test_name}.dump"
+
+    objcopy_section(objcopy, elf_file, irom_bin, [".text"])
+    objcopy_section(objcopy, elf_file, dram_bin, [".rodata", ".data"])
+    bin_to_hex(bin2hex_script, irom_bin, irom_hex)
+    bin_to_hex(bin2hex_script, dram_bin, dram_hex)
+    irom_bin.unlink(missing_ok=True)
+    dram_bin.unlink(missing_ok=True)
+
+    dump = run_cmd([objdump, "-d", str(elf_file)])
+    dump_file.write_text(dump.stdout, encoding="utf-8")
+
+
+def import_prebuilt(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs):
+    elf_dir, hex_dir, dram_hex_dir, dump_dir = out_dirs
+    sources = sorted(
+        path for path in isa_dir.iterdir()
+        if path.is_file() and path.suffix == "" and path.name.startswith("rv32ui-p-")
+    )
+    if not sources:
+        return 0
+
+    for source_file in sources:
+        test_name = source_file.name
+        elf_target = elf_dir / test_name
+        shutil.copy2(source_file, elf_target)
+        export_images(tool_prefix, bin2hex_script, elf_target, test_name, hex_dir, dram_hex_dir, dump_dir)
+        print(f"imported {test_name}")
+    return len(sources)
+
+
+def compile_sources(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs):
+    elf_dir, hex_dir, dram_hex_dir, dump_dir = out_dirs
+    rv32ui_dir = isa_dir / "rv32ui"
+    rv64ui_dir = isa_dir / "rv64ui"
+    macros_dir = isa_dir / "macros" / "scalar"
+    sources = sorted(path for path in rv32ui_dir.glob("*.S") if path.name != "Makefrag")
+
+    if not rv32ui_dir.exists():
+        print(f"ERROR: missing source directory: {rv32ui_dir}")
+        return 1
+    if not rv64ui_dir.exists():
+        print(f"ERROR: missing include directory: {rv64ui_dir}")
+        return 1
+    if not macros_dir.exists():
+        print(f"ERROR: missing macro directory: {macros_dir}")
+        return 1
+    if not sources:
+        print(f"ERROR: no rv32ui .S files found in {rv32ui_dir}")
+        return 1
+
+    gcc = f"{tool_prefix}gcc"
+    with tempfile.TemporaryDirectory(prefix="mycpu-rv32ui-") as tmp:
+        tmp_dir = Path(tmp)
+        env_dir = tmp_dir / "env"
+        env_dir.mkdir()
+        header = env_dir / "riscv_test.h"
+        linker = env_dir / "link.ld"
+        header.write_text(RVTEST_HEADER.lstrip(), encoding="utf-8")
+        linker.write_text(LINKER_SCRIPT.lstrip(), encoding="utf-8")
+
+        for source in sources:
+            test_name = f"rv32ui-p-{source.stem}"
+            elf_target = elf_dir / test_name
+            compile_cmd = [
+                gcc,
+                "-march=rv32im_zicsr_zifencei",
+                "-mabi=ilp32",
+                "-static",
+                "-mcmodel=medany",
+                "-fvisibility=hidden",
+                "-nostdlib",
+                "-nostartfiles",
+                f"-I{env_dir}",
+                f"-I{macros_dir}",
+                f"-I{rv32ui_dir}",
+                f"-I{rv64ui_dir}",
+                f"-T{linker}",
+                str(source),
+                "-o",
+                str(elf_target),
+            ]
+            run_cmd(compile_cmd, cwd=repo_root)
+            export_images(tool_prefix, bin2hex_script, elf_target, test_name, hex_dir, dram_hex_dir, dump_dir)
+            print(f"compiled {test_name}")
+
+    return len(sources)
 
 
 def main():
     repo_root = Path(__file__).resolve().parents[1]
-    source_dir = repo_root / "riscv-tests" / "isa"
+    isa_dir = repo_root / "riscv-tests" / "isa"
     elf_dir = repo_root / "tests" / "elf"
     hex_dir = repo_root / "tests" / "hex"
     dram_hex_dir = repo_root / "tests" / "hex_ram"
+    dump_dir = repo_root / "tests" / "dump"
     bin2hex_script = repo_root / "tests" / "bin2hex.py"
+    tool_prefix = "riscv64-unknown-elf-"
 
-    if not source_dir.exists():
-        print(f"ERROR: missing source directory: {source_dir}")
+    if not isa_dir.exists():
+        print(f"ERROR: missing riscv-tests ISA directory: {isa_dir}")
         return 1
     if not bin2hex_script.exists():
         print(f"ERROR: missing converter script: {bin2hex_script}")
         return 1
 
-    elf_dir.mkdir(parents=True, exist_ok=True)
-    hex_dir.mkdir(parents=True, exist_ok=True)
-    dram_hex_dir.mkdir(parents=True, exist_ok=True)
+    for directory in (elf_dir, hex_dir, dram_hex_dir, dump_dir):
+        directory.mkdir(parents=True, exist_ok=True)
 
-    sources = sorted(
-        path for path in source_dir.iterdir()
-        if path.is_file()
-        and path.suffix == ""
-        and path.name.startswith("rv32ui-p-")
-    )
+    out_dirs = (elf_dir, hex_dir, dram_hex_dir, dump_dir)
+    imported = import_prebuilt(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs)
+    if imported == 0:
+        imported = compile_sources(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs)
 
-    if not sources:
-        print(f"ERROR: no rv32ui test binaries found in {source_dir}")
-        return 1
-
-    imported = 0
-    for source_file in sources:
-        test_name = source_file.name
-        elf_target = elf_dir / test_name
-        hex_target = hex_dir / f"{test_name}.irom.hex"
-        dram_target = dram_hex_dir / f"{test_name}.dram.hex"
-        temp_bin = hex_dir / f"{test_name}.irom.bin"
-
-        shutil.copy2(source_file, elf_target)
-
-        objcopy_cmd = [
-            "riscv64-unknown-elf-objcopy",
-            "-O",
-            "binary",
-            str(source_file),
-            str(temp_bin),
-        ]
-        result = subprocess.run(objcopy_cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            print(f"ERROR: objcopy failed for {test_name}")
-            if result.stderr:
-                print(result.stderr)
-            return result.returncode
-
-        hex_cmd = ["python3", str(bin2hex_script), str(temp_bin), str(hex_target)]
-        result = subprocess.run(hex_cmd, capture_output=True, text=True)
-        temp_bin.unlink(missing_ok=True)
-        if result.returncode != 0:
-            print(f"ERROR: bin2hex failed for {test_name}")
-            if result.stderr:
-                print(result.stderr)
-            return result.returncode
-
-        dram_target.write_text("", encoding="utf-8")
-        imported += 1
-        print(f"imported {test_name}")
-
-    print(f"Imported {imported} rv32ui-p tests into tests/elf, tests/hex, and tests/hex_ram.")
+    print(f"Imported {imported} rv32ui-p tests into tests/elf, tests/hex, tests/hex_ram, and tests/dump.")
     return 0
 
 
