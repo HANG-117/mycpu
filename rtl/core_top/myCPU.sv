@@ -205,7 +205,8 @@ module myCPU(
             ex1_ex2_ctrl.csr &&
             ex_mem_valid &&
             ex_mem_ctrl.csr_write &&
-            (ex_mem_data.csr_addr == ex1_ex2_data.csr_addr)) begin
+            (ex_mem_data.csr_addr == ex1_ex2_data.csr_addr) &&
+            (ex1_ex2_data.csr_addr != CSR_SATP)) begin
 
             csr_rdata_bypass = ex_mem_data.csr_wdata;
 
@@ -213,7 +214,8 @@ module myCPU(
                     ex1_ex2_ctrl.csr &&
                     mem_wb_valid &&
                     mem_wb_ctrl.csr_write &&
-                    (mem_wb_data.csr_addr == ex1_ex2_data.csr_addr)) begin
+                    (mem_wb_data.csr_addr == ex1_ex2_data.csr_addr) &&
+                    (ex1_ex2_data.csr_addr != CSR_SATP)) begin
 
             csr_rdata_bypass = mem_wb_data.csr_wdata;
         end

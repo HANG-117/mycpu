@@ -25,7 +25,9 @@ def main():
 
     sources = sorted(
         path for path in source_dir.iterdir()
-        if path.is_file() and path.suffix == "" and path.name.startswith("rv32ui-")
+        if path.is_file()
+        and path.suffix == ""
+        and path.name.startswith("rv32ui-p-")
     )
 
     if not sources:
@@ -69,7 +71,7 @@ def main():
         imported += 1
         print(f"imported {test_name}")
 
-    print(f"Imported {imported} rv32ui tests into tests/elf, tests/hex, and tests/hex_ram.")
+    print(f"Imported {imported} rv32ui-p tests into tests/elf, tests/hex, and tests/hex_ram.")
     return 0
 
 

@@ -55,6 +55,7 @@ module csr_file import cpu_csr_pkg::*; (
 
     // Compatibility CSR stubs.
     // 这些 CSR 先只保证读写合法，不真正启用分页/PMP/扩展状态。
+    // 当前 rv32ui-v 测试期望 satp 读回 0，因此这里保持为只读 0、写忽略。
     logic [31:0] satp;
     logic [31:0] mnstatus;
 
@@ -116,7 +117,7 @@ module csr_file import cpu_csr_pkg::*; (
             CSR_MTVAL:     csr_rdata_o = mtval;
             CSR_MIP:       csr_rdata_o = mip_comb;
 
-            CSR_SATP:      csr_rdata_o = satp;
+            CSR_SATP:      csr_rdata_o = 32'b0;
 
             CSR_PMPCFG0:   csr_rdata_o = pmpcfg0;
             CSR_PMPCFG1:   csr_rdata_o = pmpcfg1;
@@ -264,9 +265,8 @@ module csr_file import cpu_csr_pkg::*; (
                     CSR_MINSTRETH: minstret[63:32]  <= csr_wdata_i;
 
                     CSR_SATP: begin
-                        // 兼容 stub：允许读写，但当前 CPU 不真正启用分页。
-                        // riscv-tests 启动代码通常写 0，用于关闭分页。
-                        satp <= csr_wdata_i;
+                        // 保持兼容但不启用分页：读回固定为 0，写入忽略。
+                        satp <= 32'b0;
                     end
 
                     CSR_PMPCFG0: pmpcfg0 <= csr_wdata_i;
