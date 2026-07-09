@@ -1,16 +1,35 @@
 # ==============================================================================
 # MyCPU Verilator + Spike 差分测试构建脚本
 # ==============================================================================
-# 常用目标：
-#   make run                         运行单个 C 测试，默认 TEST=floatemu
-#   make run TEST=branch             运行 tests/src 下的指定 C 用例
-#   make run_all                     运行全部 tests/elf 用例并输出表格统计
-#   make import_rv32ui               编译/导入 rv32ui 并运行 42 个测试点
+#   make                              等价于 make all，构建仿真器并运行默认单测
+#   make all                          构建仿真器并运行默认单测
+#   make build                        编译 C 测试、转换 hex，并构建 Verilator 仿真器
+#   make sim                          仅构建 Verilator 仿真器，不主动重新生成 C 测试
+#   make prepare_tests                仅编译 tests/src 下的 C 测试并转换 hex
 #
-# 官方数据集（dataset）目标：
-#   make run_core_diff               数据集核心差分模式，启用 Spike
-#   make run_dataset                 数据集板级真实 MMIO 轨迹，仅 RTL
-#   make clean_dataset               清理数据集生成文件和报告
+#   make run                          运行单个测试，默认 TEST=floatemu，默认开启 Spike 差分
+#   make run TEST=branch              运行 tests/elf/branch 对应测试
+#   make run TEST=branch DIFFTEST=0   运行单测但关闭 Spike 差分
+#   make run_all                      运行 tests/elf 下全部测试并生成统计
+#
+#   make import_rv32ui                编译/导入 rv32ui，并一键运行 42 个 rv32ui 测试点
+#   make run_rv32ui                   只运行已导入的 rv32ui-p-* 测试点
+#
+#   make run_csr                      运行 csr_test 下 Zicsr、ecall、mret、trap 专项测试
+#   make clean_csr                    清理 csr_test 生成物和日志
+#
+#   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
+#   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
+#   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
+#   make clean_dataset                清理官方数据集生成物和 reports
+#
+#   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
+#
+#   TEST=<name>                       指定单测名
+#   DIFFTEST=0                        关闭普通单测 Spike 差分
+#   DATASET_MAX_CYCLES=<N>            设置 dataset 最大仿真周期
+#   DATASET_PROGRESS_INTERVAL=<N>     设置 dataset 进度打印间隔
+#   DATASET_HISTORY_SIZE=<N>          设置 dataset 失败历史窗口大小
 # ==============================================================================
 
 SHELL := /bin/bash
@@ -82,7 +101,7 @@ VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
-.PHONY: all build sim run run_all run_rv32ui clean prepare_tests import_rv32ui \
+.PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset
 
 all: build run
@@ -119,6 +138,12 @@ run_rv32ui:
 import_rv32ui:
 	@python3 tests/import_rv32ui.py
 	@$(MAKE) run_rv32ui
+
+run_csr:
+	@$(MAKE) -C csr_test run_all
+
+clean_csr:
+	@$(MAKE) -C csr_test clean
 
 prepare_dataset:
 	@echo "-------------------------------------------------------"
