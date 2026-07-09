@@ -68,30 +68,35 @@ module mem_stage (
         endcase
     end
 
-    logic [7:0]  selected_byte;
-    logic [15:0] selected_half;
     logic [31:0] load_result_w;
-    always_comb begin
-        case (addr_offset)
-            2'b00: selected_byte = perip_rdata_i[7:0];
-            2'b01: selected_byte = perip_rdata_i[15:8];
-            2'b10: selected_byte = perip_rdata_i[23:16];
-            2'b11: selected_byte = perip_rdata_i[31:24];
-        endcase
-    end
+    
+    logic [7:0] b0 = perip_rdata_i[7:0];
+    logic [7:0] b1 = perip_rdata_i[15:8];
+    logic [7:0] b2 = perip_rdata_i[23:16];
+    logic [7:0] b3 = perip_rdata_i[31:24];
 
-    assign selected_half = (addr_offset[1] == 1'b0)
-                        ? perip_rdata_i[15:0]
-                        : perip_rdata_i[31:16];
+    logic [31:0] sb0 = ctrl_i.mem_unsigned ? {24'b0, b0} : {{24{b0[7]}}, b0};
+    logic [31:0] sb1 = ctrl_i.mem_unsigned ? {24'b0, b1} : {{24{b1[7]}}, b1};
+    logic [31:0] sb2 = ctrl_i.mem_unsigned ? {24'b0, b2} : {{24{b2[7]}}, b2};
+    logic [31:0] sb3 = ctrl_i.mem_unsigned ? {24'b0, b3} : {{24{b3[7]}}, b3};
 
+    logic [31:0] sh_lo = ctrl_i.mem_unsigned ? {16'b0, b0, b1} : {{16{b1[7]}}, b1, b0};
+    logic [31:0] sh_hi = ctrl_i.mem_unsigned ? {16'b0, b3, b2} : {{16{b3[7]}}, b3, b2};
+    logic [3:0] load_sel;
+    assign load_sel = {ctrl_i.mem_size, addr_offset};  // 组合逻辑赋值，无歧义
     always_comb begin
-        case (ctrl_i.mem_size)
-            2'b00: load_result_w = ctrl_i.mem_unsigned ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: load_result_w = ctrl_i.mem_unsigned ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
+        case (load_sel)
+            4'b0000: load_result_w = sb0;
+            4'b0001: load_result_w = sb1;
+            4'b0010: load_result_w = sb2;
+            4'b0011: load_result_w = sb3;
+            4'b0100: load_result_w = sh_lo;
+            4'b0101: load_result_w = sh_lo;
+            4'b0110: load_result_w = sh_hi; 
+            4'b0111: load_result_w = sh_hi;
             default: load_result_w = perip_rdata_i;
         endcase
     end
-
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;

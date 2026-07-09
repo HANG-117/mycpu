@@ -131,8 +131,8 @@ def export_images(tool_prefix, bin2hex_script, elf_file, test_name, hex_dir, dra
     dram_hex = dram_hex_dir / f"{test_name}.dram.hex"
     dump_file = dump_dir / f"{test_name}.dump"
 
-    objcopy_section(objcopy, elf_file, irom_bin, [".text"])
-    objcopy_section(objcopy, elf_file, dram_bin, [".rodata", ".data"])
+    objcopy_section(objcopy, elf_file, irom_bin, [".text.init", ".text", ".text.*"])
+    objcopy_section(objcopy, elf_file, dram_bin, [".rodata*", ".srodata*", ".data*", ".sdata*"])
     bin_to_hex(bin2hex_script, irom_bin, irom_hex)
     bin_to_hex(bin2hex_script, dram_bin, dram_hex)
     irom_bin.unlink(missing_ok=True)
