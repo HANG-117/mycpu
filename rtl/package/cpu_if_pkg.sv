@@ -7,5 +7,8 @@ package cpu_if_pkg;
         logic [1:0] local_pht_state;
         logic [1:0] global_pht_state;
         logic [1:0] chooser_state;
+        logic [5:0] local_pht_idx;
+        logic [5:0] global_pht_idx;
+        logic [5:0] chooser_idx;
     } if_id_data_t;
 endpackage

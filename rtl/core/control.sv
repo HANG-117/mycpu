@@ -26,6 +26,12 @@ module control
     input EX1_EX2_RegWrite,
     input EX1_EX2_MemRead,
     input EX_MEM_MemRead,
+    input ID_EX_Mul,
+    input ID_EX_Div,
+    input ID_EX_Csr,
+    input EX1_EX2_Mul,
+    input EX1_EX2_Div,
+    input EX1_EX2_Csr,
 
     input EX1_EX2_Valid,
     input  EX_MEM_Valid,
@@ -44,7 +50,15 @@ module control
     output reg EX_MEM_flush,
     output reg MEM_WB_flush,
 
-    output fwd_ctrl_t fwd_ctrl_o
+    output fwd_ctrl_t fwd_ctrl_o,
+
+    output logic raw_stall_id_ex_o,
+    output logic raw_stall_id_ex_load_o,
+    output logic raw_stall_id_ex_mul_o,
+    output logic raw_stall_id_ex_div_o,
+    output logic raw_stall_id_ex_csr_o,
+    output logic raw_stall_id_ex_other_o,
+    output logic raw_stall_ex1_ex2_load_o
 );
 
     stall_ctrl_t stall_ctrl;
@@ -66,10 +80,16 @@ module control
 
         .ID_EX_RegWrite       (ID_EX_RegWrite),
         .ID_EX_MemRead        (ID_EX_MemRead),
+        .ID_EX_Mul            (ID_EX_Mul),
+        .ID_EX_Div            (ID_EX_Div),
+        .ID_EX_Csr            (ID_EX_Csr),
 
         .EX1_EX2_rd           (EX1_EX2_rd),
         .EX1_EX2_RegWrite     (EX1_EX2_RegWrite),
         .EX1_EX2_MemRead      (EX1_EX2_MemRead),
+        .EX1_EX2_Mul          (EX1_EX2_Mul),
+        .EX1_EX2_Div          (EX1_EX2_Div),
+        .EX1_EX2_Csr          (EX1_EX2_Csr),
         .EX1_EX2_Valid        (EX1_EX2_Valid),
 
         .EX_MEM_RegWrite      (EX_MEM_RegWrite),
@@ -90,7 +110,15 @@ module control
 
         .fwd_ctrl_o       (fwd_ctrl_o),
         .stall_ctrl_o     (stall_ctrl),
-        .flush_ctrl_o     (base_flush)
+        .flush_ctrl_o     (base_flush),
+
+        .raw_stall_id_ex_o        (raw_stall_id_ex_o),
+        .raw_stall_id_ex_load_o   (raw_stall_id_ex_load_o),
+        .raw_stall_id_ex_mul_o    (raw_stall_id_ex_mul_o),
+        .raw_stall_id_ex_div_o    (raw_stall_id_ex_div_o),
+        .raw_stall_id_ex_csr_o    (raw_stall_id_ex_csr_o),
+        .raw_stall_id_ex_other_o  (raw_stall_id_ex_other_o),
+        .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load_o)
     );
 
     jump_unit u_ju (

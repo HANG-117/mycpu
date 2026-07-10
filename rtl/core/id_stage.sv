@@ -116,6 +116,9 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign id_data_o.local_pht_state  = data_i.local_pht_state;
     assign id_data_o.global_pht_state = data_i.global_pht_state;
     assign id_data_o.chooser_state    = data_i.chooser_state;
+    assign id_data_o.local_pht_idx    = data_i.local_pht_idx;
+    assign id_data_o.global_pht_idx   = data_i.global_pht_idx;
+    assign id_data_o.chooser_idx      = data_i.chooser_idx;
 
     // ============================================================
     // 控制包

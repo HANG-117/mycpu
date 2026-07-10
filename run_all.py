@@ -22,6 +22,24 @@ BP_JUMP_RE = re.compile(
     r"\[BP-STATS-JUMP\]\s+total=(?P<total>\d+)\s+correct=(?P<correct>\d+)\s+"
     r"mispredict=(?P<mispredict>\d+)\s+accuracy=(?P<accuracy>[0-9.]+)%"
 )
+STALL_STATS_RE = re.compile(
+    r"\[STALL-STATS\]\s+raw=(?P<stall_raw>\d+)\s+"
+    r"load_wait=(?P<stall_load_wait>\d+)\s+"
+    r"mul=(?P<stall_mul>\d+)\s+"
+    r"div=(?P<stall_div>\d+)\s+"
+    r"branch_flush=(?P<stall_branch_flush>\d+)\s+"
+    r"trap_flush=(?P<stall_trap_flush>\d+)\s+"
+    r"committed=(?P<stall_committed>\d+)"
+)
+RAW_STATS_RE = re.compile(
+    r"\[RAW-STATS\]\s+id_ex=(?P<raw_id_ex>\d+)\s+"
+    r"id_ex_load=(?P<raw_id_ex_load>\d+)\s+"
+    r"id_ex_mul=(?P<raw_id_ex_mul>\d+)\s+"
+    r"id_ex_div=(?P<raw_id_ex_div>\d+)\s+"
+    r"id_ex_csr=(?P<raw_id_ex_csr>\d+)\s+"
+    r"id_ex_forwardable=(?P<raw_id_ex_forwardable>\d+)\s+"
+    r"ex1_ex2_load=(?P<raw_ex1_ex2_load>\d+)"
+)
 
 
 def parse_stats(text):
@@ -41,6 +59,20 @@ def parse_stats(text):
         "jump_total": "",
         "jump_mispredict": "",
         "jump_accuracy": "",
+        "stall_raw": "",
+        "stall_load_wait": "",
+        "stall_mul": "",
+        "stall_div": "",
+        "stall_branch_flush": "",
+        "stall_trap_flush": "",
+        "stall_committed": "",
+        "raw_id_ex": "",
+        "raw_id_ex_load": "",
+        "raw_id_ex_mul": "",
+        "raw_id_ex_div": "",
+        "raw_id_ex_csr": "",
+        "raw_id_ex_forwardable": "",
+        "raw_ex1_ex2_load": "",
     }
 
     if match := SIM_STATS_RE.search(text):
@@ -68,6 +100,12 @@ def parse_stats(text):
             "jump_mispredict": match.group("mispredict"),
             "jump_accuracy": match.group("accuracy"),
         })
+
+    if match := STALL_STATS_RE.search(text):
+        row.update(match.groupdict())
+
+    if match := RAW_STATS_RE.search(text):
+        row.update(match.groupdict())
 
     return row
 
@@ -166,6 +204,10 @@ def main():
         "bp_total", "bp_correct", "bp_mispredict", "bp_accuracy", "bp_taken",
         "cond_total", "cond_mispredict", "cond_accuracy",
         "jump_total", "jump_mispredict", "jump_accuracy",
+        "stall_raw", "stall_load_wait", "stall_mul", "stall_div",
+        "stall_branch_flush", "stall_trap_flush", "stall_committed",
+        "raw_id_ex", "raw_id_ex_load", "raw_id_ex_mul", "raw_id_ex_div",
+        "raw_id_ex_csr", "raw_id_ex_forwardable", "raw_ex1_ex2_load",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)

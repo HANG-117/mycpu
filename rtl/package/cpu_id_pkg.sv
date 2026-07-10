@@ -15,6 +15,9 @@ package cpu_id_pkg;
         logic [1:0] local_pht_state;
         logic [1:0] global_pht_state;
         logic [1:0] chooser_state;
+        logic [5:0] local_pht_idx;
+        logic [5:0] global_pht_idx;
+        logic [5:0] chooser_idx;
 
         // CSR 元信息
         logic [11:0] csr_addr;

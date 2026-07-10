@@ -13,6 +13,9 @@ module branch_predictor #(
     output logic [1:0]  if_local_pht_state_o,
     output logic [1:0]  if_global_pht_state_o,
     output logic [1:0]  if_chooser_state_o,
+    output logic [BTB_AW-1:0] if_local_pht_idx_o,
+    output logic [BTB_AW-1:0] if_global_pht_idx_o,
+    output logic [BTB_AW-1:0] if_chooser_idx_o,
 
     // ================= MEM stage update path =================
     input  logic [31:0] mem_pc_i,
@@ -24,7 +27,9 @@ module branch_predictor #(
     // 【新增】接收从 MEM 阶段流水线传回的三张表旧状态
     input  logic [1:0]  mem_old_local_pht_state_i,
     input  logic [1:0]  mem_old_global_pht_state_i,
-    input  logic [1:0]  mem_old_chooser_state_i
+    input  logic [BTB_AW-1:0] mem_old_local_pht_idx_i,
+    input  logic [BTB_AW-1:0] mem_old_global_pht_idx_i,
+    input  logic [BTB_AW-1:0] mem_old_chooser_idx_i
 );
 
     localparam int BTB_DEPTH       = 1 << BTB_AW;
@@ -59,22 +64,20 @@ module branch_predictor #(
 
     wire [BTB_AW-1:0] if_local_hist_ext =
         {{(BTB_AW-LOCAL_HIST_BITS){1'b0}}, if_local_hist};
-    wire [BTB_AW-1:0] mem_local_hist_ext =
-        {{(BTB_AW-LOCAL_HIST_BITS){1'b0}}, mem_local_hist};
 
     wire [BTB_AW-1:0] if_local_pht_idx  = if_idx  ^ if_local_hist_ext;
-    wire [BTB_AW-1:0] mem_local_pht_idx = mem_idx ^ mem_local_hist_ext;
 
     wire [BTB_AW-1:0] if_global_pht_idx  = if_idx  ^ global_history;
-    wire [BTB_AW-1:0] mem_global_pht_idx = mem_idx ^ global_history;
 
     wire [BTB_AW-1:0] if_chooser_idx  = if_idx  ^ if_local_hist_ext  ^ global_history;
-    wire [BTB_AW-1:0] mem_chooser_idx = mem_idx ^ mem_local_hist_ext ^ global_history;
 
     // 【核心剥离点 1】：在 IF 阶段输出查到的状态
     assign if_local_pht_state_o  = local_pht[if_local_pht_idx];
     assign if_global_pht_state_o = global_pht[if_global_pht_idx];
     assign if_chooser_state_o    = chooser[if_chooser_idx];
+    assign if_local_pht_idx_o    = if_local_pht_idx;
+    assign if_global_pht_idx_o   = if_global_pht_idx;
+    assign if_chooser_idx_o      = if_chooser_idx;
 
     wire if_btb_hit      = btb_valid[if_idx] && (btb_tag[if_idx] == if_tag);
     wire if_local_taken  = if_local_pht_state_o[1];
@@ -130,11 +133,11 @@ module branch_predictor #(
 
             if (mem_update_cond) begin
                 // 【核心剥离点 3】：状态机计算不再依赖异步读取
-                local_pht[mem_local_pht_idx]   <= sat_update(mem_old_local_pht_state_i, mem_actual_taken_i);
-                global_pht[mem_global_pht_idx] <= sat_update(mem_old_global_pht_state_i, mem_actual_taken_i);
+                local_pht[mem_old_local_pht_idx_i]   <= sat_update(local_pht[mem_old_local_pht_idx_i], mem_actual_taken_i);
+                global_pht[mem_old_global_pht_idx_i] <= sat_update(global_pht[mem_old_global_pht_idx_i], mem_actual_taken_i);
 
                 if (mem_local_was_right != mem_global_was_right) begin
-                    chooser[mem_chooser_idx] <= sat_update(mem_old_chooser_state_i, mem_global_was_right);
+                    chooser[mem_old_chooser_idx_i] <= sat_update(chooser[mem_old_chooser_idx_i], mem_global_was_right);
                 end
 
                 local_hist[mem_idx] <= {mem_local_hist[LOCAL_HIST_BITS-2:0], mem_actual_taken_i};

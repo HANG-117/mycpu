@@ -14,9 +14,15 @@ module hazard_forward_unit
 
     input  logic ID_EX_RegWrite,
     input  logic ID_EX_MemRead,
+    input  logic ID_EX_Mul,
+    input  logic ID_EX_Div,
+    input  logic ID_EX_Csr,
 
     input  logic EX1_EX2_RegWrite,
     input  logic EX1_EX2_MemRead,
+    input  logic EX1_EX2_Mul,
+    input  logic EX1_EX2_Div,
+    input  logic EX1_EX2_Csr,
 
     input  logic EX_MEM_RegWrite,
     input  logic EX_MEM_MemRead,
@@ -34,23 +40,44 @@ module hazard_forward_unit
 
     output fwd_ctrl_t   fwd_ctrl_o,
     output stall_ctrl_t stall_ctrl_o,
-    output flush_ctrl_t flush_ctrl_o
+    output flush_ctrl_t flush_ctrl_o,
+
+    output logic raw_stall_id_ex_o,
+    output logic raw_stall_id_ex_load_o,
+    output logic raw_stall_id_ex_mul_o,
+    output logic raw_stall_id_ex_div_o,
+    output logic raw_stall_id_ex_csr_o,
+    output logic raw_stall_id_ex_other_o,
+    output logic raw_stall_ex1_ex2_load_o
 );
 
     // ============================================================
     // Forwarding
     //
-    // 保守版规则：
-    // 1. EX1 只从 EX/MEM 或 MEM/WB 前递
-    // 2. 不做 EX2 -> EX1 前递
-    // 3. EX/MEM 如果是 load，禁止前递
+    // 前递优先级：
+    // 1. EX2 当前组合结果
+    // 2. EX/MEM 寄存结果
+    // 3. MEM/WB 写回结果
+    // EX1_EX2 中的 Load/MUL/DIV/CSR 仍保持保守处理。
     // ============================================================
 
     always_comb begin
         fwd_ctrl_o = '0;
 
         // ForwardA for rs1
-        if (EX_MEM_Valid &&
+        if (EX1_EX2_Valid &&
+            ID_EX_Valid &&
+            EX1_EX2_RegWrite &&
+            !EX1_EX2_MemRead &&
+            !EX1_EX2_Mul &&
+            !EX1_EX2_Div &&
+            !EX1_EX2_Csr &&
+            (EX1_EX2_rd != 5'b0) &&
+            (EX1_EX2_rd == ID_EX_rs1)) begin
+
+            fwd_ctrl_o.ForwardA = 2'b11;
+
+        end else if (EX_MEM_Valid &&
             ID_EX_Valid &&
             EX_MEM_RegWrite &&
             !EX_MEM_MemRead &&
@@ -69,7 +96,19 @@ module hazard_forward_unit
         end
 
         // ForwardB for rs2
-        if (EX_MEM_Valid &&
+        if (EX1_EX2_Valid &&
+            ID_EX_Valid &&
+            EX1_EX2_RegWrite &&
+            !EX1_EX2_MemRead &&
+            !EX1_EX2_Mul &&
+            !EX1_EX2_Div &&
+            !EX1_EX2_Csr &&
+            (EX1_EX2_rd != 5'b0) &&
+            (EX1_EX2_rd == ID_EX_rs2)) begin
+
+            fwd_ctrl_o.ForwardB = 2'b11;
+
+        end else if (EX_MEM_Valid &&
             ID_EX_Valid &&
             EX_MEM_RegWrite &&
             !EX_MEM_MemRead &&
@@ -94,7 +133,7 @@ module hazard_forward_unit
     //
     // dep_if_id_id_ex:
     //   IF/ID 依赖 ID/EX 当前指令的 rd。
-    //   保守版没有 EX2 -> EX1 前递，所以必须 stall 一拍。
+    //   普通 ALU/JAL 结果可由 EX2->EX1 前递，不再 stall。
     //
     // dep_if_id_ex1_ex2_load:
     //   IF/ID 依赖 EX1/EX2 中的 load。
@@ -102,10 +141,12 @@ module hazard_forward_unit
     // ============================================================
 
     logic dep_if_id_id_ex;
+    logic dep_if_id_id_ex_unforwardable;
     logic dep_if_id_ex1_ex2_load;
 
     always_comb begin
         dep_if_id_id_ex = 1'b0;
+        dep_if_id_id_ex_unforwardable = 1'b0;
         dep_if_id_ex1_ex2_load = 1'b0;
 
         if (IF_ID_Valid &&
@@ -117,6 +158,10 @@ module hazard_forward_unit
             dep_if_id_id_ex = 1'b1;
         end
 
+        dep_if_id_id_ex_unforwardable =
+            dep_if_id_id_ex &&
+            (ID_EX_MemRead || ID_EX_Mul || ID_EX_Div || ID_EX_Csr);
+
         if (IF_ID_Valid &&
             EX1_EX2_Valid &&
             EX1_EX2_RegWrite &&
@@ -127,6 +172,14 @@ module hazard_forward_unit
             dep_if_id_ex1_ex2_load = 1'b1;
         end
     end
+
+    assign raw_stall_id_ex_o          = dep_if_id_id_ex_unforwardable;
+    assign raw_stall_id_ex_load_o     = dep_if_id_id_ex && ID_EX_MemRead;
+    assign raw_stall_id_ex_mul_o      = dep_if_id_id_ex && !ID_EX_MemRead && ID_EX_Mul;
+    assign raw_stall_id_ex_div_o      = dep_if_id_id_ex && !ID_EX_MemRead && !ID_EX_Mul && ID_EX_Div;
+    assign raw_stall_id_ex_csr_o      = dep_if_id_id_ex && !ID_EX_MemRead && !ID_EX_Mul && !ID_EX_Div && ID_EX_Csr;
+    assign raw_stall_id_ex_other_o    = dep_if_id_id_ex && !ID_EX_MemRead && !ID_EX_Mul && !ID_EX_Div && !ID_EX_Csr;
+    assign raw_stall_ex1_ex2_load_o   = dep_if_id_ex1_ex2_load;
 
 
     always_comb begin
@@ -149,7 +202,7 @@ module hazard_forward_unit
             flush_ctrl_o.EX_MEM_flush  = 1'b0;
             flush_ctrl_o.MEM_WB_flush  = 1'b0;
 
-        end else if (dep_if_id_id_ex || dep_if_id_ex1_ex2_load) begin
+        end else if (dep_if_id_id_ex_unforwardable || dep_if_id_ex1_ex2_load) begin
             // PC 停住，IF/ID 保持 consumer
             stall_ctrl_o.PC_hold     = 1'b1;
             stall_ctrl_o.IF_ID_hold  = 1'b1;

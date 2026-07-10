@@ -78,6 +78,21 @@ static uint64_t bp_mispredict_total = 0;
 static uint64_t bp_cond_mispredict = 0;
 static uint64_t bp_jump_mispredict = 0;
 
+static uint64_t stall_raw_total = 0;
+static uint64_t stall_load_wait_total = 0;
+static uint64_t stall_mul_wait_total = 0;
+static uint64_t stall_div_wait_total = 0;
+static uint64_t stall_branch_flush_total = 0;
+static uint64_t stall_trap_flush_total = 0;
+static uint64_t stall_committed_total = 0;
+static uint64_t raw_id_ex_total = 0;
+static uint64_t raw_id_ex_load_total = 0;
+static uint64_t raw_id_ex_mul_total = 0;
+static uint64_t raw_id_ex_div_total = 0;
+static uint64_t raw_id_ex_csr_total = 0;
+static uint64_t raw_id_ex_forwardable_total = 0;
+static uint64_t raw_ex1_ex2_load_total = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -156,6 +171,23 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " mispredict=" << bp_jump_mispredict
               << " accuracy=" << ratio_or_zero(bp_jump_correct * 100, bp_jump_total)
               << "%\n";
+
+    std::cout << "[STALL-STATS] raw=" << stall_raw_total
+              << " load_wait=" << stall_load_wait_total
+              << " mul=" << stall_mul_wait_total
+              << " div=" << stall_div_wait_total
+              << " branch_flush=" << stall_branch_flush_total
+              << " trap_flush=" << stall_trap_flush_total
+              << " committed=" << stall_committed_total
+              << "\n";
+    std::cout << "[RAW-STATS] id_ex=" << raw_id_ex_total
+              << " id_ex_load=" << raw_id_ex_load_total
+              << " id_ex_mul=" << raw_id_ex_mul_total
+              << " id_ex_div=" << raw_id_ex_div_total
+              << " id_ex_csr=" << raw_id_ex_csr_total
+              << " id_ex_forwardable=" << raw_id_ex_forwardable_total
+              << " ex1_ex2_load=" << raw_ex1_ex2_load_total
+              << "\n";
     std::cout.unsetf(std::ios::floatfield);
 }
 
@@ -377,6 +409,37 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
 // ============================================================
 // 差分接口 DPI-C 回调：RTL 每提交一条指令会调用一次
 // ============================================================
+
+extern "C" void stall_stat_step(char raw_stall,
+                                char load_wait_stall,
+                                char mul_wait_stall,
+                                char div_wait_stall,
+                                char branch_flush,
+                                char trap_flush,
+                                char committed,
+                                char raw_id_ex,
+                                char raw_id_ex_load,
+                                char raw_id_ex_mul,
+                                char raw_id_ex_div,
+                                char raw_id_ex_csr,
+                                char raw_id_ex_forwardable,
+                                char raw_ex1_ex2_load)
+{
+    if (raw_stall != 0)       stall_raw_total++;
+    if (load_wait_stall != 0) stall_load_wait_total++;
+    if (mul_wait_stall != 0)  stall_mul_wait_total++;
+    if (div_wait_stall != 0)  stall_div_wait_total++;
+    if (branch_flush != 0)    stall_branch_flush_total++;
+    if (trap_flush != 0)      stall_trap_flush_total++;
+    if (committed != 0)       stall_committed_total++;
+    if (raw_id_ex != 0)              raw_id_ex_total++;
+    if (raw_id_ex_load != 0)         raw_id_ex_load_total++;
+    if (raw_id_ex_mul != 0)          raw_id_ex_mul_total++;
+    if (raw_id_ex_div != 0)          raw_id_ex_div_total++;
+    if (raw_id_ex_csr != 0)          raw_id_ex_csr_total++;
+    if (raw_id_ex_forwardable != 0)  raw_id_ex_forwardable_total++;
+    if (raw_ex1_ex2_load != 0)       raw_ex1_ex2_load_total++;
+}
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)
 {

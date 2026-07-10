@@ -18,6 +18,9 @@ package cpu_ex_pkg;
         logic [1:0] local_pht_state;
         logic [1:0] global_pht_state;
         logic [1:0] chooser_state;
+        logic [5:0] local_pht_idx;
+        logic [5:0] global_pht_idx;
+        logic [5:0] chooser_idx;
 
         logic [11:0] csr_addr;
         logic [31:0] csr_src;
@@ -87,6 +90,9 @@ package cpu_ex_pkg;
         logic [1:0]  local_pht_state;
         logic [1:0]  global_pht_state;
         logic [1:0]  chooser_state;
+        logic [5:0]  local_pht_idx;
+        logic [5:0]  global_pht_idx;
+        logic [5:0]  chooser_idx;
 
         // CSR 在 EX 阶段读旧值、算新值，WB 阶段提交写入
         logic [11:0] csr_addr;

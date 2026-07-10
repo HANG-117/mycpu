@@ -34,6 +34,9 @@ module myCPU(
     logic  [1:0] if_local_pht_state;
     logic  [1:0] if_global_pht_state;
     logic  [1:0] if_chooser_state;
+    logic  [5:0] if_local_pht_idx;
+    logic  [5:0] if_global_pht_idx;
+    logic  [5:0] if_chooser_idx;
     
 
     // ============================================================
@@ -96,6 +99,13 @@ module myCPU(
     // ============================================================
     logic mem_stall_w;
     logic if_stall_w;
+    logic raw_stall_id_ex;
+    logic raw_stall_id_ex_load;
+    logic raw_stall_id_ex_mul;
+    logic raw_stall_id_ex_div;
+    logic raw_stall_id_ex_csr;
+    logic raw_stall_id_ex_other;
+    logic raw_stall_ex1_ex2_load;
 
     // ============================================================
     // 写回单元（WBU）输出
@@ -315,6 +325,9 @@ module myCPU(
         .if_local_pht_state_i (if_local_pht_state),
         .if_global_pht_state_i(if_global_pht_state),
         .if_chooser_state_i   (if_chooser_state),
+        .if_local_pht_idx_i   (if_local_pht_idx),
+        .if_global_pht_idx_i  (if_global_pht_idx),
+        .if_chooser_idx_i     (if_chooser_idx),
         .if_data_o         (if_data)
     );
     
@@ -366,6 +379,8 @@ module myCPU(
         .ctrl_i            (id_ex_ctrl),
 
         .fwd_ctrl_i        (fwd_ctrl),
+        .fwd_ex2_data_i    (ex_data),
+        .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .wb_wdata_i        (wb_rd_wdata),
@@ -522,9 +537,14 @@ module myCPU(
         .if_local_pht_state_o (if_local_pht_state),
         .if_global_pht_state_o(if_global_pht_state),
         .if_chooser_state_o   (if_chooser_state),
+        .if_local_pht_idx_o   (if_local_pht_idx),
+        .if_global_pht_idx_o  (if_global_pht_idx),
+        .if_chooser_idx_o     (if_chooser_idx),
         .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
         .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
-        .mem_old_chooser_state_i   (ex_mem_data.chooser_state)
+        .mem_old_local_pht_idx_i   (ex_mem_data.local_pht_idx),
+        .mem_old_global_pht_idx_i  (ex_mem_data.global_pht_idx),
+        .mem_old_chooser_idx_i     (ex_mem_data.chooser_idx)
     );
 
     // ============================================================
@@ -545,10 +565,16 @@ module myCPU(
 
         .ID_EX_RegWrite      (id_ex_ctrl.rd_valid),
         .ID_EX_MemRead       (id_ex_ctrl.load),
+        .ID_EX_Mul           (id_ex_ctrl.mul),
+        .ID_EX_Div           (id_ex_ctrl.div),
+        .ID_EX_Csr           (id_ex_ctrl.csr),
 
         .EX1_EX2_rd          (ex1_ex2_data.rd),
         .EX1_EX2_RegWrite    (ex1_ex2_ctrl.rd_valid),
         .EX1_EX2_MemRead     (ex1_ex2_ctrl.load),
+        .EX1_EX2_Mul         (ex1_ex2_ctrl.mul),
+        .EX1_EX2_Div         (ex1_ex2_ctrl.div),
+        .EX1_EX2_Csr         (ex1_ex2_ctrl.csr),
         .EX1_EX2_Valid       (ex1_ex2_valid),
 
         .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),
@@ -581,7 +607,15 @@ module myCPU(
         .EX_MEM_flush    (ex_mem_flush),
         .MEM_WB_flush    (mem_wb_flush),
 
-        .fwd_ctrl_o      (fwd_ctrl)
+        .fwd_ctrl_o      (fwd_ctrl),
+
+        .raw_stall_id_ex_o        (raw_stall_id_ex),
+        .raw_stall_id_ex_load_o   (raw_stall_id_ex_load),
+        .raw_stall_id_ex_mul_o    (raw_stall_id_ex_mul),
+        .raw_stall_id_ex_div_o    (raw_stall_id_ex_div),
+        .raw_stall_id_ex_csr_o    (raw_stall_id_ex_csr),
+        .raw_stall_id_ex_other_o  (raw_stall_id_ex_other),
+        .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load)
     );
 
     `ifdef ENABLE_DIFFTEST
@@ -612,6 +646,63 @@ module myCPU(
         input byte actual_taken,
         input byte mispredict
     );
+
+    import "DPI-C" function void stall_stat_step(
+        input byte raw_stall,
+        input byte load_wait_stall,
+        input byte mul_wait_stall,
+        input byte div_wait_stall,
+        input byte branch_flush,
+        input byte trap_flush,
+        input byte committed,
+        input byte raw_id_ex,
+        input byte raw_id_ex_load,
+        input byte raw_id_ex_mul,
+        input byte raw_id_ex_div,
+        input byte raw_id_ex_csr,
+        input byte raw_id_ex_forwardable,
+        input byte raw_ex1_ex2_load
+    );
+
+    wire stat_trap_flush       = trap_flush;
+    wire stat_load_wait_stall  = !stat_trap_flush && mem_stall_w;
+    wire stat_mul_wait_stall   = !stat_trap_flush && !mem_stall_w && mul_stall;
+    wire stat_div_wait_stall   = !stat_trap_flush && !mem_stall_w && !mul_stall && div_stall;
+    wire stat_branch_flush     = !stat_trap_flush && !mem_stall_w && !mul_stall && !div_stall && mem_mispredict;
+    wire stat_no_global_stall  = !stat_trap_flush &&
+                                 !mem_stall_w &&
+                                 !mul_stall &&
+                                 !div_stall &&
+                                 !mem_mispredict;
+    wire stat_raw_stall        = !stat_trap_flush &&
+                                 !mem_stall_w &&
+                                 !mul_stall &&
+                                 !div_stall &&
+                                 !mem_mispredict &&
+                                 pc_hold &&
+                                 if_id_hold &&
+                                 id_ex_flush;
+
+    always_ff @(posedge cpu_clk) begin
+        if (!cpu_rst) begin
+            stall_stat_step(
+                {7'b0, stat_raw_stall},
+                {7'b0, stat_load_wait_stall},
+                {7'b0, stat_mul_wait_stall},
+                {7'b0, stat_div_wait_stall},
+                {7'b0, stat_branch_flush},
+                {7'b0, stat_trap_flush},
+                {7'b0, commit_en},
+                {7'b0, stat_raw_stall && raw_stall_id_ex},
+                {7'b0, stat_raw_stall && raw_stall_id_ex_load},
+                {7'b0, stat_raw_stall && raw_stall_id_ex_mul},
+                {7'b0, stat_raw_stall && raw_stall_id_ex_div},
+                {7'b0, stat_raw_stall && raw_stall_id_ex_csr},
+                {7'b0, stat_no_global_stall && raw_stall_id_ex_other},
+                {7'b0, stat_raw_stall && raw_stall_ex1_ex2_load}
+            );
+        end
+    end
 
     always_ff @(posedge cpu_clk) begin
         if (ex_mem_valid &&

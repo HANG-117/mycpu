@@ -175,6 +175,9 @@ module ex2_stage(
     assign data_o.local_pht_state  = data_i.local_pht_state;
     assign data_o.global_pht_state = data_i.global_pht_state;
     assign data_o.chooser_state    = data_i.chooser_state;
+    assign data_o.local_pht_idx    = data_i.local_pht_idx;
+    assign data_o.global_pht_idx   = data_i.global_pht_idx;
+    assign data_o.chooser_idx      = data_i.chooser_idx;
     
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;

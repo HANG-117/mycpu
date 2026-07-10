@@ -7,6 +7,8 @@ module ex1_stage(
     input  id_ex_ctrl_t ctrl_i,
 
     input  fwd_ctrl_t    fwd_ctrl_i,
+    input  ex_mem_data_t fwd_ex2_data_i,
+    input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
     input  logic [31:0]  wb_wdata_i,
@@ -17,6 +19,7 @@ module ex1_stage(
 
     logic [31:0] ex_rs1_val;
     logic [31:0] ex_rs2_val;
+    logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
 
     logic [31:0] alu_a;
@@ -29,6 +32,14 @@ module ex1_stage(
     // EX/MEM 如果是 load，hazard_forward_unit 已经禁止 ForwardA/B = 2'b10。
     // 所以这里不需要处理 load_result。
     // ============================================================
+
+    always_comb begin
+        unique case (fwd_ex2_ctrl_i.wb_sel)
+            3'b000:  ex2_forward_val = fwd_ex2_data_i.alu_result;
+            3'b010:  ex2_forward_val = fwd_ex2_data_i.pc_plus4;
+            default: ex2_forward_val = fwd_ex2_data_i.alu_result;
+        endcase
+    end
 
     always_comb begin
         unique case (fwd_ex_mem_ctrl_i.wb_sel)
@@ -45,9 +56,9 @@ module ex1_stage(
     // ForwardA / ForwardB mux
     //
     // 00: 原始 ID/EX rs1/rs2
+    // 11: EX2 当前组合结果
     // 10: EX/MEM
     // 01: MEM/WB
-    // 保守版没有 11: EX2 -> EX1
     // ============================================================
 
     always_comb begin
@@ -55,12 +66,14 @@ module ex1_stage(
         ex_rs2_val = data_i.rs2_val;
 
         unique case (fwd_ctrl_i.ForwardA)
+            2'b11:   ex_rs1_val = ex2_forward_val;
             2'b10:   ex_rs1_val = ex_mem_forward_val;
             2'b01:   ex_rs1_val = wb_wdata_i;
             default: ex_rs1_val = data_i.rs1_val;
         endcase
 
         unique case (fwd_ctrl_i.ForwardB)
+            2'b11:   ex_rs2_val = ex2_forward_val;
             2'b10:   ex_rs2_val = ex_mem_forward_val;
             2'b01:   ex_rs2_val = wb_wdata_i;
             default: ex_rs2_val = data_i.rs2_val;
@@ -93,6 +106,9 @@ module ex1_stage(
     assign data_o.local_pht_state  = data_i.local_pht_state;
     assign data_o.global_pht_state = data_i.global_pht_state;
     assign data_o.chooser_state    = data_i.chooser_state;
+    assign data_o.local_pht_idx    = data_i.local_pht_idx;
+    assign data_o.global_pht_idx   = data_i.global_pht_idx;
+    assign data_o.chooser_idx      = data_i.chooser_idx;
     
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
