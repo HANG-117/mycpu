@@ -20,6 +20,7 @@ module perip_bridge(
     input  logic         perip_wen          ,
     input  logic [3:0]   perip_be           ,
     output logic [31:0]  perip_rdata        ,
+    output logic [31:0]  dram_rdata_o       ,
 
     input  logic [63:0]  virtual_sw_input   ,
     input  logic [7:0]   virtual_key_input  ,
@@ -222,6 +223,8 @@ module perip_bridge(
             perip_rdata = mmio_rdata;
         end
     end
+
+    assign dram_rdata_o = dram_rdata;
 
     assign virtual_led_output = LED;
     assign virtual_seg_output = seg_output;

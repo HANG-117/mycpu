@@ -8,6 +8,7 @@ module myCPU(
     output [3:0]  perip_be,
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
+    input  [31:0] dram_rdata,
 
     // 控制状态寄存器（CSR）：来自 SoC/CLINT/PLIC 的机器态中断输入
     input         irq_soft_i,   // MSIP：机器软件中断待处理
@@ -113,6 +114,7 @@ module myCPU(
     logic [4:0]  wb_rd_addr;
     logic        wb_rd_wen;
     logic [31:0] wb_rd_wdata;
+    logic [31:0] perip_rdata_q;
 
     // ============================================================
     // 寄存器堆
@@ -475,6 +477,14 @@ module myCPU(
         .shadow_mem_wb_rd_valid_o    (shadow_mem_wb_rd_valid)
     );
 
+    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
+        if (cpu_rst) begin
+            perip_rdata_q <= 32'd0;
+        end else begin
+            perip_rdata_q <= perip_rdata;
+        end
+    end
+
     // ============================================================
     // 写回单元（WBU）
     // ============================================================
@@ -483,6 +493,8 @@ module myCPU(
         .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
         .wb_alu_result_i  (mem_wb_data.alu_result),
         .wb_mem_result_i  (mem_wb_data.mem_result),
+        .wb_dram_rdata_i  (dram_rdata),
+        .wb_mmio_rdata_prev_i (perip_rdata_q),
         .wb_mul_result_i  (mem_wb_data.mul_result),
         .wb_div_result_i  (mem_wb_data.div_result),
         .wb_pc_plus4_i    (mem_wb_data.pc_plus4),

@@ -3,6 +3,8 @@ module wbu (
     input  wire        wb_rd_valid_i,
     input  wire [31:0] wb_alu_result_i,
     input  wire [31:0] wb_mem_result_i,
+    input  wire [31:0] wb_dram_rdata_i,
+    input  wire [31:0] wb_mmio_rdata_prev_i,
     input  wire [31:0] wb_mul_result_i,
     input  wire [31:0] wb_div_result_i,
     input  wire [31:0] wb_pc_plus4_i,
@@ -19,20 +21,29 @@ module wbu (
     logic [31:0] wb_data;
     logic [31:0] load_result_w;
     logic [1:0]  addr_offset = wb_alu_result_i[1:0];
+    logic        dram_load_hit;
+
+    localparam DRAM_ADDR_START = 32'h8010_0000;
+    localparam DRAM_ADDR_END   = 32'h8014_0000;
+
+    assign dram_load_hit = (wb_alu_result_i >= DRAM_ADDR_START) &&
+                           (wb_alu_result_i <  DRAM_ADDR_END);
     // === 1. 位选择（1级）===
     logic [7:0] byte_sel;
     always_comb begin
         case (addr_offset)
-            2'b00: byte_sel = wb_mem_result_i[7:0];
-            2'b01: byte_sel = wb_mem_result_i[15:8];
-            2'b10: byte_sel = wb_mem_result_i[23:16];
-            2'b11: byte_sel = wb_mem_result_i[31:24];
+            2'b00: byte_sel = dram_load_hit ? wb_dram_rdata_i[7:0]   : wb_mmio_rdata_prev_i[7:0];
+            2'b01: byte_sel = dram_load_hit ? wb_dram_rdata_i[15:8]  : wb_mmio_rdata_prev_i[15:8];
+            2'b10: byte_sel = dram_load_hit ? wb_dram_rdata_i[23:16] : wb_mmio_rdata_prev_i[23:16];
+            2'b11: byte_sel = dram_load_hit ? wb_dram_rdata_i[31:24] : wb_mmio_rdata_prev_i[31:24];
             default: byte_sel = '0;
         endcase
     end
 
     logic [15:0] half_sel;
-    assign half_sel = addr_offset[1] ? wb_mem_result_i[31:16] : wb_mem_result_i[15:0];
+    assign half_sel = addr_offset[1]
+                    ? (dram_load_hit ? wb_dram_rdata_i[31:16] : wb_mmio_rdata_prev_i[31:16])
+                    : (dram_load_hit ? wb_dram_rdata_i[15:0]  : wb_mmio_rdata_prev_i[15:0]);
 
     // === 2. 符号扩展（1级）===
     logic [31:0] sb_ext = mem_unsigned_i ? {24'b0, byte_sel} : {{24{byte_sel[7]}}, byte_sel};
@@ -43,8 +54,8 @@ module wbu (
         unique case (mem_size_i)
             2'b00: load_result_w = sb_ext;
             2'b01: load_result_w = sh_ext;
-            2'b10: load_result_w = wb_mem_result_i;  // SW，已对齐（否则应在EX阶段抛异常）
-            default: load_result_w = wb_mem_result_i;
+            2'b10: load_result_w = dram_load_hit ? wb_dram_rdata_i : wb_mmio_rdata_prev_i;  // SW，已对齐（否则应在EX阶段抛异常）
+            default: load_result_w = dram_load_hit ? wb_dram_rdata_i : wb_mmio_rdata_prev_i;
         endcase
     end
     always @(*) begin

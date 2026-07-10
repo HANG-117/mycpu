@@ -24,26 +24,9 @@ module mem_stage (
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
-    logic [1:0] load_wait_cnt;
-    logic       load_active;
-
-    assign load_active = ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid;
-
-    // 同步BRAM读取需要1个周期的加载等待。
-    // 下一周期解除暂停，使MEM/WB能捕获稳定的perip_rdata_i。
-    assign mem_stall_o = load_active && (load_wait_cnt == 2'd0);
-
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            load_wait_cnt <= 2'd0;
-        end else if (!load_active) begin
-            load_wait_cnt <= 2'd0;
-        end else if (load_wait_cnt == 2'd1) begin
-            load_wait_cnt <= 2'd0;
-        end else begin
-            load_wait_cnt <= load_wait_cnt + 2'd1;
-        end
-    end
+    // 读数据的等待不再由 MEM 阶段承担：
+    // MEM 只负责发出地址，WB 根据地址类型使用当前/上一拍的 perip_rdata_i 取数。
+    assign mem_stall_o = 1'b0;
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
     assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o && !ctrl_i.exc_valid;
@@ -108,8 +91,17 @@ module mem_stage (
     assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
 
     `ifdef VERILATOR
-    always_ff @(posedge clk) begin
-        if (!rst) begin
+    logic        mmio_load_pending;
+    logic [31:0] mmio_load_pc;
+    logic [31:0] mmio_load_inst;
+    logic [31:0] mmio_load_raw_addr;
+    logic [31:0] mmio_load_addr;
+    logic [31:0] mmio_load_rdata;
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            mmio_load_pending <= 1'b0;
+        end else begin
             // ============================================================
             // MMIO store trace
             //
@@ -131,18 +123,26 @@ module mem_stage (
             // ============================================================
             // MMIO load trace
             //
-            // load_wait_cnt == 1 时，MEM/WB 将使用当前稳定的 perip_rdata_i。
+            // 这里记录的是请求与下一拍的返回值，不再通过停顿来等待。
             // ============================================================
-            if (load_active &&
-                load_wait_cnt == 2'd1 &&
-                perip_addr_o[31:12] == 20'h80200) begin
+            if (mmio_load_pending) begin
                 $display("[MMIO-RD] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h rdata=0x%08h",
                         $time,
-                        data_i.pc,
-                        data_i.instr,
-                        data_i.alu_result,
-                        perip_addr_o,
-                        perip_rdata_i);
+                        mmio_load_pc,
+                        mmio_load_inst,
+                        mmio_load_raw_addr,
+                        mmio_load_addr,
+                        mmio_load_rdata);
+                mmio_load_pending <= 1'b0;
+            end
+
+            if (ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid && perip_addr_o[31:12] == 20'h80200) begin
+                mmio_load_pending <= 1'b1;
+                mmio_load_pc       <= data_i.pc;
+                mmio_load_inst     <= data_i.instr;
+                mmio_load_raw_addr <= data_i.alu_result;
+                mmio_load_addr     <= perip_addr_o;
+                mmio_load_rdata    <= perip_rdata_i;
             end
         end
     end

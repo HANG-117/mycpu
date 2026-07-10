@@ -33,6 +33,7 @@ module miniSoc(
         .perip_be    (perip_be),
         .perip_wdata (perip_wdata),
         .perip_rdata (perip_rdata),
+        .dram_rdata  (dram_rdata),
         .irq_soft_i  (irq_soft),
         .irq_timer_i (irq_timer),
         .irq_ext_i   (1'b0)
