@@ -99,6 +99,12 @@ module myCPU(
     // 访存（MEM）停顿
     // ============================================================
     logic mem_stall_w;
+    logic lsu_stall_w;
+    logic mem_perip_wen;
+    logic mem_wb_dram_load_hit;
+    logic dram_load_waited_q;
+    logic dram_load_wait_stall;
+    logic [31:0] dram_load_rdata_q;
     logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
@@ -135,7 +141,7 @@ module myCPU(
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
 
-    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict;
+    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict && !lsu_stall_w;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -175,7 +181,20 @@ module myCPU(
     logic commit_en;
     logic commit_stall;
 
-    assign commit_stall = mem_stall_w || mul_stall || div_stall;
+    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
+    localparam logic [31:0] DRAM_ADDR_END   = 32'h8014_0000;
+
+    assign mem_wb_dram_load_hit =
+        mem_wb_valid &&
+        mem_wb_ctrl.load &&
+        !mem_wb_ctrl.exc_valid &&
+        (mem_wb_data.alu_result >= DRAM_ADDR_START) &&
+        (mem_wb_data.alu_result <  DRAM_ADDR_END);
+
+    assign dram_load_wait_stall = mem_wb_dram_load_hit && !dram_load_waited_q;
+    assign lsu_stall_w = mem_stall_w || dram_load_wait_stall;
+
+    assign commit_stall = lsu_stall_w || mul_stall || div_stall;
     assign commit_en    = mem_wb_valid && !commit_stall;
     // ============================================================
     // 中断返回 PC
@@ -456,11 +475,13 @@ module myCPU(
         .ctrl_o          (mem_ctrl),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
-        .perip_wen_o     (perip_wen),
+        .perip_wen_o     (mem_perip_wen),
         .perip_wea_o     (perip_be),
         .perip_rdata_i   (perip_rdata),
         .mem_stall_o     (mem_stall_w)
     );
+
+    assign perip_wen = mem_perip_wen && !dram_load_wait_stall;
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
@@ -485,6 +506,20 @@ module myCPU(
         end
     end
 
+    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
+        if (cpu_rst) begin
+            dram_load_waited_q <= 1'b0;
+            dram_load_rdata_q  <= 32'd0;
+        end else if (trap_flush) begin
+            dram_load_waited_q <= 1'b0;
+        end else if (dram_load_wait_stall) begin
+            dram_load_waited_q <= 1'b1;
+            dram_load_rdata_q  <= dram_rdata;
+        end else if (!commit_stall) begin
+            dram_load_waited_q <= 1'b0;
+        end
+    end
+
     // ============================================================
     // 写回单元（WBU）
     // ============================================================
@@ -492,8 +527,7 @@ module myCPU(
         .wb_rd_i          (mem_wb_data.rd),
         .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
         .wb_alu_result_i  (mem_wb_data.alu_result),
-        .wb_mem_result_i  (mem_wb_data.mem_result),
-        .wb_dram_rdata_i  (dram_rdata),
+        .wb_dram_rdata_i  (dram_load_rdata_q),
         .wb_mmio_rdata_prev_i (perip_rdata_q),
         .wb_mul_result_i  (mem_wb_data.mul_result),
         .wb_div_result_i  (mem_wb_data.div_result),
@@ -503,7 +537,7 @@ module myCPU(
         .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
         .mem_size_i       (mem_wb_ctrl.mem_size),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
-        .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid),
+        .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid && !commit_stall),
 
         .reg_rd_addr_o    (wb_rd_addr),
         .reg_rd_wen_o     (wb_rd_wen),
@@ -538,7 +572,7 @@ module myCPU(
         .mem_pc_i           (ex_mem_data.pc),
         .mem_is_branch_i    (ex_mem_valid &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                              !mem_stall_w &&
+                              !lsu_stall_w &&
                               !mul_stall &&
                               !div_stall &&
                               !trap_flush),
@@ -595,7 +629,7 @@ module myCPU(
         .MEM_WB_RegWrite     (mem_wb_ctrl.rd_valid),
 
         .redirect_mispredict_i (mem_mispredict),
-        .lsu_stall       (mem_stall_w),
+        .lsu_stall       (lsu_stall_w),
         .mul_stall       (mul_stall),
         .div_stall       (div_stall),
         .if_stall        (1'b0),
@@ -677,17 +711,17 @@ module myCPU(
     );
 
     wire stat_trap_flush       = trap_flush;
-    wire stat_load_wait_stall  = !stat_trap_flush && mem_stall_w;
-    wire stat_mul_wait_stall   = !stat_trap_flush && !mem_stall_w && mul_stall;
-    wire stat_div_wait_stall   = !stat_trap_flush && !mem_stall_w && !mul_stall && div_stall;
-    wire stat_branch_flush     = !stat_trap_flush && !mem_stall_w && !mul_stall && !div_stall && mem_mispredict;
+    wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
+    wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
+    wire stat_div_wait_stall   = !stat_trap_flush && !lsu_stall_w && !mul_stall && div_stall;
+    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && mem_mispredict;
     wire stat_no_global_stall  = !stat_trap_flush &&
-                                 !mem_stall_w &&
+                                 !lsu_stall_w &&
                                  !mul_stall &&
                                  !div_stall &&
                                  !mem_mispredict;
     wire stat_raw_stall        = !stat_trap_flush &&
-                                 !mem_stall_w &&
+                                 !lsu_stall_w &&
                                  !mul_stall &&
                                  !div_stall &&
                                  !mem_mispredict &&
@@ -719,7 +753,7 @@ module myCPU(
     always_ff @(posedge cpu_clk) begin
         if (ex_mem_valid &&
             (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-            !mem_stall_w &&
+            !lsu_stall_w &&
             !mul_stall &&
             !div_stall &&
             !trap_flush) begin

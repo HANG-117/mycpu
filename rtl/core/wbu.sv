@@ -2,7 +2,6 @@ module wbu (
     input  wire [4:0]  wb_rd_i,
     input  wire        wb_rd_valid_i,
     input  wire [31:0] wb_alu_result_i,
-    input  wire [31:0] wb_mem_result_i,
     input  wire [31:0] wb_dram_rdata_i,
     input  wire [31:0] wb_mmio_rdata_prev_i,
     input  wire [31:0] wb_mul_result_i,
