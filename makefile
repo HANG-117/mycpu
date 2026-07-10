@@ -40,7 +40,7 @@ SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
 
-TEST ?= floatemu
+TEST ?= led_test
 DIFFTEST ?= 1
 
 ifeq ($(DIFFTEST),0)

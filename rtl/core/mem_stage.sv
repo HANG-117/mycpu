@@ -18,15 +18,30 @@ module mem_stage (
     output wire        perip_wen_o,
     output logic [3:0] perip_wea_o,
     input  wire [31:0] perip_rdata_i,
+    input  wire [31:0] dram_rdata_i,
 
     output wire        mem_stall_o
 );
+    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
+    localparam logic [31:0] DRAM_ADDR_END   = 32'h8014_0000;
+    logic dram_load_wait_stall;
+    logic dram_load_waited_q;
+    assign dram_load_wait_stall = ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid && (perip_addr_o >= DRAM_ADDR_START) && (perip_addr_o < DRAM_ADDR_END) && !dram_load_waited_q;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
-    // 读数据的等待不再由 MEM 阶段承担：
-    // MEM 只负责发出地址，WB 根据地址类型使用当前/上一拍的 perip_rdata_i 取数。
-    assign mem_stall_o = 1'b0;
+
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            dram_load_waited_q <= 1'b0;
+        end else if (dram_load_wait_stall) begin
+            dram_load_waited_q <= 1'b1;
+        end else begin
+            dram_load_waited_q <= 1'b0;
+        end
+    end
+
+    assign mem_stall_o = dram_load_wait_stall;
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
     assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o && !ctrl_i.exc_valid;
@@ -59,8 +74,8 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.mem_result = perip_rdata_i;
-
+    assign data_o.dram_rdata  = dram_rdata_i;
+    assign data_o.perip_rdata  = perip_rdata_i;
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
             ((ctrl_i.branch || ctrl_i.jump) && data_i.actual_taken)

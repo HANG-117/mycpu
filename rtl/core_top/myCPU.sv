@@ -103,7 +103,6 @@ module myCPU(
     logic mem_perip_wen;
     logic mem_wb_dram_load_hit;
     logic dram_load_waited_q;
-    logic dram_load_wait_stall;
     logic [31:0] dram_load_rdata_q;
     logic if_stall_w;
     logic raw_stall_id_ex;
@@ -180,22 +179,10 @@ module myCPU(
     // ============================================================
     logic commit_en;
     logic commit_stall;
-
-    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
-    localparam logic [31:0] DRAM_ADDR_END   = 32'h8014_0000;
-
-    assign mem_wb_dram_load_hit =
-        mem_wb_valid &&
-        mem_wb_ctrl.load &&
-        !mem_wb_ctrl.exc_valid &&
-        (mem_wb_data.alu_result >= DRAM_ADDR_START) &&
-        (mem_wb_data.alu_result <  DRAM_ADDR_END);
-
-    assign dram_load_wait_stall = mem_wb_dram_load_hit && !dram_load_waited_q;
-    assign lsu_stall_w = mem_stall_w || dram_load_wait_stall;
-
-    assign commit_stall = lsu_stall_w || mul_stall || div_stall;
+    assign commit_stall = mem_stall_w || mul_stall || div_stall;
     assign commit_en    = mem_wb_valid && !commit_stall;
+    assign lsu_stall_w  = mem_stall_w;
+    
     // ============================================================
     // 中断返回 PC
     // ============================================================
@@ -478,10 +465,11 @@ module myCPU(
         .perip_wen_o     (mem_perip_wen),
         .perip_wea_o     (perip_be),
         .perip_rdata_i   (perip_rdata),
+        .dram_rdata_i    (dram_rdata),
         .mem_stall_o     (mem_stall_w)
     );
 
-    assign perip_wen = mem_perip_wen && !dram_load_wait_stall;
+    assign perip_wen = mem_perip_wen;
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
@@ -498,27 +486,8 @@ module myCPU(
         .shadow_mem_wb_rd_valid_o    (shadow_mem_wb_rd_valid)
     );
 
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            perip_rdata_q <= 32'd0;
-        end else begin
-            perip_rdata_q <= perip_rdata;
-        end
-    end
-
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            dram_load_waited_q <= 1'b0;
-            dram_load_rdata_q  <= 32'd0;
-        end else if (trap_flush) begin
-            dram_load_waited_q <= 1'b0;
-        end else if (dram_load_wait_stall) begin
-            dram_load_waited_q <= 1'b1;
-            dram_load_rdata_q  <= dram_rdata;
-        end else if (!commit_stall) begin
-            dram_load_waited_q <= 1'b0;
-        end
-    end
+    
+    
 
     // ============================================================
     // 写回单元（WBU）
@@ -527,8 +496,8 @@ module myCPU(
         .wb_rd_i          (mem_wb_data.rd),
         .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
         .wb_alu_result_i  (mem_wb_data.alu_result),
-        .wb_dram_rdata_i  (dram_load_rdata_q),
-        .wb_mmio_rdata_prev_i (perip_rdata_q),
+        .wb_dram_rdata_i  (mem_wb_data.dram_rdata),
+        .wb_mmio_rdata_prev_i (mem_wb_data.perip_rdata),
         .wb_mul_result_i  (mem_wb_data.mul_result),
         .wb_div_result_i  (mem_wb_data.div_result),
         .wb_pc_plus4_i    (mem_wb_data.pc_plus4),
