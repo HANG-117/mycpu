@@ -111,9 +111,9 @@ module branch_predictor #(
                 NT_WEAK:   sat_update = taken ? T_WEAK   : NT_STRONG;
                 T_WEAK:    sat_update = taken ? T_STRONG : NT_WEAK;
                 T_STRONG:  sat_update = taken ? T_STRONG : T_WEAK;
-                default:   sat_update = NT_WEAK;
             endcase
         end
+
     endfunction
 
     always_ff @(posedge clk or posedge rst) begin
