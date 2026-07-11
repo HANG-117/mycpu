@@ -679,6 +679,19 @@ module myCPU(
         input byte raw_ex1_ex2_load
     );
 
+    import "DPI-C" function void load_potential_stat_step(
+        input byte load_event,
+        input byte dram_load,
+        input byte mmio_load,
+        input byte consecutive_load,
+        input byte repeat_addr,
+        input byte stride4,
+        input byte stride8,
+        input byte stride16,
+        input byte same_stride,
+        input byte store_same_prev_load_word
+    );
+
     wire stat_trap_flush       = trap_flush;
     wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
     wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
@@ -697,6 +710,88 @@ module myCPU(
                                  pc_hold &&
                                  if_id_hold &&
                                  id_ex_flush;
+
+    logic        stat_prev_load_valid;
+    logic [31:0] stat_prev_load_addr;
+    logic        stat_prev_stride_valid;
+    logic [31:0] stat_prev_stride;
+    logic        stat_prev_mem_was_load;
+
+    wire        stat_mem_event   = ex_mem_valid &&
+                                   (ex_mem_ctrl.load || ex_mem_ctrl.store) &&
+                                   !ex_mem_ctrl.exc_valid &&
+                                   !commit_stall;
+    wire        stat_load_event  = stat_mem_event && ex_mem_ctrl.load;
+    wire        stat_store_event = stat_mem_event && ex_mem_ctrl.store;
+    wire [31:0] stat_mem_addr    = ex_mem_data.alu_result & 32'hffff_fffc;
+    wire [31:0] stat_load_stride = stat_mem_addr - stat_prev_load_addr;
+    wire        stat_load_dram   = (stat_mem_addr >= 32'h8010_0000) &&
+                                   (stat_mem_addr <  32'h8014_0000);
+    wire        stat_load_mmio   = (stat_mem_addr[31:12] == 20'h80200);
+    wire        stat_repeat_addr = stat_prev_load_valid &&
+                                   (stat_mem_addr == stat_prev_load_addr);
+    wire        stat_stride4     = stat_prev_load_valid &&
+                                   (stat_load_stride == 32'd4);
+    wire        stat_stride8     = stat_prev_load_valid &&
+                                   (stat_load_stride == 32'd8);
+    wire        stat_stride16    = stat_prev_load_valid &&
+                                   (stat_load_stride == 32'd16);
+    wire        stat_same_stride = stat_prev_load_valid &&
+                                   stat_prev_stride_valid &&
+                                   (stat_load_stride == stat_prev_stride);
+    wire        stat_store_same_prev_load_word =
+                                   stat_store_event &&
+                                   stat_prev_load_valid &&
+                                   (stat_mem_addr == stat_prev_load_addr);
+
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            stat_prev_load_valid  <= 1'b0;
+            stat_prev_load_addr   <= 32'd0;
+            stat_prev_stride_valid <= 1'b0;
+            stat_prev_stride      <= 32'd0;
+            stat_prev_mem_was_load <= 1'b0;
+        end else begin
+            if (stat_load_event) begin
+                load_potential_stat_step(
+                    8'd1,
+                    {7'b0, stat_load_dram},
+                    {7'b0, stat_load_mmio},
+                    {7'b0, stat_prev_mem_was_load},
+                    {7'b0, stat_repeat_addr},
+                    {7'b0, stat_stride4},
+                    {7'b0, stat_stride8},
+                    {7'b0, stat_stride16},
+                    {7'b0, stat_same_stride},
+                    8'd0
+                );
+
+                stat_prev_stride_valid <= stat_prev_load_valid;
+                stat_prev_stride       <= stat_load_stride;
+                stat_prev_load_valid   <= 1'b1;
+                stat_prev_load_addr    <= stat_mem_addr;
+            end
+
+            if (stat_store_same_prev_load_word) begin
+                load_potential_stat_step(
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd0,
+                    8'd1
+                );
+            end
+
+            if (stat_mem_event) begin
+                stat_prev_mem_was_load <= stat_load_event;
+            end
+        end
+    end
 
     always_ff @(posedge cpu_clk) begin
         if (!cpu_rst) begin

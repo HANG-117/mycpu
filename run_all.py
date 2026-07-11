@@ -40,6 +40,18 @@ RAW_STATS_RE = re.compile(
     r"id_ex_forwardable=(?P<raw_id_ex_forwardable>\d+)\s+"
     r"ex1_ex2_load=(?P<raw_ex1_ex2_load>\d+)"
 )
+LOAD_POT_STATS_RE = re.compile(
+    r"\[LOAD-POT-STATS\]\s+total=(?P<load_pot_total>\d+)\s+"
+    r"dram=(?P<load_pot_dram>\d+)\s+"
+    r"mmio=(?P<load_pot_mmio>\d+)\s+"
+    r"consecutive=(?P<load_pot_consecutive>\d+)\s+"
+    r"repeat_addr=(?P<load_pot_repeat_addr>\d+)\s+"
+    r"stride4=(?P<load_pot_stride4>\d+)\s+"
+    r"stride8=(?P<load_pot_stride8>\d+)\s+"
+    r"stride16=(?P<load_pot_stride16>\d+)\s+"
+    r"same_stride=(?P<load_pot_same_stride>\d+)\s+"
+    r"store_same_prev_load_word=(?P<load_pot_store_same_prev_load_word>\d+)"
+)
 
 
 def parse_stats(text):
@@ -73,6 +85,16 @@ def parse_stats(text):
         "raw_id_ex_csr": "",
         "raw_id_ex_forwardable": "",
         "raw_ex1_ex2_load": "",
+        "load_pot_total": "",
+        "load_pot_dram": "",
+        "load_pot_mmio": "",
+        "load_pot_consecutive": "",
+        "load_pot_repeat_addr": "",
+        "load_pot_stride4": "",
+        "load_pot_stride8": "",
+        "load_pot_stride16": "",
+        "load_pot_same_stride": "",
+        "load_pot_store_same_prev_load_word": "",
     }
 
     if match := SIM_STATS_RE.search(text):
@@ -105,6 +127,9 @@ def parse_stats(text):
         row.update(match.groupdict())
 
     if match := RAW_STATS_RE.search(text):
+        row.update(match.groupdict())
+
+    if match := LOAD_POT_STATS_RE.search(text):
         row.update(match.groupdict())
 
     return row
@@ -208,6 +233,10 @@ def main():
         "stall_branch_flush", "stall_trap_flush", "stall_committed",
         "raw_id_ex", "raw_id_ex_load", "raw_id_ex_mul", "raw_id_ex_div",
         "raw_id_ex_csr", "raw_id_ex_forwardable", "raw_ex1_ex2_load",
+        "load_pot_total", "load_pot_dram", "load_pot_mmio",
+        "load_pot_consecutive", "load_pot_repeat_addr",
+        "load_pot_stride4", "load_pot_stride8", "load_pot_stride16",
+        "load_pot_same_stride", "load_pot_store_same_prev_load_word",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)

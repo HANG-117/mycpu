@@ -26,7 +26,12 @@ module mem_stage (
     localparam logic [31:0] DRAM_ADDR_END   = 32'h8014_0000;
     logic dram_load_wait_stall;
     logic dram_load_waited_q;
-    assign dram_load_wait_stall = ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid && (perip_addr_o >= DRAM_ADDR_START) && (perip_addr_o < DRAM_ADDR_END) && !dram_load_waited_q;
+    assign dram_load_wait_stall = ctrl_i.load &&
+                                  ex_mem_valid_i &&
+                                  !ctrl_i.exc_valid &&
+                                  (perip_addr_o >= DRAM_ADDR_START) &&
+                                  (perip_addr_o < DRAM_ADDR_END) &&
+                                  !dram_load_waited_q;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -159,6 +164,7 @@ module mem_stage (
                 mmio_load_addr     <= perip_addr_o;
                 mmio_load_rdata    <= perip_rdata_i;
             end
+
         end
     end
     `endif

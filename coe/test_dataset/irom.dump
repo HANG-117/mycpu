@@ -1,5 +1,5 @@
 
-/Users/gaohang/Desktop/mycpu/coe/test_dataset/irom.elf：     文件格式 elf32-littleriscv
+/mnt/d/3.Electronic_Information/core/mycpu--/coe/test_dataset/irom.elf:     file format elf32-littleriscv
 
 
 Disassembly of section .text:

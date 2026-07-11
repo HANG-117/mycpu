@@ -16,131 +16,144 @@ module mul(
     output [31:0] result_o
 );
 
-    // ==========================================================================
-    // 0. 输入符号扩展
-    // ==========================================================================
-    wire [32:0] ext_rs1 = rs1_signed_i ? {rs1_val_i[31], rs1_val_i}
-                                       : {1'b0,        rs1_val_i};
+    localparam [2:0] S_IDLE     = 3'd0;
+    localparam [2:0] S_PP01     = 3'd1;
+    localparam [2:0] S_PP23     = 3'd2;
+    localparam [2:0] S_CROSS12  = 3'd3;
+    localparam [2:0] S_CROSSP0  = 3'd4;
+    localparam [2:0] S_HIGH     = 3'd5;
+    localparam [2:0] S_SIGN     = 3'd6;
+    localparam [2:0] S_OUT      = 3'd7;
 
-    wire [32:0] ext_rs2 = rs2_signed_i ? {rs2_val_i[31], rs2_val_i}
-                                       : {1'b0,        rs2_val_i};
+    reg [2:0] state;
 
+    wire rs1_neg_w = rs1_signed_i && rs1_val_i[31];
+    wire rs2_neg_w = rs2_signed_i && rs2_val_i[31];
+    wire result_neg_w = rs1_neg_w ^ rs2_neg_w;
 
-    // ==========================================================================
-    // 1. 四级乘法流水线寄存器
-    // ==========================================================================
+    wire [31:0] abs_rs1_w = rs1_neg_w ? (~rs1_val_i + 32'd1) : rs1_val_i;
+    wire [31:0] abs_rs2_w = rs2_neg_w ? (~rs2_val_i + 32'd1) : rs2_val_i;
 
-    // Stage 1: 输入锁存
-    reg [32:0] s1_rs1;
-    reg [32:0] s1_rs2;
-    reg        s1_sel_high;
-    reg        s1_valid;
+    reg [31:0] rs1_abs_q;
+    reg [31:0] rs2_abs_q;
+    reg        result_neg_q;
+    reg        sel_high_q;
 
-    // Stage 2: 乘法
-    (* use_dsp = "yes" *) reg signed [65:0] s2_mul_res;
-    reg        s2_sel_high;
-    reg        s2_valid;
+    (* use_dsp = "yes" *) reg [31:0] p0_q;
+    (* use_dsp = "yes" *) reg [31:0] p1_q;
+    (* use_dsp = "yes" *) reg [31:0] p2_q;
+    (* use_dsp = "yes" *) reg [31:0] p3_q;
 
-    // Stage 3: DSP 级联输出打一拍
-    reg signed [65:0] s3_mul_res;
-    reg        s3_sel_high;
-    reg        s3_valid;
+    reg [32:0] cross12_q;
+    reg [33:0] cross_q;
+    reg [31:0] low_unsigned_q;
+    reg [31:0] high_unsigned_q;
+    reg        low_zero_q;
+    reg [31:0] result_q;
 
-    // Stage 4: 输出结果
-    reg [31:0] s4_result;
-    reg        s4_valid;
+    wire [32:0] cross12_w =
+        {1'b0, p1_q} + {1'b0, p2_q};
 
+    wire [33:0] cross_w =
+        {1'b0, cross12_q} + {18'd0, p0_q[31:16]};
 
-    // ==========================================================================
-    // 2. busy / accept 控制
-    //
-    // 原问题：
-    //   EX2 stall 时 valid_i 会持续为 1。
-    //   原 mul.sv 每拍都接收 valid_i，导致同一条 MUL 被重复塞入流水线。
-    //
-    // 修改后：
-    //   当前乘法器 busy 时，忽略后续 valid_i。
-    //   对 EX2 来说，这个 MUL 单元表现为“单 outstanding 的 4 拍多周期单元”。
-    // ==========================================================================
+    wire [31:0] low_unsigned_w =
+        {cross_q[15:0], p0_q[15:0]};
 
-    wire busy;
-    wire pipe_en;
-    wire accept_i;
+    wire [32:0] high_unsigned_ext_w =
+        {1'b0, p3_q} + {15'd0, cross_q[33:16]};
 
-    assign busy = s1_valid | s2_valid | s3_valid | s4_valid;
+    wire [31:0] high_unsigned_w =
+        high_unsigned_ext_w[31:0];
 
-    // 输出级为空，或者输出已被后级接收，则流水线可以推进
-    assign pipe_en = (!s4_valid) || ready_i;
+    wire [31:0] neg_low_w =
+        ~low_unsigned_q + 32'd1;
 
-    // 只有乘法器空闲时，才接受一次新的 valid_i
-    assign accept_i = valid_i && !busy;
+    wire [31:0] neg_high_w =
+        ~high_unsigned_q + {31'd0, low_zero_q};
 
-    // ready_o 表示当前是否能接收一条新的乘法请求
-    assign ready_o = !busy;
-
-
-    // ==========================================================================
-    // 3. 流水线数据流转
-    // ==========================================================================
+    assign ready_o  = (state == S_IDLE);
+    assign valid_o  = (state == S_OUT);
+    assign result_o = result_q;
 
     always @(posedge clk) begin
         if (rst) begin
-            s1_valid    <= 1'b0;
-            s2_valid    <= 1'b0;
-            s3_valid    <= 1'b0;
-            s4_valid    <= 1'b0;
+            state           <= S_IDLE;
+            rs1_abs_q       <= 32'd0;
+            rs2_abs_q       <= 32'd0;
+            result_neg_q    <= 1'b0;
+            sel_high_q      <= 1'b0;
+            p0_q            <= 32'd0;
+            p1_q            <= 32'd0;
+            p2_q            <= 32'd0;
+            p3_q            <= 32'd0;
+            cross12_q       <= 33'd0;
+            cross_q         <= 34'd0;
+            low_unsigned_q  <= 32'd0;
+            high_unsigned_q <= 32'd0;
+            low_zero_q      <= 1'b0;
+            result_q        <= 32'd0;
+        end else begin
+            case (state)
+                S_IDLE: begin
+                    if (valid_i) begin
+                        rs1_abs_q    <= abs_rs1_w;
+                        rs2_abs_q    <= abs_rs2_w;
+                        result_neg_q <= result_neg_w;
+                        sel_high_q   <= sel_high_i;
+                        state        <= S_PP01;
+                    end
+                end
 
-            s1_rs1      <= 33'd0;
-            s1_rs2      <= 33'd0;
-            s1_sel_high <= 1'b0;
+                S_PP01: begin
+                    p0_q  <= rs1_abs_q[15:0]  * rs2_abs_q[15:0];
+                    p1_q  <= rs1_abs_q[15:0]  * rs2_abs_q[31:16];
+                    state <= S_PP23;
+                end
 
-            s2_mul_res  <= 66'd0;
-            s2_sel_high <= 1'b0;
+                S_PP23: begin
+                    p2_q  <= rs1_abs_q[31:16] * rs2_abs_q[15:0];
+                    p3_q  <= rs1_abs_q[31:16] * rs2_abs_q[31:16];
+                    state <= S_CROSS12;
+                end
 
-            s3_mul_res  <= 66'd0;
-            s3_sel_high <= 1'b0;
+                S_CROSS12: begin
+                    cross12_q <= cross12_w;
+                    state     <= S_CROSSP0;
+                end
 
-            s4_result   <= 32'd0;
-        end else if (pipe_en) begin
-            // --------------------------------------------------
-            // Stage 1
-            // 只在 accept_i 为 1 时接收新请求；
-            // busy 期间即使 valid_i 继续为 1，也不会重复接收。
-            // --------------------------------------------------
-            s1_valid    <= accept_i;
-            s1_rs1      <= ext_rs1;
-            s1_rs2      <= ext_rs2;
-            s1_sel_high <= sel_high_i;
+                S_CROSSP0: begin
+                    cross_q <= cross_w;
+                    state   <= S_HIGH;
+                end
 
-            // --------------------------------------------------
-            // Stage 2
-            // --------------------------------------------------
-            s2_valid    <= s1_valid;
-            s2_mul_res  <= $signed(s1_rs1) * $signed(s1_rs2);
-            s2_sel_high <= s1_sel_high;
+                S_HIGH: begin
+                    low_unsigned_q  <= low_unsigned_w;
+                    high_unsigned_q <= high_unsigned_w;
+                    low_zero_q      <= (low_unsigned_w == 32'd0);
+                    state           <= S_SIGN;
+                end
 
-            // --------------------------------------------------
-            // Stage 3
-            // --------------------------------------------------
-            s3_valid    <= s2_valid;
-            s3_mul_res  <= s2_mul_res;
-            s3_sel_high <= s2_sel_high;
+                S_SIGN: begin
+                    if (result_neg_q) begin
+                        result_q <= sel_high_q ? neg_high_w : neg_low_w;
+                    end else begin
+                        result_q <= sel_high_q ? high_unsigned_q : low_unsigned_q;
+                    end
+                    state <= S_OUT;
+                end
 
-            // --------------------------------------------------
-            // Stage 4
-            // --------------------------------------------------
-            s4_valid    <= s3_valid;
-            s4_result   <= s3_sel_high ? s3_mul_res[63:32]
-                                        : s3_mul_res[31:0];
+                S_OUT: begin
+                    if (ready_i) begin
+                        state <= S_IDLE;
+                    end
+                end
+
+                default: begin
+                    state <= S_IDLE;
+                end
+            endcase
         end
     end
-
-
-    // ==========================================================================
-    // 4. 输出
-    // ==========================================================================
-
-    assign valid_o  = s4_valid;
-    assign result_o = s4_result;
 
 endmodule

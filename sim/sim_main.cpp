@@ -93,6 +93,17 @@ static uint64_t raw_id_ex_csr_total = 0;
 static uint64_t raw_id_ex_forwardable_total = 0;
 static uint64_t raw_ex1_ex2_load_total = 0;
 
+static uint64_t load_pot_total = 0;
+static uint64_t load_pot_dram = 0;
+static uint64_t load_pot_mmio = 0;
+static uint64_t load_pot_consecutive = 0;
+static uint64_t load_pot_repeat_addr = 0;
+static uint64_t load_pot_stride4 = 0;
+static uint64_t load_pot_stride8 = 0;
+static uint64_t load_pot_stride16 = 0;
+static uint64_t load_pot_same_stride = 0;
+static uint64_t load_pot_store_same_prev_load_word = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -187,6 +198,17 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " id_ex_csr=" << raw_id_ex_csr_total
               << " id_ex_forwardable=" << raw_id_ex_forwardable_total
               << " ex1_ex2_load=" << raw_ex1_ex2_load_total
+              << "\n";
+    std::cout << "[LOAD-POT-STATS] total=" << load_pot_total
+              << " dram=" << load_pot_dram
+              << " mmio=" << load_pot_mmio
+              << " consecutive=" << load_pot_consecutive
+              << " repeat_addr=" << load_pot_repeat_addr
+              << " stride4=" << load_pot_stride4
+              << " stride8=" << load_pot_stride8
+              << " stride16=" << load_pot_stride16
+              << " same_stride=" << load_pot_same_stride
+              << " store_same_prev_load_word=" << load_pot_store_same_prev_load_word
               << "\n";
     std::cout.unsetf(std::ios::floatfield);
 }
@@ -439,6 +461,29 @@ extern "C" void stall_stat_step(char raw_stall,
     if (raw_id_ex_csr != 0)          raw_id_ex_csr_total++;
     if (raw_id_ex_forwardable != 0)  raw_id_ex_forwardable_total++;
     if (raw_ex1_ex2_load != 0)       raw_ex1_ex2_load_total++;
+}
+
+extern "C" void load_potential_stat_step(char load_event,
+                                         char dram_load,
+                                         char mmio_load,
+                                         char consecutive_load,
+                                         char repeat_addr,
+                                         char stride4,
+                                         char stride8,
+                                         char stride16,
+                                         char same_stride,
+                                         char store_same_prev_load_word)
+{
+    if (load_event != 0) load_pot_total++;
+    if (dram_load != 0) load_pot_dram++;
+    if (mmio_load != 0) load_pot_mmio++;
+    if (consecutive_load != 0) load_pot_consecutive++;
+    if (repeat_addr != 0) load_pot_repeat_addr++;
+    if (stride4 != 0) load_pot_stride4++;
+    if (stride8 != 0) load_pot_stride8++;
+    if (stride16 != 0) load_pot_stride16++;
+    if (same_stride != 0) load_pot_same_stride++;
+    if (store_same_prev_load_word != 0) load_pot_store_same_prev_load_word++;
 }
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)

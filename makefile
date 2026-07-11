@@ -221,7 +221,7 @@ run_core_diff: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
 		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
@@ -314,7 +314,7 @@ run_dataset: sim prepare_dataset
 		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last MMIO Lines --------------------"; \
 		grep -E "MMIO|BRIDGE-WR|BRIDGE-RD|8020" "$$LOG" | tail -80 || true; \
