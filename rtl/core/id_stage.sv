@@ -106,11 +106,11 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
                          raw_stall_div_o || raw_stall_csr_o;
     assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load;
 
-    // allowin 是 ID 对 IF/ID 的握手答复；issue_valid 是给 ID/EX 的
-    // valid 标签。RAW 时 allowin=0，但 issue_valid=0，因此旧指令前进的
-    // 同时会在 ID/EX 插入一个 bubble。
-    assign allowin_o     = ex1_ready_i && !raw_stall_o && !dep_ex1_ex2_load;
-    assign issue_valid_o = if_id_valid_i && !raw_stall_o && !dep_ex1_ex2_load;
+    // EX1/EX2 的 load 会在下一周期进入 MEM；EX1 可直接接收 MEM 返回值，
+    // 因此不再为该关系插入第二个 bubble。ID/EX 中的 load 仍需保留一拍，
+    // 因为其结果在下一拍尚未到 MEM。
+    assign allowin_o     = ex1_ready_i && !raw_stall_o;
+    assign issue_valid_o = if_id_valid_i && !raw_stall_o;
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),

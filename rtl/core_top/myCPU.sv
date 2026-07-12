@@ -435,6 +435,15 @@ module myCPU(
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
+        .fwd_mem_load_valid_i (ex_mem_valid && ex_mem_ctrl.load &&
+                               ex_mem_ctrl.rd_valid && mem_allowin &&
+                               !ex_mem_ctrl.exc_valid && !trap_kill_younger),
+        .fwd_mem_load_rd_i    (ex_mem_data.rd),
+        .fwd_mem_load_addr_i  (ex_mem_data.alu_result),
+        .fwd_mem_load_dram_rdata_i (mem_data.dram_rdata),
+        .fwd_mem_load_mmio_rdata_i (mem_data.perip_rdata),
+        .fwd_mem_load_size_i  (ex_mem_ctrl.mem_size),
+        .fwd_mem_load_unsigned_i (ex_mem_ctrl.mem_unsigned),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
@@ -726,14 +735,9 @@ module myCPU(
                                  !mul_stall &&
                                  !div_stall &&
                                  !mem_mispredict;
-    wire stat_raw_stall        = !stat_trap_flush &&
-                                 !lsu_stall_w &&
-                                 !mul_stall &&
-                                 !div_stall &&
-                                 !mem_mispredict &&
-                                 pc_hold &&
-                                 if_id_hold &&
-                                 id_ex_flush;
+    // RAW bubble 现由 id_stage.issue_valid_o=0 注入，不再依赖 ID/EX flush。
+    wire stat_raw_stall        = stat_no_global_stall && if_id_valid &&
+                                 ex1_allowin && raw_stall_id_ex;
 
     logic        stat_prev_load_valid;
     logic [31:0] stat_prev_load_addr;
