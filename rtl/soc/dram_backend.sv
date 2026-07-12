@@ -18,7 +18,8 @@ module dram_backend (
     logic [31:0] bram_wdata_q;
     logic [3:0]  bram_be_q;
 
-    logic        read_valid_q;
+    logic        read_valid_s0_q;
+    logic        read_valid_s1_q;
     logic [31:0] bram_rdata;
 
     // This backend is fully pipelined: it accepts one request per cycle.  A
@@ -29,7 +30,9 @@ module dram_backend (
 
     // In Verilator/Icarus this resolves to rtl/ram/BRAM.sv.  In the FPGA
     // project it resolves to the existing blk_mem_gen BRAM IP, which carries
-    // the official dram.coe initialization and byte write enables.
+    // the official dram.coe initialization and byte write enables.  Both sides
+    // must expose the same two-cycle BRAM read latency; rsp_valid_o is delayed
+    // to match bram_rdata.
     BRAM u_bram (
         .clka  (clk),
         .ena   (bram_valid_q),
@@ -43,7 +46,8 @@ module dram_backend (
         if (rst) begin
             bram_valid_q <= 1'b0;
             bram_write_q <= 1'b0;
-            read_valid_q <= 1'b0;
+            read_valid_s0_q <= 1'b0;
+            read_valid_s1_q <= 1'b0;
             rsp_valid_o  <= 1'b0;
             rsp_rdata_o  <= 32'd0;
         end else begin
@@ -53,8 +57,9 @@ module dram_backend (
             bram_wdata_q <= req_wdata_i;
             bram_be_q    <= req_be_i;
 
-            read_valid_q <= bram_valid_q && !bram_write_q;
-            rsp_valid_o  <= read_valid_q;
+            read_valid_s0_q <= bram_valid_q && !bram_write_q;
+            read_valid_s1_q <= read_valid_s0_q;
+            rsp_valid_o     <= read_valid_s1_q;
             rsp_rdata_o  <= bram_rdata;
         end
     end
