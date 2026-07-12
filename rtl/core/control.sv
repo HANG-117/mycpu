@@ -32,6 +32,7 @@ module control
     input EX1_EX2_Mul,
     input EX1_EX2_Div,
     input EX1_EX2_Csr,
+    input EX1_EX2_LoadForwardable,
 
     input EX1_EX2_Valid,
     input  EX_MEM_Valid,
@@ -90,6 +91,7 @@ module control
         .EX1_EX2_Mul          (EX1_EX2_Mul),
         .EX1_EX2_Div          (EX1_EX2_Div),
         .EX1_EX2_Csr          (EX1_EX2_Csr),
+        .EX1_EX2_LoadForwardable(EX1_EX2_LoadForwardable),
         .EX1_EX2_Valid        (EX1_EX2_Valid),
 
         .EX_MEM_RegWrite      (EX_MEM_RegWrite),

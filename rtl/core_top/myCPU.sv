@@ -409,6 +409,8 @@ module myCPU(
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
+        .fwd_mem_data_i    (mem_data),
+        .fwd_mem_ctrl_i    (mem_ctrl),
         .wb_wdata_i        (wb_rd_wdata),
 
         .data_o            (ex1_data),
@@ -622,6 +624,11 @@ module myCPU(
         .EX1_EX2_Mul         (ex1_ex2_ctrl.mul),
         .EX1_EX2_Div         (ex1_ex2_ctrl.div),
         .EX1_EX2_Csr         (ex1_ex2_ctrl.csr),
+        .EX1_EX2_LoadForwardable(
+            ex1_ex2_ctrl.load &&
+            !ex1_ex2_ctrl.exc_valid &&
+            (ex_data.alu_result[31:18] == 14'h2004)
+        ),
         .EX1_EX2_Valid       (ex1_ex2_valid),
 
         .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),

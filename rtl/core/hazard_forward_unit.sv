@@ -23,6 +23,7 @@ module hazard_forward_unit
     input  logic EX1_EX2_Mul,
     input  logic EX1_EX2_Div,
     input  logic EX1_EX2_Csr,
+    input  logic EX1_EX2_LoadForwardable,
 
     input  logic EX_MEM_RegWrite,
     input  logic EX_MEM_MemRead,
@@ -80,7 +81,6 @@ module hazard_forward_unit
         end else if (EX_MEM_Valid &&
             ID_EX_Valid &&
             EX_MEM_RegWrite &&
-            !EX_MEM_MemRead &&
             (EX_MEM_rd != 5'b0) &&
             (EX_MEM_rd == ID_EX_rs1)) begin
 
@@ -111,7 +111,6 @@ module hazard_forward_unit
         end else if (EX_MEM_Valid &&
             ID_EX_Valid &&
             EX_MEM_RegWrite &&
-            !EX_MEM_MemRead &&
             (EX_MEM_rd != 5'b0) &&
             (EX_MEM_rd == ID_EX_rs2)) begin
 
@@ -166,6 +165,7 @@ module hazard_forward_unit
             EX1_EX2_Valid &&
             EX1_EX2_RegWrite &&
             EX1_EX2_MemRead &&
+            !EX1_EX2_LoadForwardable &&
             (EX1_EX2_rd != 5'b0) &&
             ((EX1_EX2_rd == IF_ID_rs1) || (EX1_EX2_rd == IF_ID_rs2))) begin
 

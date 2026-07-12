@@ -1,6 +1,7 @@
 import cpu_id_pkg::*;
 import cpu_ex_pkg::*;
 import cpu_ctrl_pkg::*;
+import cpu_mem_pkg::*;
 
 module ex1_stage(
     input  id_ex_data_t data_i,
@@ -11,6 +12,8 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
+    input  mem_wb_data_t fwd_mem_data_i,
+    input  mem_wb_ctrl_t fwd_mem_ctrl_i,
     input  logic [31:0]  wb_wdata_i,
 
     output ex1_ex2_data_t data_o,
@@ -21,6 +24,7 @@ module ex1_stage(
     logic [31:0] ex_rs2_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
+    logic [31:0] mem_load_forward_val;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
@@ -42,8 +46,34 @@ module ex1_stage(
     end
 
     always_comb begin
+        logic [7:0] selected_byte;
+        logic [15:0] selected_half;
+
+        unique case (fwd_ex_mem_data_i.alu_result[1:0])
+            2'b00: selected_byte = fwd_mem_data_i.dram_rdata[7:0];
+            2'b01: selected_byte = fwd_mem_data_i.dram_rdata[15:8];
+            2'b10: selected_byte = fwd_mem_data_i.dram_rdata[23:16];
+            default: selected_byte = fwd_mem_data_i.dram_rdata[31:24];
+        endcase
+        selected_half = fwd_ex_mem_data_i.alu_result[1]
+                      ? fwd_mem_data_i.dram_rdata[31:16]
+                      : fwd_mem_data_i.dram_rdata[15:0];
+
+        unique case (fwd_mem_ctrl_i.mem_size)
+            2'b00: mem_load_forward_val = fwd_mem_ctrl_i.mem_unsigned
+                    ? {24'b0, selected_byte}
+                    : {{24{selected_byte[7]}}, selected_byte};
+            2'b01: mem_load_forward_val = fwd_mem_ctrl_i.mem_unsigned
+                    ? {16'b0, selected_half}
+                    : {{16{selected_half[15]}}, selected_half};
+            default: mem_load_forward_val = fwd_mem_data_i.dram_rdata;
+        endcase
+    end
+
+    always_comb begin
         unique case (fwd_ex_mem_ctrl_i.wb_sel)
             3'b000:  ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+            3'b001:  ex_mem_forward_val = mem_load_forward_val;
             3'b010:  ex_mem_forward_val = fwd_ex_mem_data_i.pc_plus4;
             3'b011:  ex_mem_forward_val = fwd_ex_mem_data_i.mul_result;
             3'b100:  ex_mem_forward_val = fwd_ex_mem_data_i.div_result;
