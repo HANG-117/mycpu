@@ -1,5 +1,5 @@
 module branch_predictor #(
-    parameter BTB_AW = 5
+    parameter BTB_AW = 6
 )(
     input  logic        clk,
     input  logic        rst,

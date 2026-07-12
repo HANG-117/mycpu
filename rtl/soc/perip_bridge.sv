@@ -263,6 +263,16 @@ module perip_bridge(
                     endcase
                 end
             end
+            // 添加调试信息
+            if (perip_wen && perip_addr == 32'h80200020) begin
+                $display("[DEBUG] SEG写入: wdata=0x%08h", perip_wdata);
+            end
+            if (perip_wen && perip_addr == 32'h80200040) begin
+                $display("[DEBUG] LED写入: wdata=0x%08h", perip_wdata);
+            end
+            if (perip_wen && perip_addr == 32'h80200050) begin
+                $display("[DEBUG] CNT写入: wdata=0x%08h", perip_wdata);
+            end
         end
     `endif
 

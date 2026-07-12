@@ -379,6 +379,7 @@ module myCPU(
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
         .if_id_pred_taken_i  (if_id_pred_taken),
+        .if_id_pred_target_i (if_id_data.pred_target),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
         .current_priv_i      (current_priv)

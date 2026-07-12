@@ -154,9 +154,16 @@ def main():
         print(f"ERROR: missing {elf_dir}. Run `make prepare_tests` first.")
         return 1
 
-    tests = sorted(f.name for f in elf_dir.iterdir() if f.is_file() and not f.name.startswith("."))
+    all_tests = sorted(f.name for f in elf_dir.iterdir() if f.is_file() and not f.name.startswith("."))
     if args.prefix:
+        tests = all_tests
         tests = [name for name in tests if name.startswith(args.prefix)]
+    else:
+        # Default to maintained test sources. The ELF directory may also contain
+        # hand-built legacy images whose load addresses Spike cannot accept.
+        maintained = {source.stem for source in Path("tests/src").glob("*.c")}
+        maintained.add("led_test")
+        tests = [name for name in all_tests if name in maintained]
 
     if not tests:
         suffix = f" with prefix {args.prefix!r}" if args.prefix else ""
