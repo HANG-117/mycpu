@@ -12,13 +12,12 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
     input  logic         fwd_ex_mem_valid_i,
 
-    // 当前 MEM 阶段 load 的返回数据。仅在 response 已有效时由顶层置 valid，
-    // 用来消除 load 位于 EX1/EX2 时原本必须插入的第二个 RAW bubble。
+    // 当前 MEM 阶段 DRAM load 的返回数据。IROM/MMIO 不走这条组合旁路，
+    // 避免外设桥/IROM 的异步读逻辑进入 EX1 关键路径。
     input  logic         fwd_mem_load_valid_i,
     input  logic [4:0]   fwd_mem_load_rd_i,
-    input  logic [31:0]  fwd_mem_load_addr_i,
     input  logic [31:0]  fwd_mem_load_dram_rdata_i,
-    input  logic [31:0]  fwd_mem_load_mmio_rdata_i,
+    input  logic [1:0]   fwd_mem_load_addr_lsb_i,
     input  logic [1:0]   fwd_mem_load_size_i,
     input  logic         fwd_mem_load_unsigned_i,
     input  logic [4:0]   fwd_mem_wb_rd_i,
@@ -58,26 +57,22 @@ module ex1_stage(
         endcase
     end
 
-    // 与 WBU 的 load 写回格式保持一致；不能直接前递原始 32-bit memory word，
-    // 否则 LB/LBU/LH/LHU 会得到错误的字节/半字和符号扩展结果。
+    // 与 WBU 的 DRAM load 写回格式保持一致；不能直接前递原始 32-bit
+    // memory word，否则 LB/LBU/LH/LHU 会得到错误的字节/半字和符号扩展。
     always_comb begin
         logic [31:0] selected_word;
         logic [7:0]  selected_byte;
         logic [15:0] selected_half;
-        logic        dram_hit;
 
-        dram_hit = (fwd_mem_load_addr_i >= 32'h8010_0000) &&
-                   (fwd_mem_load_addr_i <  32'h8014_0000);
-        selected_word = dram_hit ? fwd_mem_load_dram_rdata_i :
-                                   fwd_mem_load_mmio_rdata_i;
-        unique case (fwd_mem_load_addr_i[1:0])
+        selected_word = fwd_mem_load_dram_rdata_i;
+        unique case (fwd_mem_load_addr_lsb_i)
             2'd0: selected_byte = selected_word[7:0];
             2'd1: selected_byte = selected_word[15:8];
             2'd2: selected_byte = selected_word[23:16];
             default: selected_byte = selected_word[31:24];
         endcase
-        selected_half = fwd_mem_load_addr_i[1] ? selected_word[31:16] :
-                                                  selected_word[15:0];
+        selected_half = fwd_mem_load_addr_lsb_i[1] ? selected_word[31:16] :
+                                                      selected_word[15:0];
 
         unique case (fwd_mem_load_size_i)
             2'b00: mem_load_forward_val = fwd_mem_load_unsigned_i

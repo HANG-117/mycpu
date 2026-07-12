@@ -21,6 +21,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [4:0]  ex1_ex2_rd_i,
     input  logic        ex1_ex2_rd_valid_i,
     input  logic        ex1_ex2_load_i,
+    // EX2 已算出地址，只有 DRAM load 能在下一周期由 MEM→EX1 旁路。
+    input  logic        ex1_ex2_load_bypassable_i,
 
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o,
@@ -104,13 +106,14 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
                                !id_ex_div_i && !id_ex_csr_i;
     assign raw_stall_o = raw_stall_load_o || raw_stall_mul_o ||
                          raw_stall_div_o || raw_stall_csr_o;
-    assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load;
-
-    // EX1/EX2 的 load 会在下一周期进入 MEM；EX1 可直接接收 MEM 返回值，
-    // 因此不再为该关系插入第二个 bubble。ID/EX 中的 load 仍需保留一拍，
-    // 因为其结果在下一拍尚未到 MEM。
-    assign allowin_o     = ex1_ready_i && !raw_stall_o;
-    assign issue_valid_o = if_id_valid_i && !raw_stall_o;
+    assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load &&
+                                       !ex1_ex2_load_bypassable_i;
+    // 只有 DRAM load 可在下一周期经 MEM→EX1 旁路；IROM/MMIO load 保持
+    // 原有的第二拍等待，避免将外设桥的组合读路径压进 EX1 时序。
+    assign allowin_o     = ex1_ready_i && !raw_stall_o &&
+                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
+    assign issue_valid_o = if_id_valid_i && !raw_stall_o &&
+                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),

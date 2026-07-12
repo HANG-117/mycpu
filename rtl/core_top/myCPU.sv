@@ -100,6 +100,8 @@ module myCPU(
     logic ex1_allowin;
     logic id_allowin;
     logic id_issue_valid;
+    logic ex1_ex2_dram_load;
+    logic ex_mem_dram_load;
 
     // ============================================================
     // 分支预测
@@ -397,6 +399,7 @@ module myCPU(
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
         .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
+        .ex1_ex2_load_bypassable_i (ex1_ex2_dram_load),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -435,13 +438,12 @@ module myCPU(
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
-        .fwd_mem_load_valid_i (ex_mem_valid && ex_mem_ctrl.load &&
+        .fwd_mem_load_valid_i (ex_mem_dram_load &&
                                ex_mem_ctrl.rd_valid && mem_allowin &&
                                !ex_mem_ctrl.exc_valid && !trap_kill_younger),
         .fwd_mem_load_rd_i    (ex_mem_data.rd),
-        .fwd_mem_load_addr_i  (ex_mem_data.alu_result),
         .fwd_mem_load_dram_rdata_i (mem_data.dram_rdata),
-        .fwd_mem_load_mmio_rdata_i (mem_data.perip_rdata),
+        .fwd_mem_load_addr_lsb_i (ex_mem_data.alu_result[1:0]),
         .fwd_mem_load_size_i  (ex_mem_ctrl.mem_size),
         .fwd_mem_load_unsigned_i (ex_mem_ctrl.mem_unsigned),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
@@ -639,6 +641,16 @@ module myCPU(
     // ============================================================
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
+    // 仅 0x8010_0000..0x8013_ffff 的 DCache/DRAM load 使用 MEM→EX1
+    // 旁路。IROM 和板级 MMIO 读仍在 MEM/WB 再被消费，切断桥接异步读的
+    // 长组合路径。
+    assign ex1_ex2_dram_load = ex1_ex2_valid && ex1_ex2_ctrl.load &&
+                               (ex_data.alu_result >= 32'h8010_0000) &&
+                               (ex_data.alu_result <  32'h8014_0000);
+    assign ex_mem_dram_load = ex_mem_valid && ex_mem_ctrl.load &&
+                              (ex_mem_data.alu_result >= 32'h8010_0000) &&
+                              (ex_mem_data.alu_result <  32'h8014_0000);
+
     assign if_stall_w   = 1'b0;
     assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
     assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;
