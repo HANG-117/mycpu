@@ -100,8 +100,6 @@ module myCPU(
     logic ex1_allowin;
     logic id_allowin;
     logic id_issue_valid;
-    logic ex1_ex2_dram_load;
-    logic ex_mem_dram_load;
 
     // ============================================================
     // 分支预测
@@ -120,6 +118,10 @@ module myCPU(
     logic dcache_store_hit;
     logic dcache_store_miss;
     logic dcache_refill_wait;
+    logic early_dcache_probe_hit;
+    logic [31:0] early_dcache_probe_rdata;
+    logic [31:0] early_dcache_probe_addr;
+    logic early_dcache_probe_valid;
     logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
@@ -399,7 +401,7 @@ module myCPU(
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
         .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
-        .ex1_ex2_load_bypassable_i (ex1_ex2_dram_load),
+        .ex1_ex2_load_bypassable_i (early_dcache_probe_hit),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -438,14 +440,6 @@ module myCPU(
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
-        .fwd_mem_load_valid_i (ex_mem_dram_load &&
-                               ex_mem_ctrl.rd_valid && mem_allowin &&
-                               !ex_mem_ctrl.exc_valid && !trap_kill_younger),
-        .fwd_mem_load_rd_i    (ex_mem_data.rd),
-        .fwd_mem_load_dram_rdata_i (mem_data.dram_rdata),
-        .fwd_mem_load_addr_lsb_i (ex_mem_data.alu_result[1:0]),
-        .fwd_mem_load_size_i  (ex_mem_ctrl.mem_size),
-        .fwd_mem_load_unsigned_i (ex_mem_ctrl.mem_unsigned),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
@@ -482,6 +476,8 @@ module myCPU(
 
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
+        .early_load_hit_i   (early_dcache_probe_hit),
+        .early_load_rdata_i (early_dcache_probe_rdata),
 
         .downstream_allowin_i (mem_allowin),
         .allowin_o     (ex2_allowin),
@@ -519,6 +515,10 @@ module myCPU(
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
         .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
+        .early_probe_valid_i (early_dcache_probe_valid),
+        .early_probe_addr_i  (early_dcache_probe_addr),
+        .early_probe_hit_o   (early_dcache_probe_hit),
+        .early_probe_rdata_o (early_dcache_probe_rdata),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
@@ -546,6 +546,13 @@ module myCPU(
     );
 
     assign perip_wen = mem_perip_wen;
+
+    // load/store 的有效地址在 EX2 使用 add 生成。提前探测只服务于可缓存
+    // DRAM load，且没有副作用；真正 miss 仍由 MEM 阶段 DCache 请求处理。
+    assign early_dcache_probe_addr = ex1_ex2_data.alu_a + ex1_ex2_data.alu_b;
+    assign early_dcache_probe_valid = ex1_ex2_valid && ex1_ex2_ctrl.load &&
+                                      (early_dcache_probe_addr >= 32'h8010_0000) &&
+                                      (early_dcache_probe_addr <  32'h8014_0000);
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
@@ -641,16 +648,6 @@ module myCPU(
     // ============================================================
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
-    // 仅 0x8010_0000..0x8013_ffff 的 DCache/DRAM load 使用 MEM→EX1
-    // 旁路。IROM 和板级 MMIO 读仍在 MEM/WB 再被消费，切断桥接异步读的
-    // 长组合路径。
-    assign ex1_ex2_dram_load = ex1_ex2_valid && ex1_ex2_ctrl.load &&
-                               (ex_data.alu_result >= 32'h8010_0000) &&
-                               (ex_data.alu_result <  32'h8014_0000);
-    assign ex_mem_dram_load = ex_mem_valid && ex_mem_ctrl.load &&
-                              (ex_mem_data.alu_result >= 32'h8010_0000) &&
-                              (ex_mem_data.alu_result <  32'h8014_0000);
-
     assign if_stall_w   = 1'b0;
     assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
     assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;

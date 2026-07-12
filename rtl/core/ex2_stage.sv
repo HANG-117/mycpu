@@ -13,6 +13,10 @@ module ex2_stage(
     input  logic [31:0] csr_rdata_i,
     input  logic        csr_illegal_i,
 
+    // 来自 DCache 的只读提前探测，仅对当前 load 的 cache hit 有效。
+    input  logic        early_load_hit_i,
+    input  logic [31:0] early_load_rdata_i,
+
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
@@ -191,6 +195,8 @@ module ex2_stage(
     assign data_o.alu_result    = alu_result;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
+    assign data_o.load_hit_early   = valid_i && ctrl_i.load && early_load_hit_i;
+    assign data_o.load_rdata_early = early_load_rdata_i;
     assign data_o.pc_plus4      = data_i.pc_plus4;
 
     assign data_o.actual_taken  = ex_actual_taken;

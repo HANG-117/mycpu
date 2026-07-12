@@ -12,14 +12,6 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
     input  logic         fwd_ex_mem_valid_i,
 
-    // 当前 MEM 阶段 DRAM load 的返回数据。IROM/MMIO 不走这条组合旁路，
-    // 避免外设桥/IROM 的异步读逻辑进入 EX1 关键路径。
-    input  logic         fwd_mem_load_valid_i,
-    input  logic [4:0]   fwd_mem_load_rd_i,
-    input  logic [31:0]  fwd_mem_load_dram_rdata_i,
-    input  logic [1:0]   fwd_mem_load_addr_lsb_i,
-    input  logic [1:0]   fwd_mem_load_size_i,
-    input  logic         fwd_mem_load_unsigned_i,
     input  logic [4:0]   fwd_mem_wb_rd_i,
     input  logic         fwd_mem_wb_rd_valid_i,
     input  logic         fwd_mem_wb_valid_i,
@@ -37,7 +29,7 @@ module ex1_stage(
     logic [31:0] ex_rs2_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
-    logic [31:0] mem_load_forward_val;
+    logic [31:0] ex_mem_load_forward_val;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
@@ -57,34 +49,6 @@ module ex1_stage(
         endcase
     end
 
-    // 与 WBU 的 DRAM load 写回格式保持一致；不能直接前递原始 32-bit
-    // memory word，否则 LB/LBU/LH/LHU 会得到错误的字节/半字和符号扩展。
-    always_comb begin
-        logic [31:0] selected_word;
-        logic [7:0]  selected_byte;
-        logic [15:0] selected_half;
-
-        selected_word = fwd_mem_load_dram_rdata_i;
-        unique case (fwd_mem_load_addr_lsb_i)
-            2'd0: selected_byte = selected_word[7:0];
-            2'd1: selected_byte = selected_word[15:8];
-            2'd2: selected_byte = selected_word[23:16];
-            default: selected_byte = selected_word[31:24];
-        endcase
-        selected_half = fwd_mem_load_addr_lsb_i[1] ? selected_word[31:16] :
-                                                      selected_word[15:0];
-
-        unique case (fwd_mem_load_size_i)
-            2'b00: mem_load_forward_val = fwd_mem_load_unsigned_i
-                                          ? {24'b0, selected_byte}
-                                          : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: mem_load_forward_val = fwd_mem_load_unsigned_i
-                                          ? {16'b0, selected_half}
-                                          : {{16{selected_half[15]}}, selected_half};
-            default: mem_load_forward_val = selected_word;
-        endcase
-    end
-
     always_comb begin
         unique case (fwd_ex_mem_ctrl_i.wb_sel)
             3'b000:  ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
@@ -93,6 +57,34 @@ module ex1_stage(
             3'b100:  ex_mem_forward_val = fwd_ex_mem_data_i.div_result;
             3'b101:  ex_mem_forward_val = fwd_ex_mem_data_i.csr_rdata;
             default: ex_mem_forward_val = fwd_ex_mem_data_i.alu_result;
+        endcase
+    end
+
+    // cache hit 的 load 数据已在 EX/MEM 中寄存；这里做与 WBU 相同的
+    // byte/half 选择和符号扩展，不再穿越 DCache 的组合读路径。
+    always_comb begin
+        logic [31:0] selected_word;
+        logic [7:0]  selected_byte;
+        logic [15:0] selected_half;
+
+        selected_word = fwd_ex_mem_data_i.load_rdata_early;
+        unique case (fwd_ex_mem_data_i.alu_result[1:0])
+            2'd0: selected_byte = selected_word[7:0];
+            2'd1: selected_byte = selected_word[15:8];
+            2'd2: selected_byte = selected_word[23:16];
+            default: selected_byte = selected_word[31:24];
+        endcase
+        selected_half = fwd_ex_mem_data_i.alu_result[1]
+                      ? selected_word[31:16] : selected_word[15:0];
+
+        unique case (fwd_ex_mem_ctrl_i.mem_size)
+            2'b00: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
+                                             ? {24'b0, selected_byte}
+                                             : {{24{selected_byte[7]}}, selected_byte};
+            2'b01: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
+                                             ? {16'b0, selected_half}
+                                             : {{16{selected_half[15]}}, selected_half};
+            default: ex_mem_load_forward_val = selected_word;
         endcase
     end
 
@@ -111,9 +103,11 @@ module ex1_stage(
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs1))
             ex_rs1_val = ex2_forward_val;
-        else if (fwd_mem_load_valid_i && (fwd_mem_load_rd_i != 5'd0) &&
-                 (fwd_mem_load_rd_i == data_i.rs1))
-            ex_rs1_val = mem_load_forward_val;
+        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
+                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs1))
+            ex_rs1_val = ex_mem_load_forward_val;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
                  !fwd_ex_mem_ctrl_i.load &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
@@ -130,9 +124,11 @@ module ex1_stage(
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs2))
             ex_rs2_val = ex2_forward_val;
-        else if (fwd_mem_load_valid_i && (fwd_mem_load_rd_i != 5'd0) &&
-                 (fwd_mem_load_rd_i == data_i.rs2))
-            ex_rs2_val = mem_load_forward_val;
+        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
+                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs2))
+            ex_rs2_val = ex_mem_load_forward_val;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
                  !fwd_ex_mem_ctrl_i.load &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&

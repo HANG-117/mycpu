@@ -13,6 +13,13 @@ module dcache (
     output logic [31:0] cpu_rsp_rdata_o,
     output logic        busy_o,
 
+    // 给 EX2 的只读提前探测口。它不改变 cache 状态，也不接受 miss；
+    // 仅用于把命中数据提前锁存到 EX/MEM，避免 MEM→EX1 长旁路。
+    input  logic        probe_valid_i,
+    input  logic [31:0] probe_addr_i,
+    output logic        probe_hit_o,
+    output logic [31:0] probe_rdata_o,
+
     output logic        mem_req_valid_o,
     output logic [31:0] mem_req_addr_o,
     output logic        mem_req_write_o,
@@ -68,6 +75,10 @@ module dcache (
     wire [1:0] cpu_word  = cpu_req_addr_i[3:2];
     wire       cpu_hit   = valid_q[cpu_index] && (tag_mem[cpu_index] == cpu_tag);
 
+    wire [7:0] probe_index = probe_addr_i[11:4];
+    wire [5:0] probe_tag   = probe_addr_i[17:12];
+    wire [1:0] probe_word  = probe_addr_i[3:2];
+
     wire [31:0] data_word0 = {data_w0_b3[cpu_index], data_w0_b2[cpu_index],
                               data_w0_b1[cpu_index], data_w0_b0[cpu_index]};
     wire [31:0] data_word1 = {data_w1_b3[cpu_index], data_w1_b2[cpu_index],
@@ -79,6 +90,10 @@ module dcache (
 
     logic [31:0] cpu_hit_data;
     logic [31:0] cpu_hit_data_raw;
+    logic [31:0] probe_data_word0;
+    logic [31:0] probe_data_word1;
+    logic [31:0] probe_data_word2;
+    logic [31:0] probe_data_word3;
 
     function automatic logic [31:0] apply_be(
         input logic [31:0] base,
@@ -109,6 +124,41 @@ module dcache (
             (wr_cmd_index_q == cpu_index) &&
             (wr_cmd_word_q == cpu_word)) begin
             cpu_hit_data = apply_be(cpu_hit_data_raw, wr_cmd_data_q, wr_cmd_be_q);
+        end
+    end
+
+    // 不复用 cpu_rsp_valid_o / FSM 条件，命中判断和数据 mux 只依赖
+    // tag/data LUTRAM，缩短 EX2→EX/MEM 的提前读路径。
+    always_comb begin
+        probe_data_word0 = {data_w0_b3[probe_index], data_w0_b2[probe_index],
+                            data_w0_b1[probe_index], data_w0_b0[probe_index]};
+        probe_data_word1 = {data_w1_b3[probe_index], data_w1_b2[probe_index],
+                            data_w1_b1[probe_index], data_w1_b0[probe_index]};
+        probe_data_word2 = {data_w2_b3[probe_index], data_w2_b2[probe_index],
+                            data_w2_b1[probe_index], data_w2_b0[probe_index]};
+        probe_data_word3 = {data_w3_b3[probe_index], data_w3_b2[probe_index],
+                            data_w3_b1[probe_index], data_w3_b0[probe_index]};
+
+        // store 的数据阵列写入由 wr_cmd_valid_q 延后一拍完成；在当前
+        // store 请求或待写入期间不能提前读，否则可能捕获旧 cache line。
+        probe_hit_o   = probe_valid_i && (state_q == S_IDLE) &&
+                        valid_q[probe_index] && (tag_mem[probe_index] == probe_tag);
+        unique case (probe_word)
+            2'd0: probe_rdata_o = probe_data_word0;
+            2'd1: probe_rdata_o = probe_data_word1;
+            2'd2: probe_rdata_o = probe_data_word2;
+            default: probe_rdata_o = probe_data_word3;
+        endcase
+
+        // store 的实际 LUTRAM 写入可能尚未发生。对同一 cache word 做
+        // byte-enable 覆盖，保证 store→load 紧邻时仍读到新值，无需回退。
+        if (wr_cmd_valid_q && (wr_cmd_index_q == probe_index) &&
+            (wr_cmd_word_q == probe_word)) begin
+            probe_rdata_o = apply_be(probe_rdata_o, wr_cmd_data_q, wr_cmd_be_q);
+        end
+        if (cpu_req_valid_i && cpu_req_write_i && cpu_hit &&
+            (cpu_index == probe_index) && (cpu_word == probe_word)) begin
+            probe_rdata_o = apply_be(probe_rdata_o, cpu_req_wdata_i, cpu_req_be_i);
         end
     end
 

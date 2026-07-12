@@ -9,6 +9,12 @@ module mem_stage (
     input  logic       request_enable_i,
     input  logic       store_enable_i,
 
+    // 当前 EX2 指令的只读提前探测。命中时结果将在 EX/MEM 锁存。
+    input  logic       early_probe_valid_i,
+    input  logic [31:0] early_probe_addr_i,
+    output logic       early_probe_hit_o,
+    output logic [31:0] early_probe_rdata_o,
+
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
  
@@ -46,6 +52,7 @@ module mem_stage (
     logic dcache_req_ready;
     logic dcache_rsp_valid;
     logic [31:0] dcache_rsp_rdata;
+    logic early_load_hit;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -54,11 +61,13 @@ module mem_stage (
     // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
     // Keeping this as an equality avoids two 32-bit comparators on the hit path.
     assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
+    assign early_load_hit = ex_mem_valid_i && ctrl_i.load &&
+                            data_i.load_hit_early;
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
                                (ctrl_i.store && store_enable_i)) &&
-                              dram_hit;
+                              dram_hit && !early_load_hit;
 
     assign mem_stall_o = dcache_req_valid &&
                          (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
@@ -100,7 +109,8 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.dram_rdata  = dcache_rsp_rdata;
+    assign data_o.dram_rdata  = early_load_hit ? data_i.load_rdata_early :
+                                                 dcache_rsp_rdata;
     assign data_o.perip_rdata  = perip_rdata_i;
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
@@ -144,6 +154,10 @@ module mem_stage (
         .cpu_rsp_valid_o    (dcache_rsp_valid),
         .cpu_rsp_rdata_o    (dcache_rsp_rdata),
         .busy_o             (),
+        .probe_valid_i      (early_probe_valid_i),
+        .probe_addr_i       (early_probe_addr_i),
+        .probe_hit_o        (early_probe_hit_o),
+        .probe_rdata_o      (early_probe_rdata_o),
         .mem_req_valid_o    (dram_req_valid_o),
         .mem_req_addr_o     (dram_req_addr_o),
         .mem_req_write_o    (dram_req_write_o),
