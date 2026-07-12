@@ -6,8 +6,33 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [31:0] if_id_pred_target_i,
     input logic [1:0] current_priv_i,
 
+    // ID 直接观察后续两个阶段的目的寄存器。只有结果不能及时前递时，
+    // 才向 IF 发出 backpressure 并向 ID/EX 发送一个 bubble。
+    input  logic        if_id_valid_i,
+    input  logic        ex1_ready_i,
+    input  logic        id_ex_valid_i,
+    input  logic [4:0]  id_ex_rd_i,
+    input  logic        id_ex_rd_valid_i,
+    input  logic        id_ex_load_i,
+    input  logic        id_ex_mul_i,
+    input  logic        id_ex_div_i,
+    input  logic        id_ex_csr_i,
+    input  logic        ex1_ex2_valid_i,
+    input  logic [4:0]  ex1_ex2_rd_i,
+    input  logic        ex1_ex2_rd_valid_i,
+    input  logic        ex1_ex2_load_i,
+
     output id_ex_data_t id_data_o,
-    output id_ex_ctrl_t id_ctrl_o
+    output id_ex_ctrl_t id_ctrl_o,
+    output logic        allowin_o,
+    output logic        issue_valid_o,
+    output logic        raw_stall_o,
+    output logic        raw_stall_load_o,
+    output logic        raw_stall_mul_o,
+    output logic        raw_stall_div_o,
+    output logic        raw_stall_csr_o,
+    output logic        raw_stall_other_o,
+    output logic        raw_stall_ex1_ex2_load_o
 );
 
     // ============================================================
@@ -49,6 +74,39 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_sys_wfi;
 
     logic        dec_illegal_instr;
+    logic        dep_id_ex;
+    logic        dep_ex1_ex2_load;
+    logic [4:0]  rs1;
+    logic [4:0]  rs2;
+
+    assign rs1 = data_i.instr[19:15];
+    assign rs2 = data_i.instr[24:20];
+
+    always_comb begin
+        dep_id_ex = if_id_valid_i && id_ex_valid_i && id_ex_rd_valid_i &&
+                    (id_ex_rd_i != 5'd0) &&
+                    ((id_ex_rd_i == rs1) || (id_ex_rd_i == rs2));
+        dep_ex1_ex2_load = if_id_valid_i && ex1_ex2_valid_i &&
+                            ex1_ex2_rd_valid_i && ex1_ex2_load_i &&
+                            (ex1_ex2_rd_i != 5'd0) &&
+                            ((ex1_ex2_rd_i == rs1) || (ex1_ex2_rd_i == rs2));
+    end
+
+    assign raw_stall_load_o = dep_id_ex && id_ex_load_i;
+    assign raw_stall_mul_o  = dep_id_ex && !id_ex_load_i && id_ex_mul_i;
+    assign raw_stall_div_o  = dep_id_ex && !id_ex_load_i && !id_ex_mul_i && id_ex_div_i;
+    assign raw_stall_csr_o  = dep_id_ex && !id_ex_load_i && !id_ex_mul_i && !id_ex_div_i && id_ex_csr_i;
+    assign raw_stall_other_o = dep_id_ex && !id_ex_load_i && !id_ex_mul_i &&
+                               !id_ex_div_i && !id_ex_csr_i;
+    assign raw_stall_o = raw_stall_load_o || raw_stall_mul_o ||
+                         raw_stall_div_o || raw_stall_csr_o;
+    assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load;
+
+    // allowin 是 ID 对 IF/ID 的握手答复；issue_valid 是给 ID/EX 的
+    // valid 标签。RAW 时 allowin=0，但 issue_valid=0，因此旧指令前进的
+    // 同时会在 ID/EX 插入一个 bubble。
+    assign allowin_o     = ex1_ready_i && !raw_stall_o && !dep_ex1_ex2_load;
+    assign issue_valid_o = if_id_valid_i && !raw_stall_o && !dep_ex1_ex2_load;
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),

@@ -16,7 +16,10 @@ module ex2_stage(
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
-    input  logic ready_i,
+    // EX2 的结果由 EX/MEM 接收；该 ready 同时是 MUL/DIV DONE 状态的
+    // 消费握手，避免结果尚未被寄存就离开 DONE。
+    input  logic downstream_allowin_i,
+    output logic allowin_o,
     output logic mul_stall_o,
     output logic div_stall_o
 );
@@ -67,7 +70,7 @@ module ex2_stage(
         .clk         (clk),
         .rst         (rst),
         .valid_i     (mul_valid_in),
-        .ready_i     (ready_i),
+        .ready_i     (downstream_allowin_i),
         .rs1_val_i   (data_i.rs1_val),
         .rs2_val_i   (data_i.rs2_val),
         .rs1_signed_i(ctrl_i.mul_rs1_sign),
@@ -96,7 +99,7 @@ module ex2_stage(
         .clk        (clk),
         .rst        (rst),
         .valid_i    (div_valid_in),
-        .ready_i    (ready_i),
+        .ready_i    (downstream_allowin_i),
         .dividend_i (data_i.rs1_val),
         .divisor_i  (data_i.rs2_val),
         .is_signed_i(ctrl_i.div_signed),
@@ -107,6 +110,7 @@ module ex2_stage(
     );
 
     assign div_stall_o = div_valid_in && !div_valid_out;
+    assign allowin_o   = downstream_allowin_i && !mul_stall_o && !div_stall_o;
 
 
     // ============================================================

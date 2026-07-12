@@ -36,7 +36,9 @@ module mem_stage (
     output logic        dcache_store_miss_o,
     output logic        dcache_refill_wait_o,
 
-    output wire        mem_stall_o
+    output wire        mem_stall_o,
+    // MEM 自己拥有对 EX/MEM 的反压：未收到 DCache 响应时不接收新包。
+    output logic       allowin_o
 );
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
     logic dram_hit;
@@ -60,6 +62,7 @@ module mem_stage (
 
     assign mem_stall_o = dcache_req_valid &&
                          (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
+    assign allowin_o = !mem_stall_o;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.

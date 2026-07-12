@@ -1,17 +1,24 @@
 import cpu_id_pkg::*;
 import cpu_ex_pkg::*;
-import cpu_ctrl_pkg::*;
 
 module ex1_stage(
     input  id_ex_data_t data_i,
     input  id_ex_ctrl_t ctrl_i,
 
-    input  fwd_ctrl_t    fwd_ctrl_i,
     input  ex_mem_data_t fwd_ex2_data_i,
     input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
+    input  logic         fwd_ex2_valid_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
+    input  logic         fwd_ex_mem_valid_i,
+    input  logic [4:0]   fwd_mem_wb_rd_i,
+    input  logic         fwd_mem_wb_rd_valid_i,
+    input  logic         fwd_mem_wb_valid_i,
     input  logic [31:0]  wb_wdata_i,
+
+    // EX1 没有内部多周期资源，能否接收新指令完全由 EX2 的握手决定。
+    input  logic         ex2_allowin_i,
+    output logic         allowin_o,
 
     output ex1_ex2_data_t data_o,
     output ex1_ex2_ctrl_t ctrl_o
@@ -25,12 +32,11 @@ module ex1_stage(
     logic [31:0] alu_a;
     logic [31:0] alu_b;
 
+    assign allowin_o = ex2_allowin_i;
+
     // ============================================================
-    // EX/MEM forward value select
-    //
-    // 注意：
-    // EX/MEM 如果是 load，hazard_forward_unit 已经禁止 ForwardA/B = 2'b10。
-    // 所以这里不需要处理 load_result。
+    // EX1 直接观察其后面的 EX2、EX/MEM、MEM/WB 寄存器。
+    // 前递选择不再经过集中式 control/hazard_forward_unit。
     // ============================================================
 
     always_comb begin
@@ -53,31 +59,45 @@ module ex1_stage(
     end
 
     // ============================================================
-    // ForwardA / ForwardB mux
-    //
-    // 00: 原始 ID/EX rs1/rs2
-    // 11: EX2 当前组合结果
-    // 10: EX/MEM
-    // 01: MEM/WB
+    // 距离最近的可用生产者优先。Load/MUL/DIV/CSR 在结果尚未可用的
+    // 阶段不参与前递；ID 阶段会为这种 RAW 关系插入 bubble。
     // ============================================================
 
     always_comb begin
         ex_rs1_val = data_i.rs1_val;
         ex_rs2_val = data_i.rs2_val;
 
-        unique case (fwd_ctrl_i.ForwardA)
-            2'b11:   ex_rs1_val = ex2_forward_val;
-            2'b10:   ex_rs1_val = ex_mem_forward_val;
-            2'b01:   ex_rs1_val = wb_wdata_i;
-            default: ex_rs1_val = data_i.rs1_val;
-        endcase
+        if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
+            !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
+            !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs1))
+            ex_rs1_val = ex2_forward_val;
+        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
+                 !fwd_ex_mem_ctrl_i.load &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs1))
+            ex_rs1_val = ex_mem_forward_val;
+        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
+                 (fwd_mem_wb_rd_i != 5'd0) &&
+                 (fwd_mem_wb_rd_i == data_i.rs1))
+            ex_rs1_val = wb_wdata_i;
 
-        unique case (fwd_ctrl_i.ForwardB)
-            2'b11:   ex_rs2_val = ex2_forward_val;
-            2'b10:   ex_rs2_val = ex_mem_forward_val;
-            2'b01:   ex_rs2_val = wb_wdata_i;
-            default: ex_rs2_val = data_i.rs2_val;
-        endcase
+        if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
+            !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
+            !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs2))
+            ex_rs2_val = ex2_forward_val;
+        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
+                 !fwd_ex_mem_ctrl_i.load &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs2))
+            ex_rs2_val = ex_mem_forward_val;
+        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
+                 (fwd_mem_wb_rd_i != 5'd0) &&
+                 (fwd_mem_wb_rd_i == data_i.rs2))
+            ex_rs2_val = wb_wdata_i;
     end
 
     // ============================================================

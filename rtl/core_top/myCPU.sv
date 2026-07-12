@@ -26,7 +26,6 @@ module myCPU(
 );
 
     import cpu_csr_pkg::*;
-    import cpu_ctrl_pkg::*;
     import cpu_if_pkg::*;
     import cpu_id_pkg::*;
     import cpu_ex_pkg::*;
@@ -91,11 +90,16 @@ module myCPU(
     logic         mem_wb_valid;
 
     // ============================================================
-    // 控制信号
+    // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
     logic pc_hold;
     logic if_id_hold, id_ex_hold, ex_mem_hold, mem_wb_hold;
     logic if_id_flush, id_ex_flush, ex_mem_flush, mem_wb_flush;
+    logic mem_allowin;
+    logic ex2_allowin;
+    logic ex1_allowin;
+    logic id_allowin;
+    logic id_issue_valid;
 
     // ============================================================
     // 分支预测
@@ -153,10 +157,6 @@ module myCPU(
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
-    // 转发
-    // ============================================================
-    fwd_ctrl_t fwd_ctrl;
-
     logic mul_stall;
     logic div_stall;
 
@@ -379,9 +379,34 @@ module myCPU(
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
         .if_id_pred_taken_i  (if_id_pred_taken),
+        .if_id_pred_target_i (if_id_data.pred_target),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
-        .current_priv_i      (current_priv)
+        .current_priv_i      (current_priv),
+
+        .if_id_valid_i       (if_id_valid),
+        .ex1_ready_i         (ex1_allowin),
+        .id_ex_valid_i       (id_ex_valid),
+        .id_ex_rd_i          (id_ex_data.rd),
+        .id_ex_rd_valid_i    (id_ex_ctrl.rd_valid),
+        .id_ex_load_i        (id_ex_ctrl.load),
+        .id_ex_mul_i         (id_ex_ctrl.mul),
+        .id_ex_div_i         (id_ex_ctrl.div),
+        .id_ex_csr_i         (id_ex_ctrl.csr),
+        .ex1_ex2_valid_i     (ex1_ex2_valid),
+        .ex1_ex2_rd_i        (ex1_ex2_data.rd),
+        .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
+        .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
+
+        .allowin_o           (id_allowin),
+        .issue_valid_o       (id_issue_valid),
+        .raw_stall_o         (raw_stall_id_ex),
+        .raw_stall_load_o    (raw_stall_id_ex_load),
+        .raw_stall_mul_o     (raw_stall_id_ex_mul),
+        .raw_stall_div_o     (raw_stall_id_ex_div),
+        .raw_stall_csr_o     (raw_stall_id_ex_csr),
+        .raw_stall_other_o   (raw_stall_id_ex_other),
+        .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load)
     );
 
     id_ex_reg u_id_ex_reg(
@@ -389,7 +414,7 @@ module myCPU(
         .rst                  (cpu_rst),
         .stall_i              (id_ex_hold),
         .flush_i              (id_ex_flush),
-        .valid_i              (if_id_valid),
+        .valid_i              (id_issue_valid),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
         .valid_o              (id_ex_valid),
@@ -404,12 +429,18 @@ module myCPU(
         .data_i            (id_ex_data),
         .ctrl_i            (id_ex_ctrl),
 
-        .fwd_ctrl_i        (fwd_ctrl),
         .fwd_ex2_data_i    (ex_data),
         .fwd_ex2_ctrl_i    (ex_ctrl),
+        .fwd_ex2_valid_i   (ex1_ex2_valid),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
+        .fwd_ex_mem_valid_i(ex_mem_valid),
+        .fwd_mem_wb_rd_i   (mem_wb_data.rd),
+        .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
+        .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
+        .ex2_allowin_i     (ex2_allowin),
+        .allowin_o         (ex1_allowin),
 
         .data_o            (ex1_data),
         .ctrl_o            (ex1_ctrl)
@@ -441,7 +472,8 @@ module myCPU(
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
 
-        .ready_i       (1'b1),
+        .downstream_allowin_i (mem_allowin),
+        .allowin_o     (ex2_allowin),
         .mul_stall_o   (mul_stall),
         .div_stall_o   (div_stall),
 
@@ -498,7 +530,8 @@ module myCPU(
         .dcache_store_hit_o  (dcache_store_hit),
         .dcache_store_miss_o (dcache_store_miss),
         .dcache_refill_wait_o(dcache_refill_wait),
-        .mem_stall_o     (mem_stall_w)
+        .mem_stall_o     (mem_stall_w),
+        .allowin_o       (mem_allowin)
     );
 
     assign perip_wen = mem_perip_wen;
@@ -595,75 +628,25 @@ module myCPU(
     );
 
     // ============================================================
-    // 流水线控制
+    // 相邻级握手连接（没有集中式 control）
     // ============================================================
-    assign if_stall_w = 1'b0;
+    assign if_stall_w   = 1'b0;
+    assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
+    assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;
+    assign id_ex_hold   = !ex1_allowin && !redirect_valid && !trap_flush;
+    assign ex1_ex2_hold = !ex2_allowin && !redirect_valid && !trap_flush;
+    // EX2 正在计算乘除法时，EX/MEM 中的旧包不能被 MEM/WB 重复采样；
+    // 因而最后两级也使用 EX2 的 allowin。等每级改为带消费确认的
+    // elastic buffer 后，MEM/WB 可以进一步独立前进。
+    assign ex_mem_hold  = !ex2_allowin && !redirect_valid && !trap_flush;
+    assign mem_wb_hold  = !ex2_allowin && !redirect_valid && !trap_flush;
 
-    control u_control(
-        .IF_ID_rs1       (id_data.rs1),
-        .IF_ID_rs2       (id_data.rs2),
-
-        .ID_EX_rs1       (id_ex_data.rs1),
-        .ID_EX_rs2       (id_ex_data.rs2),
-        .ID_EX_rd        (id_ex_data.rd),
-
-        .EX_MEM_rd       (shadow_ex_mem_rd),
-        .MEM_WB_rd       (shadow_mem_wb_rd),
-
-        .ID_EX_RegWrite      (id_ex_ctrl.rd_valid),
-        .ID_EX_MemRead       (id_ex_ctrl.load),
-        .ID_EX_Mul           (id_ex_ctrl.mul),
-        .ID_EX_Div           (id_ex_ctrl.div),
-        .ID_EX_Csr           (id_ex_ctrl.csr),
-
-        .EX1_EX2_rd          (ex1_ex2_data.rd),
-        .EX1_EX2_RegWrite    (ex1_ex2_ctrl.rd_valid),
-        .EX1_EX2_MemRead     (ex1_ex2_ctrl.load),
-        .EX1_EX2_Mul         (ex1_ex2_ctrl.mul),
-        .EX1_EX2_Div         (ex1_ex2_ctrl.div),
-        .EX1_EX2_Csr         (ex1_ex2_ctrl.csr),
-        .EX1_EX2_Valid       (ex1_ex2_valid),
-
-        .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),
-        .EX_MEM_MemRead      (ex_mem_ctrl.load),
-
-        .MEM_WB_RegWrite     (mem_wb_ctrl.rd_valid),
-
-        .redirect_mispredict_i (mem_mispredict),
-        .lsu_stall       (lsu_stall_w),
-        .mul_stall       (mul_stall),
-        .div_stall       (div_stall),
-        .if_stall        (1'b0),
-        .trap_flush      (trap_flush),
-
-        .IF_ID_Valid     (if_id_valid),
-        .ID_EX_Valid     (id_ex_valid),
-        .EX_MEM_Valid    (ex_mem_valid),
-        .MEM_WB_Valid    (mem_wb_valid),
-
-        .PC_hold         (pc_hold),
-        .IF_ID_hold      (if_id_hold),
-        .ID_EX_hold      (id_ex_hold),
-        .EX1_EX2_hold    (ex1_ex2_hold),
-        .EX_MEM_hold     (ex_mem_hold),
-        .MEM_WB_hold     (mem_wb_hold),
-
-        .IF_ID_flush     (if_id_flush),
-        .ID_EX_flush     (id_ex_flush),
-        .EX1_EX2_flush   (ex1_ex2_flush),
-        .EX_MEM_flush    (ex_mem_flush),
-        .MEM_WB_flush    (mem_wb_flush),
-
-        .fwd_ctrl_o      (fwd_ctrl),
-
-        .raw_stall_id_ex_o        (raw_stall_id_ex),
-        .raw_stall_id_ex_load_o   (raw_stall_id_ex_load),
-        .raw_stall_id_ex_mul_o    (raw_stall_id_ex_mul),
-        .raw_stall_id_ex_div_o    (raw_stall_id_ex_div),
-        .raw_stall_id_ex_csr_o    (raw_stall_id_ex_csr),
-        .raw_stall_id_ex_other_o  (raw_stall_id_ex_other),
-        .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load)
-    );
+    // redirect/trap 只改变 valid 标签；RAW bubble 由 id_issue_valid_o 产生。
+    assign if_id_flush   = redirect_valid || trap_flush;
+    assign id_ex_flush   = redirect_valid || trap_flush;
+    assign ex1_ex2_flush = redirect_valid || trap_flush;
+    assign ex_mem_flush  = redirect_valid || trap_flush;
+    assign mem_wb_flush  = trap_flush;
 
     `ifdef ENABLE_DIFFTEST
     wire [31:0]if_pc = pc_curr;

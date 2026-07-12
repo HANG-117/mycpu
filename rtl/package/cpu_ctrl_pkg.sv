@@ -1,9 +1,2 @@
-package cpu_ctrl_pkg;
-
-    typedef struct packed {
-        logic [1:0] ForwardA;
-        logic [1:0] ForwardB;
-    } fwd_ctrl_t;
-
-endpackage
-
+// 已弃用：控制、握手和前递均已下沉到相应流水级。
+// 保留此文件仅为兼容旧构建脚本。
