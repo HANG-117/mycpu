@@ -27,6 +27,11 @@ module decoder(
     output logic                 alu_rs1_sel_o,
     output logic                 alu_rs2_sel_o,
 
+    // 真实读取的通用寄存器源。供 ID 阶段 RAW 检测使用，不能用指令位域
+    // 直接比较，否则立即数/zimm 会被误认成 rs2/rs1。
+    output logic                 uses_rs1_o,
+    output logic                 uses_rs2_o,
+
     // CSR / SYSTEM
     output logic                 csr_o,
     output logic [2:0]           csr_op_o,
@@ -76,6 +81,47 @@ module decoder(
 
     wire is_r_type_alu = (opcode == 7'b0110011);
     wire is_i_type_alu = (opcode == 7'b0010011);
+
+    always_comb begin
+    // 1. 定义局部变量汇总条件，初始化为 0
+    logic uses_rs1, uses_rs2;
+    uses_rs1 = 1'b0;
+    uses_rs2 = 1'b0;
+
+    // 2. 汇总所有需要读取 rs1/rs2 的条件
+    // OP: RV32I register ALU，以及 M 扩展
+    if (is_r_type_alu) begin
+        uses_rs1 = 1'b1;
+        uses_rs2 = 1'b1;
+    end else begin
+        // 使用 unique0 避免未覆盖 opcode 时报错，并补充 default
+        unique0 case (opcode)
+            7'b0010011, // OP-IMM
+            7'b0000011, // LOAD
+            7'b1100111: // JALR
+                uses_rs1 = 1'b1;
+
+            7'b0100011, // STORE: address base + store data
+            7'b1100011: begin // BRANCH compare operands
+                uses_rs1 = 1'b1;
+                uses_rs2 = 1'b1;
+            end
+
+            default: begin
+                // 未匹配的指令默认不读取，防止 unique0 产生不定态
+            end
+        endcase
+
+        // CSRRS/CSRRC/CSRRW 使用 rs1；立即数版本的 [19:15] 是 zimm。
+        if (is_csr_instr && !funct3[2]) begin
+            uses_rs1 = 1'b1;
+        end
+    end
+
+    // 3. 在 always_comb 的最后，统一将结果赋值给输出端口
+    uses_rs1_o = uses_rs1;
+    uses_rs2_o = uses_rs2;
+end
 
     logic use_alt;
     always_comb begin

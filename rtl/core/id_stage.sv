@@ -74,6 +74,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_sys_wfi;
 
     logic        dec_illegal_instr;
+    logic        dec_uses_rs1;
+    logic        dec_uses_rs2;
     logic        dep_id_ex;
     logic        dep_ex1_ex2_load;
     logic [4:0]  rs1;
@@ -85,11 +87,13 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     always_comb begin
         dep_id_ex = if_id_valid_i && id_ex_valid_i && id_ex_rd_valid_i &&
                     (id_ex_rd_i != 5'd0) &&
-                    ((id_ex_rd_i == rs1) || (id_ex_rd_i == rs2));
+                    ((dec_uses_rs1 && (id_ex_rd_i == rs1)) ||
+                     (dec_uses_rs2 && (id_ex_rd_i == rs2)));
         dep_ex1_ex2_load = if_id_valid_i && ex1_ex2_valid_i &&
                             ex1_ex2_rd_valid_i && ex1_ex2_load_i &&
                             (ex1_ex2_rd_i != 5'd0) &&
-                            ((ex1_ex2_rd_i == rs1) || (ex1_ex2_rd_i == rs2));
+                            ((dec_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
+                             (dec_uses_rs2 && (ex1_ex2_rd_i == rs2)));
     end
 
     assign raw_stall_load_o = dep_id_ex && id_ex_load_i;
@@ -134,6 +138,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .wb_sel_o          (dec_wb_sel),
         .alu_rs1_sel_o     (dec_alu_rs1_sel),
         .alu_rs2_sel_o     (dec_alu_rs2_sel),
+        .uses_rs1_o        (dec_uses_rs1),
+        .uses_rs2_o        (dec_uses_rs2),
 
         .csr_o             (dec_csr),
         .csr_op_o          (dec_csr_op),
