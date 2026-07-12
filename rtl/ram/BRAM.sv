@@ -21,7 +21,7 @@ module BRAM (
             $display("[RTL] WARNING: No dram_file specified. DRAM uninitialized!");
         end
     end
-
+    logic [31:0] douta_reg;
     always_ff @(posedge clka) begin
         if (ena) begin
             // 1. 字节使能写逻辑：不需要拼接，直接对目标字节段进行赋值
@@ -29,8 +29,8 @@ module BRAM (
             if (wea[1]) mem[addra][15:8]  <= dina[15:8];
             if (wea[2]) mem[addra][23:16] <= dina[23:16];
             if (wea[3]) mem[addra][31:24] <= dina[31:24];
-
-            douta <= mem[addra];
+            douta_reg <= mem[addra]; // 2. 读逻辑：在写操作后立即读取数据
+            douta <= douta_reg;
         end
     end
 

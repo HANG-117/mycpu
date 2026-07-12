@@ -18,7 +18,18 @@ module dram_backend (
     logic [31:0] bram_wdata_q;
     logic [3:0]  bram_be_q;
 
+    // The board BRAM has a two-clock read latency after its address/enable
+    // pins are presented.  Keep a matching response-valid pipe here instead
+    // of making the cache depend on the BRAM implementation detail.
     logic        read_valid_q;
+    logic        read_data_valid_q;
+
+    // rtl/ram/BRAM.sv has an output register.  A final read therefore needs
+    // one additional enable-only cycle to move its last douta_reg value to
+    // douta.  On the FPGA this is harmless (read-only) and keeps both models
+    // on the same two-cycle external response contract.
+    logic        bram_read_tail_q;
+    logic        bram_enable;
     logic [31:0] bram_rdata;
 
     // This backend is fully pipelined: it accepts one request per cycle.  A
@@ -32,18 +43,23 @@ module dram_backend (
     // the official dram.coe initialization and byte write enables.
     BRAM u_bram (
         .clka  (clk),
-        .ena   (bram_valid_q),
-        .wea   (bram_write_q ? bram_be_q : 4'b0000),
+        .ena   (bram_enable),
+        // The tail cycle must never repeat a write.
+        .wea   ((bram_valid_q && bram_write_q) ? bram_be_q : 4'b0000),
         .addra (bram_addr_q[17:2]),
         .dina  (bram_wdata_q),
         .douta (bram_rdata)
     );
+
+    assign bram_enable = bram_valid_q || bram_read_tail_q;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             bram_valid_q <= 1'b0;
             bram_write_q <= 1'b0;
             read_valid_q <= 1'b0;
+            read_data_valid_q <= 1'b0;
+            bram_read_tail_q <= 1'b0;
             rsp_valid_o  <= 1'b0;
             rsp_rdata_o  <= 32'd0;
         end else begin
@@ -53,9 +69,17 @@ module dram_backend (
             bram_wdata_q <= req_wdata_i;
             bram_be_q    <= req_be_i;
 
+            // Stage 0 is the BRAM enable cycle; stage 1 is when douta is
+            // stable.  rsp_valid_o is driven from the second stage so it
+            // accompanies the sampled BRAM output on the following edge.
             read_valid_q <= bram_valid_q && !bram_write_q;
-            rsp_valid_o  <= read_valid_q;
+            read_data_valid_q <= read_valid_q;
+            rsp_valid_o  <= read_data_valid_q;
             rsp_rdata_o  <= bram_rdata;
+
+            // Keep EN high for one read-only drain cycle.  This is essential
+            // for the behavioural BRAM and does not alter any board memory.
+            bram_read_tail_q <= bram_valid_q && !bram_write_q;
         end
     end
 
