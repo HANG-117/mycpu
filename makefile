@@ -102,7 +102,19 @@ CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset
+        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache
+
+test_dcache:
+	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
+		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/ram/BRAM.sv \
+		$(RTL_DIR)/soc/dram_backend.sv tests/tb_dcache.sv
+	vvp dcache_tb.vvp
+	iverilog -g2012 -DVERILATOR -s tb_mem_stage_dcache -o mem_dcache_tb.vvp \
+		$(RTL_DIR)/package/cpu_ex_pkg.sv $(RTL_DIR)/package/cpu_mem_pkg.sv \
+		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/core/mem_stage.sv \
+		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
+		tests/tb_mem_stage_dcache.sv
+	vvp mem_dcache_tb.vvp
 
 all: build run
 
@@ -221,7 +233,7 @@ run_core_diff: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
 		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
@@ -314,7 +326,7 @@ run_dataset: sim prepare_dataset
 		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last MMIO Lines --------------------"; \
 		grep -E "MMIO|BRIDGE-WR|BRIDGE-RD|8020" "$$LOG" | tail -80 || true; \
@@ -338,6 +350,8 @@ clean:
 	@echo "=> Cleaning common generated files..."
 	rm -rf $(OBJ_DIR)
 	rm -f wave.vcd
+	rm -f dcache_tb.vvp
+	rm -f mem_dcache_tb.vvp
 	rm -f tests/logs/*
 	rm -f tests/hex/*.hex
 	rm -f tests/hex_ram/*.hex

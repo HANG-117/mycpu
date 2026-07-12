@@ -8,7 +8,15 @@ module myCPU(
     output [3:0]  perip_be,
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
-    input  [31:0] dram_rdata,
+
+    output        dram_req_valid,
+    output [31:0] dram_req_addr,
+    output        dram_req_write,
+    output [31:0] dram_req_wdata,
+    output [3:0]  dram_req_be,
+    input         dram_req_ready,
+    input         dram_rsp_valid,
+    input  [31:0] dram_rsp_rdata,
 
     // 控制状态寄存器（CSR）：来自 SoC/CLINT/PLIC 的机器态中断输入
     input         irq_soft_i,   // MSIP：机器软件中断待处理
@@ -101,9 +109,11 @@ module myCPU(
     logic mem_stall_w;
     logic lsu_stall_w;
     logic mem_perip_wen;
-    logic mem_wb_dram_load_hit;
-    logic dram_load_waited_q;
-    logic [31:0] dram_load_rdata_q;
+    logic dcache_load_hit;
+    logic dcache_load_miss;
+    logic dcache_store_hit;
+    logic dcache_store_miss;
+    logic dcache_refill_wait;
     logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
@@ -119,7 +129,6 @@ module myCPU(
     logic [4:0]  wb_rd_addr;
     logic        wb_rd_wen;
     logic [31:0] wb_rd_wdata;
-    logic [31:0] perip_rdata_q;
 
     // ============================================================
     // 寄存器堆
@@ -202,6 +211,15 @@ module myCPU(
     logic [31:0] mepc;
     logic        irq_pending;
     logic [31:0] irq_cause;
+    logic        trap_kill_younger;
+
+    // Independent of commit_en/commit_stall/trap_flush: an older WB trap
+    // candidate must suppress a younger MEM request without feeding the LSU
+    // stall back into its own commit decision.
+    assign trap_kill_younger = mem_wb_valid &&
+                               (mem_wb_ctrl.exc_valid ||
+                                mem_wb_ctrl.sys_mret ||
+                                irq_pending);
 
     logic        trap_enter;
     logic        trap_is_irq;
@@ -456,6 +474,8 @@ module myCPU(
         .clk             (cpu_clk),
         .rst             (cpu_rst),
         .ex_mem_valid_i  (ex_mem_valid),
+        .request_enable_i (!trap_kill_younger),
+        .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
@@ -465,7 +485,19 @@ module myCPU(
         .perip_wen_o     (mem_perip_wen),
         .perip_wea_o     (perip_be),
         .perip_rdata_i   (perip_rdata),
-        .dram_rdata_i    (dram_rdata),
+        .dram_req_valid_o (dram_req_valid),
+        .dram_req_addr_o  (dram_req_addr),
+        .dram_req_write_o (dram_req_write),
+        .dram_req_wdata_o (dram_req_wdata),
+        .dram_req_be_o    (dram_req_be),
+        .dram_req_ready_i (dram_req_ready),
+        .dram_rsp_valid_i (dram_rsp_valid),
+        .dram_rsp_rdata_i (dram_rsp_rdata),
+        .dcache_load_hit_o   (dcache_load_hit),
+        .dcache_load_miss_o  (dcache_load_miss),
+        .dcache_store_hit_o  (dcache_store_hit),
+        .dcache_store_miss_o (dcache_store_miss),
+        .dcache_refill_wait_o(dcache_refill_wait),
         .mem_stall_o     (mem_stall_w)
     );
 
@@ -692,6 +724,15 @@ module myCPU(
         input byte store_same_prev_load_word
     );
 
+    import "DPI-C" function void dcache_stat_step(
+        input byte load_hit,
+        input byte load_miss,
+        input byte store_hit,
+        input byte store_miss,
+        input byte refill_wait,
+        input byte mmio_bypass
+    );
+
     wire stat_trap_flush       = trap_flush;
     wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
     wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
@@ -795,6 +836,12 @@ module myCPU(
 
     always_ff @(posedge cpu_clk) begin
         if (!cpu_rst) begin
+            // A refill that began before an asynchronous interrupt may finish,
+            // but a younger architectural store must never escape the kill.
+            assert (!(trap_kill_younger &&
+                      ((dram_req_valid && dram_req_write) || perip_wen)))
+                else $fatal(1, "Younger memory side effect escaped WB trap kill");
+
             stall_stat_step(
                 {7'b0, stat_raw_stall},
                 {7'b0, stat_load_wait_stall},
@@ -810,6 +857,15 @@ module myCPU(
                 {7'b0, stat_raw_stall && raw_stall_id_ex_csr},
                 {7'b0, stat_no_global_stall && raw_stall_id_ex_other},
                 {7'b0, stat_raw_stall && raw_stall_ex1_ex2_load}
+            );
+
+            dcache_stat_step(
+                {7'b0, dcache_load_hit && !mul_stall && !div_stall},
+                {7'b0, dcache_load_miss},
+                {7'b0, dcache_store_hit},
+                {7'b0, dcache_store_miss},
+                {7'b0, dcache_refill_wait},
+                {7'b0, stat_mem_event && stat_load_mmio}
             );
         end
     end

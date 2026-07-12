@@ -6,6 +6,8 @@ module mem_stage (
     input  wire        rst,
 
     input  logic       ex_mem_valid_i,
+    input  logic       request_enable_i,
+    input  logic       store_enable_i,
 
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
@@ -18,38 +20,54 @@ module mem_stage (
     output wire        perip_wen_o,
     output logic [3:0] perip_wea_o,
     input  wire [31:0] perip_rdata_i,
-    input  wire [31:0] dram_rdata_i,
+
+    output logic        dram_req_valid_o,
+    output logic [31:0] dram_req_addr_o,
+    output logic        dram_req_write_o,
+    output logic [31:0] dram_req_wdata_o,
+    output logic [3:0]  dram_req_be_o,
+    input  logic        dram_req_ready_i,
+    input  logic        dram_rsp_valid_i,
+    input  logic [31:0] dram_rsp_rdata_i,
+
+    output logic        dcache_load_hit_o,
+    output logic        dcache_load_miss_o,
+    output logic        dcache_store_hit_o,
+    output logic        dcache_store_miss_o,
+    output logic        dcache_refill_wait_o,
 
     output wire        mem_stall_o
 );
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
-    localparam logic [31:0] DRAM_ADDR_END   = 32'h8014_0000;
-    logic dram_load_wait_stall;
-    logic dram_load_waited_q;
-    assign dram_load_wait_stall = ctrl_i.load &&
-                                  ex_mem_valid_i &&
-                                  !ctrl_i.exc_valid &&
-                                  (perip_addr_o >= DRAM_ADDR_START) &&
-                                  (perip_addr_o < DRAM_ADDR_END) &&
-                                  !dram_load_waited_q;
+    logic dram_hit;
+    logic dcache_req_valid;
+    logic dcache_req_ready;
+    logic dcache_rsp_valid;
+    logic [31:0] dcache_rsp_rdata;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
 
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            dram_load_waited_q <= 1'b0;
-        end else if (dram_load_wait_stall) begin
-            dram_load_waited_q <= 1'b1;
-        end else begin
-            dram_load_waited_q <= 1'b0;
-        end
-    end
-
-    assign mem_stall_o = dram_load_wait_stall;
-
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
-    assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o && !ctrl_i.exc_valid;
+    // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
+    // Keeping this as an equality avoids two 32-bit comparators on the hit path.
+    assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
+    assign dcache_req_valid = ex_mem_valid_i &&
+                              !ctrl_i.exc_valid &&
+                              ((ctrl_i.load && request_enable_i) ||
+                               (ctrl_i.store && store_enable_i)) &&
+                              dram_hit;
+
+    assign mem_stall_o = dcache_req_valid &&
+                         (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
+
+    // DRAM writes are consumed by DCache.  The legacy peripheral bus only
+    // carries uncached IROM/CLINT/board-MMIO accesses.
+    assign perip_wen_o = ctrl_i.store &&
+                         ex_mem_valid_i &&
+                         store_enable_i &&
+                         !ctrl_i.exc_valid &&
+                         !dram_hit;
 
     always_comb begin
         perip_wea_o = 4'b0000;
@@ -79,7 +97,7 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.dram_rdata  = dram_rdata_i;
+    assign data_o.dram_rdata  = dcache_rsp_rdata;
     assign data_o.perip_rdata  = perip_rdata_i;
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
@@ -109,6 +127,34 @@ module mem_stage (
     assign ctrl_o.exc_valid  = ctrl_i.exc_valid;
     assign ctrl_o.exc_cause  = ctrl_i.exc_cause;
     assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
+
+    dcache u_dcache (
+        .clk                (clk),
+        .rst                (rst),
+        .cpu_req_valid_i    (dcache_req_valid),
+        .cpu_req_addr_i     (perip_addr_o),
+        .cpu_req_write_i    (ctrl_i.store),
+        .cpu_req_wdata_i    (perip_wdata_o),
+        .cpu_req_be_i       (perip_wea_o),
+        .cpu_rsp_ready_i    (store_enable_i),
+        .cpu_req_ready_o    (dcache_req_ready),
+        .cpu_rsp_valid_o    (dcache_rsp_valid),
+        .cpu_rsp_rdata_o    (dcache_rsp_rdata),
+        .busy_o             (),
+        .mem_req_valid_o    (dram_req_valid_o),
+        .mem_req_addr_o     (dram_req_addr_o),
+        .mem_req_write_o    (dram_req_write_o),
+        .mem_req_wdata_o    (dram_req_wdata_o),
+        .mem_req_be_o       (dram_req_be_o),
+        .mem_req_ready_i    (dram_req_ready_i),
+        .mem_rsp_valid_i    (dram_rsp_valid_i),
+        .mem_rsp_rdata_i    (dram_rsp_rdata_i),
+        .stat_load_hit_o    (dcache_load_hit_o),
+        .stat_load_miss_o   (dcache_load_miss_o),
+        .stat_store_hit_o   (dcache_store_hit_o),
+        .stat_store_miss_o  (dcache_store_miss_o),
+        .stat_refill_wait_o (dcache_refill_wait_o)
+    );
 
     `ifdef VERILATOR
     logic        mmio_load_pending;

@@ -20,7 +20,15 @@ module perip_bridge(
     input  logic         perip_wen          ,
     input  logic [3:0]   perip_be           ,
     output logic [31:0]  perip_rdata        ,
-    output logic [31:0]  dram_rdata_o       ,
+
+    input  logic         dram_req_valid     ,
+    input  logic [31:0]  dram_req_addr      ,
+    input  logic         dram_req_write     ,
+    input  logic [31:0]  dram_req_wdata     ,
+    input  logic [3:0]   dram_req_be        ,
+    output logic         dram_req_ready     ,
+    output logic         dram_rsp_valid     ,
+    output logic [31:0]  dram_rsp_rdata     ,
 
     input  logic [63:0]  virtual_sw_input   ,
     input  logic [7:0]   virtual_key_input  ,
@@ -34,8 +42,6 @@ module perip_bridge(
 );
     localparam IROM_ADDR_START = 32'h8000_0000;
     localparam IROM_ADDR_END   = 32'h8000_4000;
-    localparam DRAM_ADDR_START = 32'h8010_0000;
-    localparam DRAM_ADDR_END   = 32'h8014_0000;
 
     localparam SW0_ADDR  = 32'h8020_0000;
     localparam SW1_ADDR  = 32'h8020_0004;
@@ -49,7 +55,7 @@ module perip_bridge(
     localparam DATASET_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
 
     logic [31:0] LED;
-    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata, dram_rdata;
+    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
     logic [31:0] clint_rdata;
     logic        clint_hit;
     logic [39:0] seg_output;
@@ -114,13 +120,9 @@ module perip_bridge(
     // ============================================================
     logic cnt_enable_cpu;
     logic irom_hit;
-    logic dram_hit;
 
     assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
                       (perip_addr <  IROM_ADDR_END);
-
-    assign dram_hit = (perip_addr >= DRAM_ADDR_START) &&
-                    (perip_addr <  DRAM_ADDR_END);
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -169,17 +171,21 @@ module perip_bridge(
     assign seg_output[27] = 0;
     assign seg_output[37] = 0;
 
-    dram_driver dram_driver_inst (
-        .clk                (clk),
-        .perip_addr         (perip_addr[17:0]),
-        .perip_wdata        (perip_wdata),
-        .perip_be           (perip_be),
-        .dram_wen           (perip_wen & dram_hit),
-        .perip_rdata        (dram_rdata)
+    dram_backend dram_backend_inst (
+        .clk          (clk),
+        .rst          (rst),
+        .req_valid_i  (dram_req_valid),
+        .req_addr_i   (dram_req_addr),
+        .req_write_i  (dram_req_write),
+        .req_wdata_i  (dram_req_wdata),
+        .req_be_i     (dram_req_be),
+        .req_ready_o  (dram_req_ready),
+        .rsp_valid_o  (dram_rsp_valid),
+        .rsp_rdata_o  (dram_rsp_rdata)
     );
 
     IROM data_irom_inst (
-        .a   (perip_addr[13:2]),
+        .a   ({4'b0000, perip_addr[13:2]}),
         .spo (irom_rdata)
     );
 
@@ -215,16 +221,12 @@ module perip_bridge(
             perip_rdata = clint_rdata;
         end else if (irom_hit) begin
             perip_rdata = irom_rdata;
-        end else if (dram_hit) begin
-            perip_rdata = dram_rdata;
         end else if (perip_addr == CNT_ADDR) begin
             perip_rdata = cnt_rdata;
         end else begin
             perip_rdata = mmio_rdata;
         end
     end
-
-    assign dram_rdata_o = dram_rdata;
 
     assign virtual_led_output = LED;
     assign virtual_seg_output = seg_output;

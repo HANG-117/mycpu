@@ -29,21 +29,21 @@ module student_top#(
 
     // 外设 (Peripheral) 相关信号
     logic [31:0] perip_addr, perip_wdata, perip_rdata;
-    logic [31:0] dram_rdata;
     logic        perip_wen;
     logic [3:0]  perip_be;
+    logic        dram_req_valid;
+    logic [31:0] dram_req_addr;
+    logic        dram_req_write;
+    logic [31:0] dram_req_wdata;
+    logic [3:0]  dram_req_be;
+    logic        dram_req_ready;
+    logic        dram_rsp_valid;
+    logic [31:0] dram_rsp_rdata;
 
     logic        irq_soft;
     logic        irq_timer;
     logic        irq_ext;
     logic [31:0] bridge_virtual_led;
-    logic        cache_mem_req_q;
-    wire [13:0]  cache_mem_addr;   // 块首地址
-    wire         cache_mem_req;    // 读请求
-    wire         cache_mem_ready;  // 存储器就绪
-    wire [127:0] cache_mem_data;   // 128-bit 指令块
-    wire [127:0] irom_data_raw;
-    logic [127:0] irom_data_q;
     logic [31:0] pc_curr;
     logic [31:0] inst;
 
@@ -90,21 +90,18 @@ module student_top#(
         .perip_be    (perip_be),
         .perip_wdata (perip_wdata),
         .perip_rdata (perip_rdata),
-        .dram_rdata  (dram_rdata),
+        .dram_req_valid (dram_req_valid),
+        .dram_req_addr  (dram_req_addr),
+        .dram_req_write (dram_req_write),
+        .dram_req_wdata (dram_req_wdata),
+        .dram_req_be    (dram_req_be),
+        .dram_req_ready (dram_req_ready),
+        .dram_rsp_valid (dram_rsp_valid),
+        .dram_rsp_rdata (dram_rsp_rdata),
         .irq_soft_i  (irq_soft),
         .irq_timer_i (irq_timer),
         .irq_ext_i   (1'b0)
     );
-
-    always_ff @(posedge w_cpu_clk) begin
-        if (safe_cpu_rst) begin
-            cache_mem_req_q <= 1'b0;
-            irom_data_q     <= 128'd0;
-        end else begin
-            cache_mem_req_q <= cache_mem_req;
-            irom_data_q     <= irom_data_raw;
-        end
-    end
 
     // --- 外设桥接器 (perip_bridge) ---
     perip_bridge bridge_inst (
@@ -116,7 +113,14 @@ module student_top#(
         .perip_wen          (perip_wen),
         .perip_be           (perip_be),
         .perip_rdata        (perip_rdata),
-        .dram_rdata_o       (dram_rdata),
+        .dram_req_valid     (dram_req_valid),
+        .dram_req_addr      (dram_req_addr),
+        .dram_req_write     (dram_req_write),
+        .dram_req_wdata     (dram_req_wdata),
+        .dram_req_be        (dram_req_be),
+        .dram_req_ready     (dram_req_ready),
+        .dram_rsp_valid     (dram_rsp_valid),
+        .dram_rsp_rdata     (dram_rsp_rdata),
         .virtual_sw_input   (virtual_sw),
         .virtual_key_input  (virtual_key),
         .virtual_seg_output (virtual_seg),
@@ -127,7 +131,7 @@ module student_top#(
     );
 
     IROM u_irom(
-            .a(pc_curr[13:2]),
+            .a({4'b0000, pc_curr[13:2]}),
             .spo(inst)
         );
 `ifdef BOARD_DIAG_LED
@@ -139,9 +143,7 @@ module student_top#(
         end else begin
             board_diag_cnt <= board_diag_cnt + 26'd1;
 
-            if (cache_mem_req) begin
-                board_irom_req_seen <= 1'b1;
-            end
+            board_irom_req_seen <= 1'b1;
 
             if (perip_wen && perip_addr[31:12] == 20'h80200) begin
                 board_mmio_write_seen <= 1'b1;
@@ -161,9 +163,5 @@ module student_top#(
 `else
     assign virtual_led = bridge_virtual_led;
 `endif
-
-    assign cache_mem_data = irom_data_q;
-    assign cache_mem_ready = cache_mem_req_q;
-
 
 endmodule

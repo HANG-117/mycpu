@@ -104,6 +104,13 @@ static uint64_t load_pot_stride16 = 0;
 static uint64_t load_pot_same_stride = 0;
 static uint64_t load_pot_store_same_prev_load_word = 0;
 
+static uint64_t dcache_load_hit_total = 0;
+static uint64_t dcache_load_miss_total = 0;
+static uint64_t dcache_store_hit_total = 0;
+static uint64_t dcache_store_miss_total = 0;
+static uint64_t dcache_refill_wait_cycles = 0;
+static uint64_t dcache_mmio_bypass_total = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -209,6 +216,16 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " stride16=" << load_pot_stride16
               << " same_stride=" << load_pot_same_stride
               << " store_same_prev_load_word=" << load_pot_store_same_prev_load_word
+              << "\n";
+    const uint64_t dcache_load_total = dcache_load_hit_total + dcache_load_miss_total;
+    std::cout << "[DCACHE-STATS] load_hit=" << dcache_load_hit_total
+              << " load_miss=" << dcache_load_miss_total
+              << " load_hit_rate=" << ratio_or_zero(dcache_load_hit_total * 100,
+                                                       dcache_load_total)
+              << "% store_hit=" << dcache_store_hit_total
+              << " store_miss=" << dcache_store_miss_total
+              << " refill_wait_cycles=" << dcache_refill_wait_cycles
+              << " mmio_bypass=" << dcache_mmio_bypass_total
               << "\n";
     std::cout.unsetf(std::ios::floatfield);
 }
@@ -484,6 +501,21 @@ extern "C" void load_potential_stat_step(char load_event,
     if (stride16 != 0) load_pot_stride16++;
     if (same_stride != 0) load_pot_same_stride++;
     if (store_same_prev_load_word != 0) load_pot_store_same_prev_load_word++;
+}
+
+extern "C" void dcache_stat_step(char load_hit,
+                                  char load_miss,
+                                  char store_hit,
+                                  char store_miss,
+                                  char refill_wait,
+                                  char mmio_bypass)
+{
+    if (load_hit != 0) dcache_load_hit_total++;
+    if (load_miss != 0) dcache_load_miss_total++;
+    if (store_hit != 0) dcache_store_hit_total++;
+    if (store_miss != 0) dcache_store_miss_total++;
+    if (refill_wait != 0) dcache_refill_wait_cycles++;
+    if (mmio_bypass != 0) dcache_mmio_bypass_total++;
 }
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)

@@ -9,31 +9,37 @@ module miniSoc(
     logic [31:0] perip_rdata;
     logic        perip_wen;
     logic [3:0]  perip_be;
-    logic [11:0] inst_addr;
-
-    logic [31:0] dram_rdata;
+    logic        dram_req_valid;
+    logic [31:0] dram_req_addr;
+    logic        dram_req_write;
+    logic [31:0] dram_req_wdata;
+    logic [3:0]  dram_req_be;
+    logic        dram_req_ready;
+    logic        dram_rsp_valid;
+    logic [31:0] dram_rsp_rdata;
     logic [31:0] clint_rdata;
     logic        clint_hit;
     logic        irq_soft;
     logic        irq_timer;
 
-    wire [13:0]  cache_mem_addr;   // 块首地址
-    wire         cache_mem_req;    // 读请求
-    wire         cache_mem_ready;  // 存储器就绪
-    wire [127:0] cache_mem_data;   // 128-bit 指令块
     myCPU cpu_inst (
         .cpu_clk     (cpu_clk),
         .cpu_rst     (safe_cpu_rst),
-        .inst_mem_read_addr  (cache_mem_addr),
-        .inst_mem_read_req   (cache_mem_req),
-        .inst_mem_read_ready (cache_mem_ready),
-        .inst_mem_read_data  (cache_mem_data),
+        .pc          (pc),
+        .inst        (instr),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
         .perip_wdata (perip_wdata),
         .perip_rdata (perip_rdata),
-        .dram_rdata  (dram_rdata),
+        .dram_req_valid (dram_req_valid),
+        .dram_req_addr  (dram_req_addr),
+        .dram_req_write (dram_req_write),
+        .dram_req_wdata (dram_req_wdata),
+        .dram_req_be    (dram_req_be),
+        .dram_req_ready (dram_req_ready),
+        .dram_rsp_valid (dram_rsp_valid),
+        .dram_rsp_rdata (dram_rsp_rdata),
         .irq_soft_i  (irq_soft),
         .irq_timer_i (irq_timer),
         .irq_ext_i   (1'b0)
@@ -47,15 +53,17 @@ module miniSoc(
     end
 
 
-    // 仿真 miniSoc 原本把所有数据访存都交给 dram_driver。
-    // 第二阶段仅在访问 CLINT 地址时劫持到 clint_timer，避免破坏原有测试地址映射。
-    dram_driver dram_driver_inst (
-        .clk                (cpu_clk),
-        .perip_addr         (perip_addr[17:0]),
-        .perip_wdata        (perip_wdata),
-        .perip_be           (perip_be),
-        .dram_wen           (perip_wen && !clint_hit),
-        .perip_rdata        (dram_rdata)
+    dram_backend dram_backend_inst (
+        .clk          (cpu_clk),
+        .rst          (safe_cpu_rst),
+        .req_valid_i  (dram_req_valid),
+        .req_addr_i   (dram_req_addr),
+        .req_write_i  (dram_req_write),
+        .req_wdata_i  (dram_req_wdata),
+        .req_be_i     (dram_req_be),
+        .req_ready_o  (dram_req_ready),
+        .rsp_valid_o  (dram_rsp_valid),
+        .rsp_rdata_o  (dram_rsp_rdata)
     );
 
     clint_timer clint_timer_inst (
@@ -71,14 +79,11 @@ module miniSoc(
         .mtip_o       (irq_timer)
     );
 
-    assign perip_rdata = clint_hit ? clint_rdata : dram_rdata;
+    assign perip_rdata = clint_hit ? clint_rdata : 32'd0;
 
-    assign cache_mem_ready = 1'b1; // 仿真暂设为 1，代表存储器无延迟
-
-    // 假设你重新生成了一个 128-bit 宽度的 IROM
-    IROM_128bit IROM_inst (
-        .a                  (cache_mem_addr[13:4]), // 块地址
-        .spo                (cache_mem_data)        // 输出 128 位数据
+    IROM IROM_inst (
+        .a   ({4'b0000, pc[13:2]}),
+        .spo (instr)
     );
 
 endmodule
