@@ -5,6 +5,9 @@ module mem_wb_reg (
     input  wire        rst,
     input  wire        stall_i,
     input  wire        flush_i,
+    // WB 已在本拍退休当前 token。即使上游 MEM 因 miss 停住，也必须
+    // 清除 valid，防止 CSR/寄存器堆在后续周期重复提交同一条指令。
+    input  wire        consume_i,
     
     // ==========================================
     // 独立控制信号 (护照)
@@ -50,6 +53,8 @@ module mem_wb_reg (
                 valid_o <= 1'b0;
             end else if (!stall_i) begin
                 valid_o <= valid_i;
+            end else if (consume_i) begin
+                valid_o <= 1'b0;
             end
         end
     end

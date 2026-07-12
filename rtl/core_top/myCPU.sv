@@ -191,9 +191,10 @@ module myCPU(
     // 提交 / 退休
     // ============================================================
     logic commit_en;
-    logic commit_stall;
-    assign commit_stall = mem_stall_w || mul_stall || div_stall;
-    assign commit_en    = mem_wb_valid && !commit_stall;
+    // MEM/WB 现在是可消费 token：较老的 WB 指令不必等待较年轻的
+    // DCache miss / MUL / DIV。mem_wb_reg 在 consume 后清 valid，
+    // 因此不会重复提交。
+    assign commit_en    = mem_wb_valid;
     assign lsu_stall_w  = mem_stall_w;
     
     // ============================================================
@@ -559,6 +560,7 @@ module myCPU(
         .rst                         (cpu_rst),
         .stall_i                     (mem_wb_hold),
         .flush_i                     (mem_wb_flush),
+        .consume_i                   (commit_en),
         .valid_i                     (ex_mem_valid),
         .valid_o                     (mem_wb_valid),
         .data_i                      (mem_data),
@@ -589,7 +591,7 @@ module myCPU(
         .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
         .mem_size_i       (mem_wb_ctrl.mem_size),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
-        .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid && !commit_stall),
+        .mem_wb_valid_i   (commit_en && !mem_wb_ctrl.exc_valid),
 
         .reg_rd_addr_o    (wb_rd_addr),
         .reg_rd_wen_o     (wb_rd_wen),
@@ -757,7 +759,7 @@ module myCPU(
     wire        stat_mem_event   = ex_mem_valid &&
                                    (ex_mem_ctrl.load || ex_mem_ctrl.store) &&
                                    !ex_mem_ctrl.exc_valid &&
-                                   !commit_stall;
+                                   !mem_stall_w;
     wire        stat_load_event  = stat_mem_event && ex_mem_ctrl.load;
     wire        stat_store_event = stat_mem_event && ex_mem_ctrl.store;
     wire [31:0] stat_mem_addr    = ex_mem_data.alu_result & 32'hffff_fffc;
