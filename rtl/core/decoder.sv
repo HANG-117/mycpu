@@ -26,6 +26,8 @@ module decoder(
     output [2:0]                 wb_sel_o,
     output logic                 alu_rs1_sel_o,
     output logic                 alu_rs2_sel_o,
+    output logic                 rs1_used_o,
+    output logic                 rs2_used_o,
 
     // CSR / SYSTEM
     output logic                 csr_o,
@@ -228,6 +230,29 @@ module decoder(
     assign div_o        = is_div || is_divu || is_rem || is_remu;
     assign div_signed_o = is_div || is_rem;
     assign div_rem_o    = is_rem || is_remu;
+
+    wire is_recognized_i_alu = is_addi || is_slli || is_slti || is_sltiu ||
+                               is_xori || is_srli || is_srai || is_ori  ||
+                               is_andi;
+    wire is_recognized_r_alu = is_add  || is_sub  || is_sll  || is_slt  ||
+                               is_sltu || is_xor  || is_srl  || is_sra  ||
+                               is_or   || is_and;
+
+    assign rs1_used_o = is_recognized_i_alu ||
+                        is_recognized_r_alu ||
+                        load_o ||
+                        store_o ||
+                        branch_o ||
+                        is_jalr ||
+                        mul_o ||
+                        div_o ||
+                        (is_csr_instr && !csr_imm_o);
+
+    assign rs2_used_o = is_recognized_r_alu ||
+                        store_o ||
+                        branch_o ||
+                        mul_o ||
+                        div_o;
 
     wire legal_instr = rd_valid_o ||
                        store_o ||

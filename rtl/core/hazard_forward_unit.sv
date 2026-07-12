@@ -3,10 +3,14 @@ module hazard_forward_unit
 (
     input  logic [4:0] IF_ID_rs1,
     input  logic [4:0] IF_ID_rs2,
+    input  logic       IF_ID_rs1_used,
+    input  logic       IF_ID_rs2_used,
 
     input  logic [4:0] ID_EX_rs1,
     input  logic [4:0] ID_EX_rs2,
     input  logic [4:0] ID_EX_rd,
+    input  logic       ID_EX_rs1_used,
+    input  logic       ID_EX_rs2_used,
 
     input  logic [4:0] EX1_EX2_rd,
     input  logic [4:0] EX_MEM_rd,
@@ -73,6 +77,7 @@ module hazard_forward_unit
             !EX1_EX2_Div &&
             !EX1_EX2_Csr &&
             (EX1_EX2_rd != 5'b0) &&
+            ID_EX_rs1_used &&
             (EX1_EX2_rd == ID_EX_rs1)) begin
 
             fwd_ctrl_o.ForwardA = 2'b11;
@@ -82,6 +87,7 @@ module hazard_forward_unit
             EX_MEM_RegWrite &&
             !EX_MEM_MemRead &&
             (EX_MEM_rd != 5'b0) &&
+            ID_EX_rs1_used &&
             (EX_MEM_rd == ID_EX_rs1)) begin
 
             fwd_ctrl_o.ForwardA = 2'b10;
@@ -90,6 +96,7 @@ module hazard_forward_unit
                      ID_EX_Valid &&
                      MEM_WB_RegWrite &&
                      (MEM_WB_rd != 5'b0) &&
+                     ID_EX_rs1_used &&
                      (MEM_WB_rd == ID_EX_rs1)) begin
 
             fwd_ctrl_o.ForwardA = 2'b01;
@@ -104,6 +111,7 @@ module hazard_forward_unit
             !EX1_EX2_Div &&
             !EX1_EX2_Csr &&
             (EX1_EX2_rd != 5'b0) &&
+            ID_EX_rs2_used &&
             (EX1_EX2_rd == ID_EX_rs2)) begin
 
             fwd_ctrl_o.ForwardB = 2'b11;
@@ -113,6 +121,7 @@ module hazard_forward_unit
             EX_MEM_RegWrite &&
             !EX_MEM_MemRead &&
             (EX_MEM_rd != 5'b0) &&
+            ID_EX_rs2_used &&
             (EX_MEM_rd == ID_EX_rs2)) begin
 
             fwd_ctrl_o.ForwardB = 2'b10;
@@ -121,6 +130,7 @@ module hazard_forward_unit
                      ID_EX_Valid &&
                      MEM_WB_RegWrite &&
                      (MEM_WB_rd != 5'b0) &&
+                     ID_EX_rs2_used &&
                      (MEM_WB_rd == ID_EX_rs2)) begin
 
             fwd_ctrl_o.ForwardB = 2'b01;
@@ -153,7 +163,8 @@ module hazard_forward_unit
             ID_EX_Valid &&
             ID_EX_RegWrite &&
             (ID_EX_rd != 5'b0) &&
-            ((ID_EX_rd == IF_ID_rs1) || (ID_EX_rd == IF_ID_rs2))) begin
+            ((IF_ID_rs1_used && (ID_EX_rd == IF_ID_rs1)) ||
+             (IF_ID_rs2_used && (ID_EX_rd == IF_ID_rs2)))) begin
 
             dep_if_id_id_ex = 1'b1;
         end
@@ -167,7 +178,8 @@ module hazard_forward_unit
             EX1_EX2_RegWrite &&
             EX1_EX2_MemRead &&
             (EX1_EX2_rd != 5'b0) &&
-            ((EX1_EX2_rd == IF_ID_rs1) || (EX1_EX2_rd == IF_ID_rs2))) begin
+            ((IF_ID_rs1_used && (EX1_EX2_rd == IF_ID_rs1)) ||
+             (IF_ID_rs2_used && (EX1_EX2_rd == IF_ID_rs2)))) begin
 
             dep_if_id_ex1_ex2_load = 1'b1;
         end

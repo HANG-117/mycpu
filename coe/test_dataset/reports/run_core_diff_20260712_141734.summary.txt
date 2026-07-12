@@ -1,16 +1,16 @@
 ====================================================
  Official Dataset Core Difftest Report
 ====================================================
-Date              : Sun Jul 12 13:52:07 CST 2026
+Date              : Sun Jul 12 14:22:59 CST 2026
 Mode              : core_diff
 Spike difftest    : enabled
 Dataset flat MMIO : enabled
-Elapsed seconds   : 313
+Elapsed seconds   : 325
 Exit code         : 0
 Max cycles        : 5000000000
 Progress interval : 10000000
 History size      : 200
-Log file          : coe/test_dataset/reports/run_core_diff_20260712_134654.log
+Log file          : coe/test_dataset/reports/run_core_diff_20260712_141734.log
 
 -------------------- Result ------------------------
 RESULT            : PASSED

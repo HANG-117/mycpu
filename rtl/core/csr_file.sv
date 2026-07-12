@@ -186,7 +186,7 @@ module csr_file import cpu_csr_pkg::*; (
         end
     end
 
-    always_ff @(posedge clk or posedge rst) begin
+    always_ff @(posedge clk) begin
         if (rst) begin
             mstatus  <= 32'b0;
             mie      <= 32'b0;

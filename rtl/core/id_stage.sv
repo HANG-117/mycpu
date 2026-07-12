@@ -38,6 +38,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic [2:0]  dec_wb_sel;
     logic        dec_alu_rs1_sel;
     logic        dec_alu_rs2_sel;
+    logic        dec_rs1_used;
+    logic        dec_rs2_used;
 
     logic        dec_csr;
     logic [2:0]  dec_csr_op;
@@ -76,6 +78,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .wb_sel_o          (dec_wb_sel),
         .alu_rs1_sel_o     (dec_alu_rs1_sel),
         .alu_rs2_sel_o     (dec_alu_rs2_sel),
+        .rs1_used_o        (dec_rs1_used),
+        .rs2_used_o        (dec_rs2_used),
 
         .csr_o             (dec_csr),
         .csr_op_o          (dec_csr_op),
@@ -150,6 +154,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.wb_sel          = dec_wb_sel;
         id_ctrl_o.alu_rs1_sel     = dec_alu_rs1_sel;
         id_ctrl_o.alu_rs2_sel     = dec_alu_rs2_sel;
+        id_ctrl_o.rs1_used        = dec_rs1_used;
+        id_ctrl_o.rs2_used        = dec_rs2_used;
 
         id_ctrl_o.br_type         = data_i.instr[14:12];
         id_ctrl_o.pred_taken      = if_id_pred_taken_i;

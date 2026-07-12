@@ -3,7 +3,9 @@ module control
     import cpu_ex_pkg::*;
 (
     input  [4:0] IF_ID_rs1, IF_ID_rs2,
+    input        IF_ID_rs1_used, IF_ID_rs2_used,
     input  [4:0] ID_EX_rs1, ID_EX_rs2,
+    input        ID_EX_rs1_used, ID_EX_rs2_used,
     input  [4:0] ID_EX_rd, EX_MEM_rd, MEM_WB_rd,
 
     input  ID_EX_MemRead,
@@ -70,10 +72,14 @@ module control
     hazard_forward_unit u_hfu (
         .IF_ID_rs1        (IF_ID_rs1),
         .IF_ID_rs2        (IF_ID_rs2),
+        .IF_ID_rs1_used   (IF_ID_rs1_used),
+        .IF_ID_rs2_used   (IF_ID_rs2_used),
 
         .ID_EX_rs1        (ID_EX_rs1),
         .ID_EX_rs2        (ID_EX_rs2),
         .ID_EX_rd         (ID_EX_rd),
+        .ID_EX_rs1_used   (ID_EX_rs1_used),
+        .ID_EX_rs2_used   (ID_EX_rs2_used),
 
         .EX_MEM_rd        (EX_MEM_rd),
         .MEM_WB_rd        (MEM_WB_rd),
@@ -158,7 +164,18 @@ module control
             EX1_EX2_hold = 1'b0;
             EX_MEM_hold = 1'b0;
             MEM_WB_hold = 1'b0;
-        end else if (lsu_stall || div_stall || mul_stall) begin
+        end else if (lsu_stall) begin
+            PC_hold      = 1'b1;
+            IF_ID_hold   = 1'b1;
+            ID_EX_hold   = 1'b1;
+            EX1_EX2_hold = 1'b1;
+            EX_MEM_hold  = 1'b1;
+            // LSU miss/request wait keeps EX/MEM and younger stages stable,
+            // but MEM/WB is allowed to drain.  This prevents the DCache
+            // address-derived mem_stall path from driving the wide MEM/WB
+            // register CE fanout.
+            MEM_WB_hold  = 1'b0;
+        end else if (div_stall || mul_stall) begin
             PC_hold      = 1'b1;
             IF_ID_hold   = 1'b1;
             ID_EX_hold   = 1'b1;

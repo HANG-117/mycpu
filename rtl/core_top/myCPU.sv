@@ -102,6 +102,9 @@ module myCPU(
     // ============================================================
     logic        if_pred_taken, if_id_pred_taken;
     logic [31:0] if_pred_target;
+    logic        bp_update_fired_q;
+    logic        bp_update_can;
+    logic        bp_update_fire;
 
     // ============================================================
     // 访存（MEM）停顿
@@ -149,7 +152,10 @@ module myCPU(
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
 
-    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict && !lsu_stall_w;
+    // A valid EX/MEM branch/jump cannot itself be waiting on the LSU.  Keeping
+    // lsu_stall_w out of this redirect qualifier avoids feeding the DCache
+    // address/stall path into branch recovery control.
+    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -188,9 +194,29 @@ module myCPU(
     // ============================================================
     logic commit_en;
     logic commit_stall;
+    logic wb_retired_q;
+    logic wb_commit_fire;
     assign commit_stall = mem_stall_w || mul_stall || div_stall;
     assign commit_en    = mem_wb_valid && !commit_stall;
     assign lsu_stall_w  = mem_stall_w;
+
+    // Architectural side effects belong to the MEM/WB payload, not to the
+    // younger LSU/MUL/DIV stall that may be holding the pipeline.  Fire once
+    // for the current MEM/WB instruction, then suppress repeats while the same
+    // payload is held.
+    assign wb_commit_fire = mem_wb_valid && !wb_retired_q;
+
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            wb_retired_q <= 1'b0;
+        end else if (mem_wb_flush) begin
+            wb_retired_q <= 1'b0;
+        end else if (!mem_wb_hold) begin
+            wb_retired_q <= 1'b0;
+        end else if (wb_commit_fire) begin
+            wb_retired_q <= 1'b1;
+        end
+    end
     
     // ============================================================
     // 中断返回 PC
@@ -210,6 +236,7 @@ module myCPU(
     logic [31:0] mtvec;
     logic [31:0] mepc;
     logic        irq_pending;
+    logic        irq_commit_ready;
     logic [31:0] irq_cause;
     logic        trap_kill_younger;
 
@@ -220,6 +247,29 @@ module myCPU(
                                (mem_wb_ctrl.exc_valid ||
                                 mem_wb_ctrl.sys_mret ||
                                 irq_pending);
+    assign irq_commit_ready = irq_pending && !commit_stall;
+
+    // Keep branch predictor update off the LSU stall/address path.  EX/MEM is
+    // held during global stalls, so remember when the currently held branch has
+    // already updated the predictor and only fire once for that payload.
+    assign bp_update_can = ex_mem_valid &&
+                           (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
+                           !mul_stall &&
+                           !div_stall &&
+                           !trap_kill_younger;
+    assign bp_update_fire = bp_update_can && !bp_update_fired_q;
+
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            bp_update_fired_q <= 1'b0;
+        end else if (trap_kill_younger || ex_mem_flush) begin
+            bp_update_fired_q <= 1'b0;
+        end else if (!ex_mem_hold) begin
+            bp_update_fired_q <= 1'b0;
+        end else if (bp_update_fire) begin
+            bp_update_fired_q <= 1'b1;
+        end
+    end
 
     logic        trap_enter;
     logic        trap_is_irq;
@@ -267,7 +317,7 @@ module myCPU(
         .csr_rdata_o    (csr_rdata_raw),
         .csr_illegal_o  (csr_illegal_raw),
 
-        .csr_we_i       (commit_en && mem_wb_ctrl.csr && mem_wb_ctrl.csr_write && !mem_wb_ctrl.exc_valid),
+        .csr_we_i       (wb_commit_fire && mem_wb_ctrl.csr && mem_wb_ctrl.csr_write && !mem_wb_ctrl.exc_valid),
         .csr_waddr_i    (mem_wb_data.csr_addr),
         .csr_wdata_i    (mem_wb_data.csr_wdata),
 
@@ -281,7 +331,7 @@ module myCPU(
 
         .mret_i         (trap_mret),
 
-        .commit_i       (commit_en && !mem_wb_ctrl.exc_valid && !mem_wb_ctrl.sys_mret),
+        .commit_i       (wb_commit_fire && !mem_wb_ctrl.exc_valid && !mem_wb_ctrl.sys_mret),
 
         .msip_i         (irq_soft_i),
         .mtip_i         (irq_timer_i),
@@ -294,7 +344,7 @@ module myCPU(
     );
 
     trap_ctrl u_trap_ctrl (
-        .commit_valid_i   (commit_en),
+        .commit_valid_i   (wb_commit_fire),
         .commit_pc_i      (mem_wb_data.pc),
         .commit_next_pc_i (commit_next_pc),
 
@@ -304,7 +354,7 @@ module myCPU(
 
         .sys_mret_i       (mem_wb_ctrl.sys_mret),
 
-        .irq_pending_i    (irq_pending),
+        .irq_pending_i    (irq_commit_ready),
         .irq_cause_i      (irq_cause),
 
         .mtvec_i          (mtvec),
@@ -508,7 +558,7 @@ module myCPU(
         .rst                         (cpu_rst),
         .stall_i                     (mem_wb_hold),
         .flush_i                     (mem_wb_flush),
-        .valid_i                     (ex_mem_valid),
+        .valid_i                     (ex_mem_valid && !mem_stall_w),
         .valid_o                     (mem_wb_valid),
         .data_i                      (mem_data),
         .ctrl_i                      (mem_ctrl),
@@ -538,7 +588,7 @@ module myCPU(
         .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
         .mem_size_i       (mem_wb_ctrl.mem_size),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
-        .mem_wb_valid_i   (mem_wb_valid && !mem_wb_ctrl.exc_valid && !commit_stall),
+        .mem_wb_valid_i   (wb_commit_fire && !mem_wb_ctrl.exc_valid),
 
         .reg_rd_addr_o    (wb_rd_addr),
         .reg_rd_wen_o     (wb_rd_wen),
@@ -571,12 +621,7 @@ module myCPU(
         .pred_target_o      (if_pred_target),
 
         .mem_pc_i           (ex_mem_data.pc),
-        .mem_is_branch_i    (ex_mem_valid &&
-                              (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                              !lsu_stall_w &&
-                              !mul_stall &&
-                              !div_stall &&
-                              !trap_flush),
+        .mem_is_branch_i    (bp_update_fire),
         .mem_is_jump_i      (ex_mem_ctrl.jump),
 
         .mem_actual_taken_i (ex_mem_data.actual_taken),
@@ -602,10 +647,14 @@ module myCPU(
     control u_control(
         .IF_ID_rs1       (id_data.rs1),
         .IF_ID_rs2       (id_data.rs2),
+        .IF_ID_rs1_used  (id_ctrl.rs1_used),
+        .IF_ID_rs2_used  (id_ctrl.rs2_used),
 
         .ID_EX_rs1       (id_ex_data.rs1),
         .ID_EX_rs2       (id_ex_data.rs2),
         .ID_EX_rd        (id_ex_data.rd),
+        .ID_EX_rs1_used  (id_ex_ctrl.rs1_used),
+        .ID_EX_rs2_used  (id_ex_ctrl.rs2_used),
 
         .EX_MEM_rd       (shadow_ex_mem_rd),
         .MEM_WB_rd       (shadow_mem_wb_rd),
@@ -849,7 +898,7 @@ module myCPU(
                 {7'b0, stat_div_wait_stall},
                 {7'b0, stat_branch_flush},
                 {7'b0, stat_trap_flush},
-                {7'b0, commit_en},
+                {7'b0, wb_commit_fire},
                 {7'b0, stat_raw_stall && raw_stall_id_ex},
                 {7'b0, stat_raw_stall && raw_stall_id_ex_load},
                 {7'b0, stat_raw_stall && raw_stall_id_ex_mul},
@@ -888,7 +937,7 @@ module myCPU(
     end
 
     always_ff @(posedge cpu_clk) begin
-        if (commit_en) begin
+        if (wb_commit_fire) begin
             // 官方数据集长程序会跑很多周期，不能每条提交记录都打印。
             // 运行数据集目标时传入 +quiet_commit，只保留 DPI-C 的稀疏进度/错误尾迹输出。
             if (!$test$plusargs("quiet_commit")) begin
@@ -925,7 +974,7 @@ module myCPU(
 `ifdef VIVADO_SIM_DEBUG
 
 always_ff @(posedge cpu_clk) begin
-    if (commit_en && !$test$plusargs("quiet_commit")) begin
+    if (wb_commit_fire && !$test$plusargs("quiet_commit")) begin
         $display(
             "[Commit] PC=0x%08x INST=0x%08x rd_wen=%0b rd=%0d wdata=0x%08x",
             mem_wb_data.pc,

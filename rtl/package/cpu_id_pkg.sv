@@ -39,6 +39,8 @@ package cpu_id_pkg;
         logic [2:0]  wb_sel;
         logic        alu_rs1_sel;
         logic        alu_rs2_sel;
+        logic        rs1_used;
+        logic        rs2_used;
         logic        pred_taken;
         logic        mul;
         logic        mul_rs1_sign;
