@@ -1,6 +1,5 @@
 module control
     import cpu_ctrl_pkg::*;
-    import cpu_ex_pkg::*;
 (
     input  [4:0] IF_ID_rs1, IF_ID_rs2,
     input  [4:0] ID_EX_rs1, ID_EX_rs2,
@@ -61,11 +60,18 @@ module control
     output logic raw_stall_ex1_ex2_load_o
 );
 
-    stall_ctrl_t stall_ctrl;
-    flush_ctrl_t base_flush;
-    flush_ctrl_t jump_flush;
-
+    logic decode_stall;
     logic jump_req;
+
+    // 相邻级握手：ready 从 MEM 向 IF 反向传播。
+    // 当前每级之间只有一个流水寄存器，没有额外的 skid buffer；因此任一
+    // 执行级不能前进时，其上游寄存器也必须保持。这仍是 ready/valid 协议，
+    // 只是 backpressure 会在同一个周期穿透整条流水线。
+    logic mem_ready;
+    logic ex2_ready;
+    logic ex1_ready;
+    logic id_ready;
+    logic if_ready;
 
     hazard_forward_unit u_hfu (
         .IF_ID_rs1        (IF_ID_rs1),
@@ -97,20 +103,13 @@ module control
 
         .MEM_WB_RegWrite      (MEM_WB_RegWrite),
 
-        .lsu_stall        (lsu_stall),
-
-        // 关键修改：
-        // ICache stall 不再进入 hazard_forward_unit，避免绕出复杂组合反馈。
-        .if_stall         (1'b0),
-
         .IF_ID_Valid      (IF_ID_Valid),
         .ID_EX_Valid      (ID_EX_Valid),
         .EX_MEM_Valid     (EX_MEM_Valid),
         .MEM_WB_Valid     (MEM_WB_Valid),
 
         .fwd_ctrl_o       (fwd_ctrl_o),
-        .stall_ctrl_o     (stall_ctrl),
-        .flush_ctrl_o     (base_flush),
+        .decode_stall_o   (decode_stall),
 
         .raw_stall_id_ex_o        (raw_stall_id_ex_o),
         .raw_stall_id_ex_load_o   (raw_stall_id_ex_load_o),
@@ -123,11 +122,18 @@ module control
 
     jump_unit u_ju (
         .EX_Mispredict_i  (redirect_mispredict_i),
-        .jump_req_o       (jump_req),
-        .jump_flush_o     (jump_flush)
+        .jump_req_o       (jump_req)
     );
 
     always_comb begin
+        // ready=1 代表本周期可以接收上游的新数据。先从最末端的 MEM
+        // 开始计算，再将反压逐级传回 IF。
+        mem_ready = !lsu_stall;
+        ex2_ready = mem_ready && !mul_stall && !div_stall;
+        ex1_ready = ex2_ready;
+        id_ready  = ex1_ready && !decode_stall;
+        if_ready  = id_ready && !if_stall;
+
         PC_hold      = 1'b0;
         IF_ID_hold   = 1'b0;
         ID_EX_hold   = 1'b0;
@@ -141,46 +147,23 @@ module control
         EX_MEM_flush  = 1'b0;
         MEM_WB_flush  = 1'b0;
 
-        // ========================================================
-        // Hold 优先级
-        //
-        // trap_flush
-        // > lsu/div/mul
-        // > branch redirect
-        // > load-use stall
-        // > if_stall
-        // ========================================================
-
         if (trap_flush) begin
-            PC_hold     = 1'b0;
-            IF_ID_hold  = 1'b0;
-            ID_EX_hold  = 1'b0;
-            EX1_EX2_hold = 1'b0;
-            EX_MEM_hold = 1'b0;
-            MEM_WB_hold = 1'b0;
-        end else if (lsu_stall || div_stall || mul_stall) begin
+            // redirect/flush 优先于所有反压
+        end else if (jump_req) begin
+            // redirect/flush 优先于所有反压
+        end else if (!ex1_ready) begin
+            // EX2 或 MEM 未 ready：反压沿寄存器链直接传回 PC。
             PC_hold      = 1'b1;
             IF_ID_hold   = 1'b1;
             ID_EX_hold   = 1'b1;
             EX1_EX2_hold = 1'b1;
             EX_MEM_hold  = 1'b1;
             MEM_WB_hold  = 1'b1;
-        end else if (jump_req) begin
-            PC_hold     = 1'b0;
-            IF_ID_hold  = 1'b0;
-            ID_EX_hold  = 1'b0;
-            EX1_EX2_hold = 1'b0;
-            EX_MEM_hold = 1'b0;
-            MEM_WB_hold = 1'b0;
-        end else if (stall_ctrl.PC_hold) begin
-            // load-use hazard 优先于 if_stall，不能误杀 IF/ID 里的 consumer
-            PC_hold      = stall_ctrl.PC_hold;
-            IF_ID_hold   = stall_ctrl.IF_ID_hold;
-            ID_EX_hold   = stall_ctrl.ID_EX_hold;
-            EX1_EX2_hold = stall_ctrl.ID_EX_hold;
-            EX_MEM_hold  = 1'b0;
-            MEM_WB_hold  = 1'b0;
-        end else if (if_stall) begin
+        end else if (decode_stall) begin
+            // ID 不能接收 consumer；IF/ID 保留 consumer，ID/EX 接收 bubble。
+            PC_hold    = 1'b1;
+            IF_ID_hold = 1'b1;
+        end else if (!if_ready) begin
             // ICache miss：PC 停住，IF/ID 插 bubble，后级继续流动
             PC_hold     = 1'b1;
             IF_ID_hold  = 1'b0;
@@ -190,22 +173,12 @@ module control
             MEM_WB_hold = 1'b0;
         end
 
-        // ========================================================
-        // Flush 优先级
-        // ========================================================
-
         if (trap_flush) begin
             IF_ID_flush  = 1'b1;
             ID_EX_flush  = 1'b1;
             EX1_EX2_flush = 1'b1;
             EX_MEM_flush = 1'b1;
             MEM_WB_flush = 1'b1;
-        end else if (lsu_stall || div_stall || mul_stall) begin
-            IF_ID_flush  = 1'b0;
-            ID_EX_flush  = 1'b0;
-            EX1_EX2_flush = 1'b0;
-            EX_MEM_flush = 1'b0;
-            MEM_WB_flush = 1'b0;
         end else if (jump_req) begin
             // 如果 redirect 已经改到 EX/MEM 后触发，这里需要 flush EX_MEM。
             // 如果你还没做 MEM 阶段 redirect，而仍是 EX redirect，
@@ -215,13 +188,11 @@ module control
             EX1_EX2_flush = 1'b1;
             EX_MEM_flush = 1'b1;
             MEM_WB_flush = 1'b0;
-        end else if (stall_ctrl.PC_hold) begin
-            IF_ID_flush  = base_flush.IF_ID_flush;
-            ID_EX_flush  = base_flush.ID_EX_flush;
-            EX1_EX2_flush = 1'b0;
-            EX_MEM_flush = base_flush.EX_MEM_flush;
-            MEM_WB_flush = 1'b0;
-        end else if (if_stall) begin
+        end else if (!ex1_ready) begin
+            // 下游反压期间不得制造或销毁气泡。
+        end else if (decode_stall) begin
+            ID_EX_flush = 1'b1;
+        end else if (!if_ready) begin
             IF_ID_flush  = 1'b1;
             ID_EX_flush  = 1'b0;
             EX1_EX2_flush = 1'b0;

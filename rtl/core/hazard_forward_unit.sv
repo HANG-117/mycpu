@@ -29,9 +29,6 @@ module hazard_forward_unit
 
     input  logic MEM_WB_RegWrite,
 
-    input  logic lsu_stall,
-    input  logic if_stall,
-
     input  logic IF_ID_Valid,
     input  logic ID_EX_Valid,
     input  logic EX1_EX2_Valid,
@@ -39,8 +36,10 @@ module hazard_forward_unit
     input  logic MEM_WB_Valid,
 
     output fwd_ctrl_t   fwd_ctrl_o,
-    output stall_ctrl_t stall_ctrl_o,
-    output flush_ctrl_t flush_ctrl_o,
+    // ID 级不能向 ID/EX 发送下一条指令。由 control 的相邻级
+    // ready/valid 握手将该反压传回 IF，而不是在这里生成整条流水线的
+    // hold/flush 向量。
+    output logic        decode_stall_o,
 
     output logic raw_stall_id_ex_o,
     output logic raw_stall_id_ex_load_o,
@@ -182,44 +181,9 @@ module hazard_forward_unit
     assign raw_stall_ex1_ex2_load_o   = dep_if_id_ex1_ex2_load;
 
 
-    always_comb begin
-        stall_ctrl_o = '0;
-        flush_ctrl_o = '0;
-
-        // 如果 control.sv 已经单独处理 if_stall，
-        // 并且实例化时 .if_stall(1'b0)，这个分支不会生效。
-        if (if_stall) begin
-            stall_ctrl_o.PC_hold     = 1'b1;
-            stall_ctrl_o.IF_ID_hold  = 1'b1;
-            stall_ctrl_o.ID_EX_hold  = 1'b0;
-            stall_ctrl_o.EX1_EX2_hold = 1'b0;
-            stall_ctrl_o.EX_MEM_hold = 1'b0;
-            stall_ctrl_o.MEM_WB_hold = 1'b0;
-
-            flush_ctrl_o.IF_ID_flush   = 1'b0;
-            flush_ctrl_o.ID_EX_flush   = 1'b1;
-            flush_ctrl_o.EX1_EX2_flush = 1'b0;
-            flush_ctrl_o.EX_MEM_flush  = 1'b0;
-            flush_ctrl_o.MEM_WB_flush  = 1'b0;
-
-        end else if (dep_if_id_id_ex_unforwardable || dep_if_id_ex1_ex2_load) begin
-            // PC 停住，IF/ID 保持 consumer
-            stall_ctrl_o.PC_hold     = 1'b1;
-            stall_ctrl_o.IF_ID_hold  = 1'b1;
-
-            // ID/EX 不 hold，而是 flush 插 bubble
-            stall_ctrl_o.ID_EX_hold   = 1'b0;
-            stall_ctrl_o.EX1_EX2_hold = 1'b0;
-            stall_ctrl_o.EX_MEM_hold  = 1'b0;
-            stall_ctrl_o.MEM_WB_hold  = 1'b0;
-
-            // 只 flush ID/EX
-            flush_ctrl_o.IF_ID_flush   = 1'b0;
-            flush_ctrl_o.ID_EX_flush   = 1'b1;
-            flush_ctrl_o.EX1_EX2_flush = 1'b0;
-            flush_ctrl_o.EX_MEM_flush  = 1'b0;
-            flush_ctrl_o.MEM_WB_flush  = 1'b0;
-        end
-    end
+    // 这只是 ID -> IF 的局部反压请求。插入 bubble 和各级寄存器
+    // 是否可写由 control.sv 的 ready 链统一决定。
+    assign decode_stall_o = dep_if_id_id_ex_unforwardable ||
+                            dep_if_id_ex1_ex2_load;
 
 endmodule
