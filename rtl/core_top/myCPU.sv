@@ -162,6 +162,10 @@ module myCPU(
     // 转发
     // ============================================================
     fwd_ctrl_t fwd_ctrl;
+    logic        mem_load_fwd_valid;
+    logic [31:0] mem_load_fwd_data;
+    logic        ex1_ex2_load_forwardable;
+    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
 
     logic mul_stall;
     logic div_stall;
@@ -436,17 +440,24 @@ module myCPU(
     );
 
     id_ex_reg u_id_ex_reg(
-        .clk                  (cpu_clk),
-        .rst                  (cpu_rst),
-        .stall_i              (id_ex_hold),
-        .flush_i              (id_ex_flush),
-        .valid_i              (if_id_valid),
-        .id_data_i            (id_data),
-        .id_ctrl_i            (id_ctrl),
-        .valid_o              (id_ex_valid),
-        .id_ex_data_o         (id_ex_data),
-        .id_ex_ctrl_o         (id_ex_ctrl)
-    );
+    .clk                  (cpu_clk),
+    .rst                  (cpu_rst),
+    .stall_i              (id_ex_hold),
+    .flush_i              (id_ex_flush),
+    .valid_i              (if_id_valid),
+
+    .id_data_i            (id_data),
+    .id_ctrl_i            (id_ctrl),
+
+    // ID/EX hold 期间保存已经退休的 WB 值
+    .wb_refresh_valid_i   (wb_rd_wen),
+    .wb_refresh_rd_i      (wb_rd_addr),
+    .wb_refresh_data_i    (wb_rd_wdata),
+
+    .valid_o              (id_ex_valid),
+    .id_ex_data_o         (id_ex_data),
+    .id_ex_ctrl_o         (id_ex_ctrl)
+);
 
     // ============================================================
     // 执行（EX）
@@ -460,6 +471,7 @@ module myCPU(
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
+        .mem_load_fwd_data_i (mem_load_fwd_data),
         .wb_wdata_i        (wb_rd_wdata),
 
         .data_o            (ex1_data),
@@ -499,6 +511,12 @@ module myCPU(
         .data_o        (ex_data),
         .ctrl_o        (ex_ctrl)
     );
+
+    assign ex1_ex2_load_forwardable =
+        ex1_ex2_valid &&
+        ex1_ex2_ctrl.load &&
+        !ex_ctrl.exc_valid &&
+        (ex_data.alu_result[31:18] == DRAM_ADDR_START[31:18]);
 
     ex_mem_reg u_ex_mem_reg (
         .clk       (cpu_clk),
@@ -549,6 +567,8 @@ module myCPU(
         .dcache_store_hit_o  (dcache_store_hit),
         .dcache_store_miss_o (dcache_store_miss),
         .dcache_refill_wait_o(dcache_refill_wait),
+        .load_fwd_valid_o (mem_load_fwd_valid),
+        .load_fwd_data_o  (mem_load_fwd_data),
         .mem_stall_o     (mem_stall_w)
     );
 
@@ -673,9 +693,11 @@ module myCPU(
         .EX1_EX2_Div         (ex1_ex2_ctrl.div),
         .EX1_EX2_Csr         (ex1_ex2_ctrl.csr),
         .EX1_EX2_Valid       (ex1_ex2_valid),
+        .EX1_EX2_LoadForwardable (ex1_ex2_load_forwardable),
 
         .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),
         .EX_MEM_MemRead      (ex_mem_ctrl.load),
+        .EX_MEM_LoadForwardValid (mem_load_fwd_valid),
 
         .MEM_WB_RegWrite     (mem_wb_ctrl.rd_valid),
 

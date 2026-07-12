@@ -1,8 +1,14 @@
 package cpu_ctrl_pkg;
 
+    localparam logic [2:0] FWD_NONE     = 3'b000;
+    localparam logic [2:0] FWD_MEM_WB   = 3'b001;
+    localparam logic [2:0] FWD_EX_MEM   = 3'b010;
+    localparam logic [2:0] FWD_EX2      = 3'b011;
+    localparam logic [2:0] FWD_MEM_LOAD = 3'b100;
+
     typedef struct packed {
-        logic [1:0] ForwardA;
-        logic [1:0] ForwardB;
+        logic [2:0] ForwardA;
+        logic [2:0] ForwardB;
     } fwd_ctrl_t;
 
     typedef struct packed {

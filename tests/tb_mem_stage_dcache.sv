@@ -32,6 +32,8 @@ module tb_mem_stage_dcache;
     logic dram_req_ready;
     logic dram_rsp_valid;
     logic [31:0] dram_rsp_rdata;
+    logic load_fwd_valid;
+    logic [31:0] load_fwd_data;
     wire mem_stall;
 
     mem_stage dut (
@@ -57,6 +59,8 @@ module tb_mem_stage_dcache;
         .dcache_load_hit_o(), .dcache_load_miss_o(),
         .dcache_store_hit_o(), .dcache_store_miss_o(),
         .dcache_refill_wait_o(),
+        .load_fwd_valid_o(load_fwd_valid),
+        .load_fwd_data_o(load_fwd_data),
         .mem_stall_o(mem_stall)
     );
 
@@ -113,6 +117,8 @@ module tb_mem_stage_dcache;
         while (mem_stall) @(negedge clk);
         if (data_o.dram_rdata !== 32'h1234_5678)
             $fatal(1, "cold load returned %08x", data_o.dram_rdata);
+        if (!load_fwd_valid || load_fwd_data !== 32'h1234_5678)
+            $fatal(1, "cold load did not produce forward data");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         // The same trap candidate must suppress an uncached/MMIO store side
@@ -137,6 +143,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || data_o.dram_rdata !== 32'h1234_5678)
             $fatal(1, "cache hit was not zero-stall");
+        if (!load_fwd_valid || load_fwd_data !== 32'h1234_5678)
+            $fatal(1, "cache hit did not produce forward data");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -144,6 +152,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || dram_req_valid || data_o.perip_rdata !== 32'h1357_2468)
             $fatal(1, "MMIO load entered DCache or stalled");
+        if (load_fwd_valid)
+            $fatal(1, "MMIO load incorrectly produced DCache forward data");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -171,6 +181,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || data_o.dram_rdata !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit data was not visible to next load");
+        if (!load_fwd_valid || load_fwd_data !== 32'ha5a5_5a5a)
+            $fatal(1, "store-hit next load did not produce forward data");
 
         $display("[MEM-DCACHE-TB] PASS");
         $finish;

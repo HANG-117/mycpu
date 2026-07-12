@@ -11,6 +11,7 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
+    input  logic [31:0]  mem_load_fwd_data_i,
     input  logic [31:0]  wb_wdata_i,
 
     output ex1_ex2_data_t data_o,
@@ -66,16 +67,18 @@ module ex1_stage(
         ex_rs2_val = data_i.rs2_val;
 
         unique case (fwd_ctrl_i.ForwardA)
-            2'b11:   ex_rs1_val = ex2_forward_val;
-            2'b10:   ex_rs1_val = ex_mem_forward_val;
-            2'b01:   ex_rs1_val = wb_wdata_i;
+            FWD_EX2:      ex_rs1_val = ex2_forward_val;
+            FWD_EX_MEM:   ex_rs1_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: ex_rs1_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   ex_rs1_val = wb_wdata_i;
             default: ex_rs1_val = data_i.rs1_val;
         endcase
 
         unique case (fwd_ctrl_i.ForwardB)
-            2'b11:   ex_rs2_val = ex2_forward_val;
-            2'b10:   ex_rs2_val = ex_mem_forward_val;
-            2'b01:   ex_rs2_val = wb_wdata_i;
+            FWD_EX2:      ex_rs2_val = ex2_forward_val;
+            FWD_EX_MEM:   ex_rs2_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: ex_rs2_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   ex_rs2_val = wb_wdata_i;
             default: ex_rs2_val = data_i.rs2_val;
         endcase
     end

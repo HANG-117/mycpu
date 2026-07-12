@@ -36,6 +36,9 @@ module mem_stage (
     output logic        dcache_store_miss_o,
     output logic        dcache_refill_wait_o,
 
+    output logic        load_fwd_valid_o,
+    output logic [31:0] load_fwd_data_o,
+
     output wire        mem_stall_o
 );
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
@@ -44,6 +47,7 @@ module mem_stage (
     logic dcache_req_ready;
     logic dcache_rsp_valid;
     logic [31:0] dcache_rsp_rdata;
+    logic [31:0] dcache_load_result;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -60,6 +64,33 @@ module mem_stage (
 
     assign mem_stall_o = dcache_req_valid &&
                          (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
+
+    always_comb begin
+        logic [7:0]  byte_sel;
+        logic [15:0] half_sel;
+
+        unique case (addr_offset)
+            2'b00:   byte_sel = dcache_rsp_rdata[7:0];
+            2'b01:   byte_sel = dcache_rsp_rdata[15:8];
+            2'b10:   byte_sel = dcache_rsp_rdata[23:16];
+            default: byte_sel = dcache_rsp_rdata[31:24];
+        endcase
+
+        half_sel = addr_offset[1] ? dcache_rsp_rdata[31:16] : dcache_rsp_rdata[15:0];
+
+        unique case (ctrl_i.mem_size)
+            2'b00:   dcache_load_result = ctrl_i.mem_unsigned ? {24'b0, byte_sel} : {{24{byte_sel[7]}}, byte_sel};
+            2'b01:   dcache_load_result = ctrl_i.mem_unsigned ? {16'b0, half_sel} : {{16{half_sel[15]}}, half_sel};
+            default: dcache_load_result = dcache_rsp_rdata;
+        endcase
+    end
+
+    assign load_fwd_valid_o = ex_mem_valid_i &&
+                              ctrl_i.load &&
+                              !ctrl_i.exc_valid &&
+                              dram_hit &&
+                              dcache_rsp_valid;
+    assign load_fwd_data_o  = dcache_load_result;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.

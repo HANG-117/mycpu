@@ -102,7 +102,7 @@ CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache
+        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache test_mul
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -115,6 +115,11 @@ test_dcache:
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
 		tests/tb_mem_stage_dcache.sv
 	vvp mem_dcache_tb.vvp
+
+test_mul:
+	iverilog -g2012 -s tb_mul -o mul_tb.vvp \
+		$(RTL_DIR)/core/mul.sv tests/tb_mul.sv
+	vvp mul_tb.vvp
 
 all: build run
 
