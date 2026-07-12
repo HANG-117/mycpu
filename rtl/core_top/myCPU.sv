@@ -191,10 +191,11 @@ module myCPU(
     // 提交 / 退休
     // ============================================================
     logic commit_en;
+    logic mem_wb_commit_pending;
     // MEM/WB 现在是可消费 token：较老的 WB 指令不必等待较年轻的
     // DCache miss / MUL / DIV。mem_wb_reg 在 consume 后清 valid，
     // 因此不会重复提交。
-    assign commit_en    = mem_wb_valid;
+    assign commit_en    = mem_wb_commit_pending;
     assign lsu_stall_w  = mem_stall_w;
     
     // ============================================================
@@ -221,7 +222,7 @@ module myCPU(
     // Independent of commit_en/commit_stall/trap_flush: an older WB trap
     // candidate must suppress a younger MEM request without feeding the LSU
     // stall back into its own commit decision.
-    assign trap_kill_younger = mem_wb_valid &&
+    assign trap_kill_younger = commit_en &&
                                (mem_wb_ctrl.exc_valid ||
                                 mem_wb_ctrl.sys_mret ||
                                 irq_pending);
@@ -563,6 +564,7 @@ module myCPU(
         .consume_i                   (commit_en),
         .valid_i                     (ex_mem_valid),
         .valid_o                     (mem_wb_valid),
+        .commit_pending_o            (mem_wb_commit_pending),
         .data_i                      (mem_data),
         .ctrl_i                      (mem_ctrl),
         .data_o                      (mem_wb_data),

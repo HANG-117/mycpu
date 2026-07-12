@@ -14,6 +14,9 @@ module mem_wb_reg (
     // ==========================================
     input  wire        valid_i,          // 输入指令是否有效
     output logic       valid_o,          // 输出指令是否有效
+    // token 尚未退休。valid_o 在停顿期间保留，供 EX1 的 WB 前递使用；
+    // consume_i 仅关闭该 token 的一次性架构提交。
+    output logic       commit_pending_o,
 
     // ==========================================
     // 打包的输入 (来自 MEM 阶段)
@@ -32,9 +35,14 @@ module mem_wb_reg (
     
     (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
     (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
+    logic consumed_q;
+
+    assign commit_pending_o = valid_o && !consumed_q;
+
     always_ff @(posedge clk) begin 
         if (rst) begin
             valid_o <= 1'b0;
+            consumed_q <= 1'b0;
         end else begin
             // ------------------------------------------------
             // 路径 A：数据包和控制包，只受 stall 管控无脑流
@@ -51,10 +59,14 @@ module mem_wb_reg (
             // ------------------------------------------------
             if (flush_i) begin
                 valid_o <= 1'b0;
+                consumed_q <= 1'b0;
             end else if (!stall_i) begin
                 valid_o <= valid_i;
+                consumed_q <= 1'b0;
             end else if (consume_i) begin
-                valid_o <= 1'b0;
+                // 保留 data/ctrl/valid，直到上游能送来下一包；EX1 仍可
+                // 从该已提交结果前递，但 WBU/CSR 不会再次写入。
+                consumed_q <= 1'b1;
             end
         end
     end
