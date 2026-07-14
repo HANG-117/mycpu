@@ -92,7 +92,12 @@ module branch_predictor #(
         if_btb_hit &&
         (btb_is_jump[if_idx] || if_direction_taken);
 
-    assign pred_target_o = pred_taken_o ? btb_target[if_idx] : 32'h0000_0000;
+    // A target is meaningful whenever the BTB matches.  Do not gate this
+    // 32-bit path with pred_taken_o: pred_taken_o depends on the PHT/chooser
+    // chain and otherwise fans out to every target mux bit.  Correctness is
+    // unchanged: a predicted-taken branch always has if_btb_hit asserted;
+    // a not-taken prediction is already detected by the direction mismatch.
+    assign pred_target_o = if_btb_hit ? btb_target[if_idx] : 32'h0000_0000;
 
     wire mem_update_valid = mem_is_branch_i;
     wire mem_update_cond  = mem_update_valid && !mem_is_jump_i;

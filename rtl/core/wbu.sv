@@ -22,11 +22,12 @@ module wbu (
     logic [1:0]  addr_offset = wb_alu_result_i[1:0];
     logic        dram_load_hit;
 
-    localparam DRAM_ADDR_START = 32'h8010_0000;
-    localparam DRAM_ADDR_END   = 32'h8014_0000;
+    // DRAM is the aligned 256 KiB region [0x8010_0000, 0x8014_0000).
+    // Checking its common upper bits is equivalent to the former pair of
+    // 32-bit range comparators, while keeping the WB forwarding cone short.
+    localparam logic [13:0] DRAM_REGION = 14'h2004;
 
-    assign dram_load_hit = (wb_alu_result_i >= DRAM_ADDR_START) &&
-                           (wb_alu_result_i <  DRAM_ADDR_END);
+    assign dram_load_hit = (wb_alu_result_i[31:18] == DRAM_REGION);
     // === 1. 位选择（1级）===
     logic [7:0] byte_sel;
     always_comb begin

@@ -46,13 +46,17 @@ module dcache (
 
     state_t state_q;
 
-    logic [255:0] valid_q;
+    // A packed, resettable valid vector turns valid_q[cpu_index] into a
+    // 256:1 LUT mux.  Keep validity in a reset-free LUTRAM instead, then
+    // clear it one entry per cycle after reset before accepting requests.
+    (* ram_style = "distributed" *) logic valid_mem [0:255];
+    logic       cache_init_busy_q;
+    logic [7:0] cache_init_index_q;
     (* ram_style = "distributed" *) logic [5:0]  tag_mem   [0:255];
 
     // Keep every byte lane as an independent 256x8 asynchronous-read RAM.
-    // Xilinx distributed RAM has no reset port, so these arrays are written
-    // only from the reset-free block below.  valid_q is the sole validity
-    // guard after reset.
+    // Xilinx distributed RAM has no reset port, so all RAMs, including the
+    // valid table, are written only from the reset-free block below.
     (* ram_style = "distributed" *) logic [7:0] data_w0_b0 [0:255];
     (* ram_style = "distributed" *) logic [7:0] data_w0_b1 [0:255];
     (* ram_style = "distributed" *) logic [7:0] data_w0_b2 [0:255];
@@ -73,7 +77,8 @@ module dcache (
     wire [7:0] cpu_index = cpu_req_addr_i[11:4];
     wire [5:0] cpu_tag   = cpu_req_addr_i[17:12];
     wire [1:0] cpu_word  = cpu_req_addr_i[3:2];
-    wire       cpu_hit   = valid_q[cpu_index] && (tag_mem[cpu_index] == cpu_tag);
+    wire       cpu_hit   = !cache_init_busy_q && valid_mem[cpu_index] &&
+                            (tag_mem[cpu_index] == cpu_tag);
 
     wire [7:0] probe_index = probe_addr_i[11:4];
     wire [5:0] probe_tag   = probe_addr_i[17:12];
@@ -141,8 +146,9 @@ module dcache (
 
         // store 的数据阵列写入由 wr_cmd_valid_q 延后一拍完成；在当前
         // store 请求或待写入期间不能提前读，否则可能捕获旧 cache line。
-        probe_hit_o   = probe_valid_i && (state_q == S_IDLE) &&
-                        valid_q[probe_index] && (tag_mem[probe_index] == probe_tag);
+        probe_hit_o   = probe_valid_i && !cache_init_busy_q &&
+                        (state_q == S_IDLE) && valid_mem[probe_index] &&
+                        (tag_mem[probe_index] == probe_tag);
         unique case (probe_word)
             2'd0: probe_rdata_o = probe_data_word0;
             2'd1: probe_rdata_o = probe_data_word1;
@@ -160,6 +166,13 @@ module dcache (
             (cpu_index == probe_index) && (cpu_word == probe_word)) begin
             probe_rdata_o = apply_be(probe_rdata_o, cpu_req_wdata_i, cpu_req_be_i);
         end
+
+        // Never expose uninitialized LUTRAM contents while the reset sweep
+        // is in progress.  The core will hold a DCache request until ready.
+        if (cache_init_busy_q) begin
+            probe_hit_o   = 1'b0;
+            probe_rdata_o = 32'd0;
+        end
     end
 
     logic [31:0] miss_addr_q;
@@ -170,9 +183,12 @@ module dcache (
     logic [2:0]  response_count_q;
     logic [31:0] miss_word_data_q;
 
-    wire load_hit_req  = (state_q == S_IDLE) && cpu_req_valid_i && !cpu_req_write_i && cpu_hit;
-    wire load_miss_req = (state_q == S_IDLE) && cpu_req_valid_i && !cpu_req_write_i && !cpu_hit;
-    wire store_req     = (state_q == S_IDLE) && cpu_req_valid_i && cpu_req_write_i;
+    wire load_hit_req  = !cache_init_busy_q && (state_q == S_IDLE) &&
+                         cpu_req_valid_i && !cpu_req_write_i && cpu_hit;
+    wire load_miss_req = !cache_init_busy_q && (state_q == S_IDLE) &&
+                         cpu_req_valid_i && !cpu_req_write_i && !cpu_hit;
+    wire store_req     = !cache_init_busy_q && (state_q == S_IDLE) &&
+                         cpu_req_valid_i && cpu_req_write_i;
     wire store_fire    = store_req && mem_req_ready_i;
 
     always_comb begin
@@ -186,48 +202,50 @@ module dcache (
         mem_req_wdata_o = 32'd0;
         mem_req_be_o    = 4'd0;
 
-        case (state_q)
-            S_IDLE: begin
-                if (cpu_req_valid_i) begin
-                    if (cpu_req_write_i) begin
-                        mem_req_valid_o = 1'b1;
-                        mem_req_addr_o  = cpu_req_addr_i;
-                        mem_req_write_o = 1'b1;
-                        mem_req_wdata_o = cpu_req_wdata_i;
-                        mem_req_be_o    = cpu_req_be_i;
-                        cpu_req_ready_o = mem_req_ready_i;
-                    end else if (cpu_hit) begin
-                        cpu_req_ready_o = 1'b1;
-                        cpu_rsp_valid_o = 1'b1;
-                        cpu_rsp_rdata_o = cpu_hit_data;
+        if (!cache_init_busy_q) begin
+            case (state_q)
+                S_IDLE: begin
+                    if (cpu_req_valid_i) begin
+                        if (cpu_req_write_i) begin
+                            mem_req_valid_o = 1'b1;
+                            mem_req_addr_o  = cpu_req_addr_i;
+                            mem_req_write_o = 1'b1;
+                            mem_req_wdata_o = cpu_req_wdata_i;
+                            mem_req_be_o    = cpu_req_be_i;
+                            cpu_req_ready_o = mem_req_ready_i;
+                        end else if (cpu_hit) begin
+                            cpu_req_ready_o = 1'b1;
+                            cpu_rsp_valid_o = 1'b1;
+                            cpu_rsp_rdata_o = cpu_hit_data;
+                        end
                     end
                 end
-            end
 
-            S_REFILL: begin
-                if (issue_count_q < 3'd4) begin
-                    mem_req_valid_o = 1'b1;
-                    mem_req_addr_o  = {miss_addr_q[31:4], 4'b0000} +
-                                      {27'd0, issue_count_q, 2'b00};
-                    mem_req_write_o = 1'b0;
-                    mem_req_be_o    = 4'b0000;
+                S_REFILL: begin
+                    if (issue_count_q < 3'd4) begin
+                        mem_req_valid_o = 1'b1;
+                        mem_req_addr_o  = {miss_addr_q[31:4], 4'b0000} +
+                                          {27'd0, issue_count_q, 2'b00};
+                        mem_req_write_o = 1'b0;
+                        mem_req_be_o    = 4'b0000;
+                    end
                 end
-            end
 
-            S_RESP: begin
-                // Keep the response stable until the rest of the pipeline can
-                // advance; a younger MUL/DIV must not make us drop the data.
-                cpu_req_ready_o = 1'b1;
-                cpu_rsp_valid_o = 1'b1;
-                cpu_rsp_rdata_o = miss_word_data_q;
-            end
+                S_RESP: begin
+                    // Keep the response stable until the rest of the pipeline can
+                    // advance; a younger MUL/DIV must not make us drop the data.
+                    cpu_req_ready_o = 1'b1;
+                    cpu_rsp_valid_o = 1'b1;
+                    cpu_rsp_rdata_o = miss_word_data_q;
+                end
 
-            default: begin
-            end
-        endcase
+                default: begin
+                end
+            endcase
+        end
     end
 
-    assign busy_o = (state_q != S_IDLE);
+    assign busy_o = cache_init_busy_q || (state_q != S_IDLE);
 
     assign stat_load_hit_o  = load_hit_req && cpu_rsp_ready_i;
     assign stat_load_miss_o = load_miss_req;
@@ -247,6 +265,14 @@ module dcache (
     // No reset is allowed in this block.  This exact asynchronous-read /
     // synchronous-write form is required for LUTRAM inference on 7-series.
     always_ff @(posedge clk) begin
+        if (cache_init_busy_q) begin
+            valid_mem[cache_init_index_q] <= 1'b0;
+        end else if ((state_q == S_IDLE) && load_miss_req) begin
+            valid_mem[cpu_index] <= 1'b0;
+        end else if (state_q == S_REFILL_COMMIT) begin
+            valid_mem[miss_index_q] <= 1'b1;
+        end
+
         if (wr_cmd_valid_q) begin
             case (wr_cmd_word_q)
                 2'd0: begin
@@ -284,7 +310,8 @@ module dcache (
     always_ff @(posedge clk) begin
         if (rst) begin
             state_q          <= S_IDLE;
-            valid_q          <= 256'd0;
+            cache_init_busy_q <= 1'b1;
+            cache_init_index_q <= 8'd0;
             miss_addr_q      <= 32'd0;
             miss_index_q     <= 8'd0;
             miss_tag_q       <= 6'd0;
@@ -303,67 +330,74 @@ module dcache (
             wr_cmd_valid_q     <= 1'b0;
             wr_cmd_tag_valid_q <= 1'b0;
 
-            case (state_q)
-                S_IDLE: begin
-                    if (store_fire && cpu_hit) begin
-                        wr_cmd_valid_q <= 1'b1;
-                        wr_cmd_index_q <= cpu_index;
-                        wr_cmd_word_q  <= cpu_word;
-                        wr_cmd_data_q  <= cpu_req_wdata_i;
-                        wr_cmd_be_q    <= cpu_req_be_i;
-                    end
-
-                    if (load_miss_req) begin
-                        miss_addr_q      <= cpu_req_addr_i;
-                        miss_index_q     <= cpu_index;
-                        miss_tag_q       <= cpu_tag;
-                        miss_word_q      <= cpu_word;
-                        issue_count_q    <= 3'd0;
-                        response_count_q <= 3'd0;
-                        valid_q[cpu_index] <= 1'b0;
-                        state_q          <= S_REFILL;
-                    end
+            if (cache_init_busy_q) begin
+                if (cache_init_index_q == 8'hff) begin
+                    cache_init_busy_q  <= 1'b0;
+                    cache_init_index_q <= 8'd0;
+                end else begin
+                    cache_init_index_q <= cache_init_index_q + 8'd1;
                 end
-
-                S_REFILL: begin
-                    if (mem_req_valid_o && mem_req_ready_i) begin
-                        issue_count_q <= issue_count_q + 3'd1;
-                    end
-
-                    if (mem_rsp_valid_i) begin
-                        wr_cmd_valid_q <= 1'b1;
-                        wr_cmd_index_q <= miss_index_q;
-                        wr_cmd_word_q  <= response_count_q[1:0];
-                        wr_cmd_data_q  <= mem_rsp_rdata_i;
-                        wr_cmd_be_q    <= 4'b1111;
-
-                        if (response_count_q[1:0] == miss_word_q) begin
-                            miss_word_data_q <= mem_rsp_rdata_i;
+            end else begin
+                case (state_q)
+                    S_IDLE: begin
+                        if (store_fire && cpu_hit) begin
+                            wr_cmd_valid_q <= 1'b1;
+                            wr_cmd_index_q <= cpu_index;
+                            wr_cmd_word_q  <= cpu_word;
+                            wr_cmd_data_q  <= cpu_req_wdata_i;
+                            wr_cmd_be_q    <= cpu_req_be_i;
                         end
 
-                        if (response_count_q == 3'd3) begin
-                            wr_cmd_tag_valid_q <= 1'b1;
-                            wr_cmd_tag_q       <= miss_tag_q;
-                            state_q            <= S_REFILL_COMMIT;
-                        end else begin
-                            response_count_q <= response_count_q + 3'd1;
+                        if (load_miss_req) begin
+                            miss_addr_q      <= cpu_req_addr_i;
+                            miss_index_q     <= cpu_index;
+                            miss_tag_q       <= cpu_tag;
+                            miss_word_q      <= cpu_word;
+                            issue_count_q    <= 3'd0;
+                            response_count_q <= 3'd0;
+                            state_q          <= S_REFILL;
                         end
                     end
-                end
 
-                S_REFILL_COMMIT: begin
-                    valid_q[miss_index_q] <= 1'b1;
-                    state_q               <= S_RESP;
-                end
+                    S_REFILL: begin
+                        if (mem_req_valid_o && mem_req_ready_i) begin
+                            issue_count_q <= issue_count_q + 3'd1;
+                        end
 
-                S_RESP: begin
-                    if (cpu_rsp_ready_i) begin
-                        state_q <= S_IDLE;
+                        if (mem_rsp_valid_i) begin
+                            wr_cmd_valid_q <= 1'b1;
+                            wr_cmd_index_q <= miss_index_q;
+                            wr_cmd_word_q  <= response_count_q[1:0];
+                            wr_cmd_data_q  <= mem_rsp_rdata_i;
+                            wr_cmd_be_q    <= 4'b1111;
+
+                            if (response_count_q[1:0] == miss_word_q) begin
+                                miss_word_data_q <= mem_rsp_rdata_i;
+                            end
+
+                            if (response_count_q == 3'd3) begin
+                                wr_cmd_tag_valid_q <= 1'b1;
+                                wr_cmd_tag_q       <= miss_tag_q;
+                                state_q            <= S_REFILL_COMMIT;
+                            end else begin
+                                response_count_q <= response_count_q + 3'd1;
+                            end
+                        end
                     end
-                end
 
-                default: state_q <= S_IDLE;
-            endcase
+                    S_REFILL_COMMIT: begin
+                        state_q <= S_RESP;
+                    end
+
+                    S_RESP: begin
+                        if (cpu_rsp_ready_i) begin
+                            state_q <= S_IDLE;
+                        end
+                    end
+
+                    default: state_q <= S_IDLE;
+                endcase
+            end
         end
     end
 
