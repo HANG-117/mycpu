@@ -3,8 +3,9 @@ import cpu_mem_pkg::*;
 module mem_wb_reg (
     input  wire        clk,
     input  wire        rst,
-    input  wire        stall_i,
-    input  wire        flush_i,
+    input  wire        ex2_allowin_i,
+    input  wire        redirect_i,
+    input  wire        trap_flush_i,
     // WB 已在本拍退休当前 token。即使上游 MEM 因 miss 停住，也必须
     // 清除 valid，防止 CSR/寄存器堆在后续周期重复提交同一条指令。
     input  wire        consume_i,
@@ -36,8 +37,22 @@ module mem_wb_reg (
     (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
     (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
     logic consumed_q;
+    (* max_fanout = "32" *) logic mem_wb_update_en;
+    logic mem_wb_flush;
 
     assign commit_pending_o = valid_o && !consumed_q;
+
+    // MEM/WB has a private CE. A branch redirect opens this bank, matching
+    // the old hold behavior, but only a trap flushes the older WB token.
+    always_comb begin
+        mem_wb_update_en = ex2_allowin_i;
+        mem_wb_flush     = trap_flush_i;
+
+        if (redirect_i)
+            mem_wb_update_en = 1'b1;
+        if (trap_flush_i)
+            mem_wb_update_en = 1'b1;
+    end
 
     always_ff @(posedge clk) begin 
         if (rst) begin
@@ -45,9 +60,9 @@ module mem_wb_reg (
             consumed_q <= 1'b0;
         end else begin
             // ------------------------------------------------
-            // 路径 A：数据包和控制包，只受 stall 管控无脑流
+            // 路径 A：数据包和控制包，只受本级 update enable 管控
             // ------------------------------------------------
-            if (!stall_i) begin
+            if (mem_wb_update_en) begin
                 data_o  <= data_i;
                 ctrl_o  <= ctrl_i;
                 shadow_mem_wb_rd <= data_i.rd;
@@ -57,10 +72,10 @@ module mem_wb_reg (
             // ------------------------------------------------
             // 路径 B：Valid 标签，flush 一票否决撕掉标签
             // ------------------------------------------------
-            if (flush_i) begin
+            if (mem_wb_flush) begin
                 valid_o <= 1'b0;
                 consumed_q <= 1'b0;
-            end else if (!stall_i) begin
+            end else if (mem_wb_update_en) begin
                 valid_o <= valid_i;
                 consumed_q <= 1'b0;
             end else if (consume_i) begin

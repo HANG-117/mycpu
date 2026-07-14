@@ -66,8 +66,6 @@ module myCPU(
     ex1_ex2_ctrl_t ex1_ex2_ctrl;
 
     logic          ex1_ex2_valid;
-    logic          ex1_ex2_hold;
-    logic          ex1_ex2_flush;
 
     // ============================================================
     // 执行二到访存的流水寄存信号
@@ -93,8 +91,8 @@ module myCPU(
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
     logic pc_hold;
-    logic if_id_hold, id_ex_hold, ex_mem_hold, mem_wb_hold;
-    logic if_id_flush, id_ex_flush, ex_mem_flush, mem_wb_flush;
+    logic if_id_hold;
+    logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
     logic ex1_allowin;
@@ -419,8 +417,9 @@ module myCPU(
     id_ex_reg u_id_ex_reg(
         .clk                  (cpu_clk),
         .rst                  (cpu_rst),
-        .stall_i              (id_ex_hold),
-        .flush_i              (id_ex_flush),
+        .ex1_allowin_i        (ex1_allowin),
+        .redirect_i           (redirect_valid),
+        .trap_flush_i         (trap_flush),
         .valid_i              (id_issue_valid),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
@@ -454,11 +453,12 @@ module myCPU(
     );
 
     ex1_ex2_reg u_ex1_ex2_reg (
-        .clk     (cpu_clk),
-        .rst     (cpu_rst),
-        .stall_i (ex1_ex2_hold),
-        .flush_i (ex1_ex2_flush),
-        .valid_i (id_ex_valid),
+        .clk           (cpu_clk),
+        .rst           (cpu_rst),
+        .ex2_allowin_i (ex2_allowin),
+        .redirect_i    (redirect_valid),
+        .trap_flush_i  (trap_flush),
+        .valid_i       (id_ex_valid),
 
         .data_i  (ex1_data),
         .ctrl_i  (ex1_ctrl),
@@ -491,10 +491,11 @@ module myCPU(
     );
 
     ex_mem_reg u_ex_mem_reg (
-        .clk       (cpu_clk),
-        .rst       (cpu_rst),
-        .stall_i   (ex_mem_hold),
-        .flush_i   (ex_mem_flush),
+        .clk           (cpu_clk),
+        .rst           (cpu_rst),
+        .ex2_allowin_i (ex2_allowin),
+        .redirect_i    (redirect_valid),
+        .trap_flush_i  (trap_flush),
 
         .valid_i   (ex1_ex2_valid),
         .data_i    (ex_data),
@@ -559,8 +560,9 @@ module myCPU(
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
         .rst                         (cpu_rst),
-        .stall_i                     (mem_wb_hold),
-        .flush_i                     (mem_wb_flush),
+        .ex2_allowin_i               (ex2_allowin),
+        .redirect_i                  (redirect_valid),
+        .trap_flush_i                (trap_flush),
         .consume_i                   (commit_en),
         .valid_i                     (ex_mem_valid),
         .valid_o                     (mem_wb_valid),
@@ -655,20 +657,9 @@ module myCPU(
     assign if_stall_w   = 1'b0;
     assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
     assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;
-    assign id_ex_hold   = !ex1_allowin && !redirect_valid && !trap_flush;
-    assign ex1_ex2_hold = !ex2_allowin && !redirect_valid && !trap_flush;
-    // EX2 正在计算乘除法时，EX/MEM 中的旧包不能被 MEM/WB 重复采样；
-    // 因而最后两级也使用 EX2 的 allowin。等每级改为带消费确认的
-    // elastic buffer 后，MEM/WB 可以进一步独立前进。
-    assign ex_mem_hold  = !ex2_allowin && !redirect_valid && !trap_flush;
-    assign mem_wb_hold  = !ex2_allowin && !redirect_valid && !trap_flush;
-
-    // redirect/trap 只改变 valid 标签；RAW bubble 由 id_issue_valid_o 产生。
+    // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
+    // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
-    assign id_ex_flush   = redirect_valid || trap_flush;
-    assign ex1_ex2_flush = redirect_valid || trap_flush;
-    assign ex_mem_flush  = redirect_valid || trap_flush;
-    assign mem_wb_flush  = trap_flush;
 
     `ifdef ENABLE_DIFFTEST
     wire [31:0]if_pc = pc_curr;
