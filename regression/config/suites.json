@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "third_party_sources": {
+    "riscv-tests": {
+      "path": "cpu_tests/01_riscv-tests/riscv-tests-master",
+      "adapter": "existing_rv32ui_images",
+      "phase1": "enabled_via_tests_elf"
+    },
+    "riscv-arch-test": {
+      "path": "cpu_tests/02_riscv-arch-test/riscv-arch-test-act4",
+      "adapter": "reserved",
+      "phase1": "not_configured"
+    },
+    "CoreMark": {
+      "path": "cpu_tests/03_coremark/coremark-main",
+      "adapter": "bare_metal_coremark_port",
+      "phase2": "configured"
+    },
+    "Embench": {
+      "path": "cpu_tests/04_embench/embench-iot-embench-1.0",
+      "adapter": "reserved",
+      "phase1": "not_configured"
+    }
+  },
+  "suites": {
+    "c_tests": {
+      "enabled": true,
+      "kind": "generated_elf",
+      "elf_dir": "tests/elf",
+      "source_dir": "tests/src",
+      "source_suffix": ".c",
+      "include_prefix": "",
+      "exclude_prefix": "rv32ui-p-",
+      "command": ["make", "run", "TEST={test_name}"],
+      "timeout_seconds": 180,
+      "verdict": "test_pass_marker"
+    },
+    "rv32ui": {
+      "enabled": true,
+      "kind": "generated_elf",
+      "elf_dir": "tests/elf",
+      "include_prefix": "rv32ui-p-",
+      "command": ["make", "run", "TEST={test_name}"],
+      "timeout_seconds": 180,
+      "verdict": "test_pass_marker",
+      "source": "riscv-tests"
+    },
+    "csr": {
+      "enabled": true,
+      "kind": "legacy_batch",
+      "command": ["make", "run_csr"],
+      "timeout_seconds": 600,
+      "verdict": "csr_summary",
+      "summary": "csr_test/logs/csr_summary.txt"
+    },
+    "riscv-arch-test": {
+      "enabled": false,
+      "kind": "reserved",
+      "source": "riscv-arch-test"
+    },
+    "CoreMark": {
+      "enabled": true,
+      "include_in_default": false,
+      "kind": "coremark",
+      "source": "CoreMark",
+      "command": ["python3", "regression/scripts/run_coremark.py"],
+      "timeout_seconds": 900,
+      "report": "regression/reports/coremark_latest.json"
+    },
+    "Embench": {
+      "enabled": false,
+      "kind": "reserved",
+      "source": "Embench"
+    }
+  }
+}

@@ -22,3 +22,14 @@ tests/hex/
 tests/bin/
 tests/hex_ram/
 .workbuddy/
+
+# third party riscv tests
+riscv-tests/
+cpu_tests/
+
+# csr test generated files
+csr_test/out/
+csr_test/logs/
+
+# editor temp
+*.swp

@@ -32,6 +32,9 @@ static uint64_t current_cycle = 0;
 
 static bool no_difftest = false;
 static bool ecall_exit  = false;
+// Opt-in predecessor window for a difftest failure.  Zero preserves the
+// existing output; CoreMark's dedicated debug entry passes 20.
+static size_t difftest_context_count = 0;
 
 // 官方数据集长程序模式：
 //   - 不逐条打印提交记录
@@ -39,6 +42,12 @@ static bool ecall_exit  = false;
 //   - 不匹配时打印最近 history_size 条提交记录
 static bool dataset_mode = false;
 static bool no_wave = false;
+static bool wave_requested = false;
+static bool vcd_enabled = false;
+
+// Detailed per-commit PC/instruction output is opt-in.  Long bare-metal
+// programs otherwise generate logs large enough to obscure their result.
+static bool detailed_commit_trace = false;
 
 // +dataset_flat_mmio 在这里仅用于日志/报告记录。
 // 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
@@ -156,6 +165,17 @@ static double ratio_or_zero(uint64_t num, uint64_t den)
 {
     if (den == 0) return 0.0;
     return static_cast<double>(num) / static_cast<double>(den);
+}
+
+static bool is_counter_csr_read(uint32_t inst)
+{
+    if ((inst & 0x7fu) != 0x73u) return false;
+
+    const uint32_t csr_addr = (inst >> 20) & 0xfffu;
+    return csr_addr == 0xb00u ||  // mcycle
+           csr_addr == 0xb80u ||  // mcycleh
+           csr_addr == 0xb02u ||  // minstret
+           csr_addr == 0xb82u;    // minstreth
 }
 
 static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
@@ -370,11 +390,41 @@ static void print_history()
     std::cerr << "====================================================\n";
 }
 
+static void print_difftest_context()
+{
+    // fail_and_exit() appends the mismatching commit first, so only print the
+    // records before its final entry.  This is an instruction predecessor
+    // window, not an additional CPU operation.
+    if (difftest_context_count == 0 || history.size() <= 1) return;
+
+    const size_t available = history.size() - 1;
+    const size_t count = (difftest_context_count < available)
+                           ? difftest_context_count
+                           : available;
+    const size_t begin = available - count;
+
+    std::cerr << "\n========== Difftest predecessor context: "
+              << count << " commits before first mismatch ==========\n";
+    for (size_t index = begin; index < available; ++index) {
+        const CommitRecord& rec = history[index];
+        std::cerr << "#" << std::dec << rec.commit_id
+                  << " cycle=" << rec.cycle
+                  << " PC=" << hex32(rec.rtl_pc)
+                  << " INST=" << hex32(rec.rtl_inst)
+                  << " rd=x" << std::dec << rec.waddr
+                  << " wen=" << (rec.wen ? 1 : 0)
+                  << " wdata=" << hex32(rec.rtl_wdata)
+                  << "\n";
+    }
+    std::cerr << "===============================================================\n";
+}
+
 [[noreturn]] static void fail_and_exit(const std::string& reason, const CommitRecord& current)
 {
     push_history(current);
 
     std::cerr << "\n[Difftest Error] " << reason << "\n";
+    print_difftest_context();
     print_history();
     print_sim_stats(current_cycle + 1, commit_count);
 
@@ -553,10 +603,10 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     uint32_t reg_wdata = static_cast<uint32_t>(wdata);
 
     // ------------------------------------------------------------
-    // 1. 非数据集模式才逐条打印提交记录。
-    //    数据集长程序只打印稀疏进度和错误尾迹。
+    // 1. 逐条提交记录默认关闭；仅在 +trace 时打印。
+    //    稀疏进度、失败尾迹和最终统计不受此开关影响。
     // ------------------------------------------------------------
-    if (!dataset_mode) {
+    if (detailed_commit_trace) {
         std::cout << "[Commit "
                   << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
                   << "PC: " << hex32(u_pc)
@@ -707,13 +757,20 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     spike_cpu->step(1);
 
     if (wen && reg_waddr != 0) {
+        const bool skip_wdata_compare = is_counter_csr_read(u_inst);
         uint32_t spike_wdata =
             static_cast<uint32_t>(spike_cpu->get_state()->XPR[reg_waddr]);
 
         rec.spike_wdata = spike_wdata;
         rec.spike_wdata_valid = true;
 
-        if (reg_wdata != spike_wdata) {
+        if (skip_wdata_compare) {
+            spike_cpu->get_state()->XPR.write(
+                reg_waddr,
+                static_cast<reg_t>(reg_wdata)
+            );
+            rec.spike_wdata = reg_wdata;
+        } else if (reg_wdata != spike_wdata) {
             fail_and_exit(
                 "Register data mismatch at PC " + hex32(u_pc) +
                 ": RTL wrote x" + std::to_string(reg_waddr) +
@@ -738,7 +795,6 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 int main(int argc, char** argv)
 {
     Verilated::commandArgs(argc, argv);
-    Verilated::traceEverOn(true);
 
     // ------------------------------------------------------------
     // 解析参数
@@ -756,12 +812,19 @@ int main(int argc, char** argv)
             no_difftest = true;
         } else if (arg == "+ecall_exit") {
             ecall_exit = true;
+        } else if (arg.rfind("+difftest_context=", 0) == 0) {
+            std::string value = arg.substr(std::string("+difftest_context=").size());
+            difftest_context_count = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
         } else if (arg == "+dataset_mode") {
             dataset_mode = true;
         } else if (arg == "+dataset_flat_mmio") {
             dataset_flat_mmio = true;
         } else if (arg == "+no_wave") {
             no_wave = true;
+        } else if (arg == "+vcd" || arg == "+wave") {
+            wave_requested = true;
+        } else if (arg == "+trace") {
+            detailed_commit_trace = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
             std::string value = arg.substr(std::string("+max_cycles=").size());
             max_cycles = std::strtoull(value.c_str(), nullptr, 0);
@@ -790,12 +853,26 @@ int main(int argc, char** argv)
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
-                  << "[+no_difftest] [+ecall_exit] [+dataset_mode] [+dataset_flat_mmio] [+no_wave] "
+                  << "[+no_difftest] [+ecall_exit] [+difftest_context=N] [+dataset_mode] [+dataset_flat_mmio] "
+                  << "[+vcd|+wave] [+no_wave] [+trace] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;
     }
 
     // 加载十六进制镜像，用于打印 Spike PC 对应的指令、以及检测取指不一致。
+    // The RTL already uses +quiet_commit solely to gate its per-commit debug
+    // displays.  Add that existing output-only control by default, before the
+    // model is constructed.  An explicit +trace leaves those displays enabled.
+    if (!detailed_commit_trace) {
+        const char* quiet_commit_arg[] = {"+quiet_commit"};
+        Verilated::commandArgsAdd(1, quiet_commit_arg);
+    }
+
+    // VCD creation and Verilator trace collection are opt-in.  +no_wave
+    // retains its existing role as an explicit override for batch scripts.
+    vcd_enabled = wave_requested && !no_wave;
+    Verilated::traceEverOn(vcd_enabled);
+
     irom_words = load_hex_words(hex_file_path);
     dram_words = load_hex_words(dram_file_path);
 
@@ -825,12 +902,16 @@ int main(int argc, char** argv)
                   << elf_file_path << std::endl;
     }
 
+    if (detailed_commit_trace) {
+        std::cout << "[TRACE] Detailed per-commit PC/instruction trace enabled (+trace)\n";
+    }
+
     // ------------------------------------------------------------
     // 创建 RTL 顶层与 VCD 波形
     // ------------------------------------------------------------
     Vstudent_top* top = new Vstudent_top();
 
-    if (!no_wave) {
+    if (vcd_enabled) {
         tfp = new VerilatedVcdC();
         top->trace(tfp, 99);
 
@@ -848,8 +929,10 @@ int main(int argc, char** argv)
 
         std::cout << "[VCD] Output file: " << vcd_filename << std::endl;
         tfp->open(vcd_filename.c_str());
-    } else {
+    } else if (no_wave) {
         std::cout << "[VCD] Disabled by +no_wave\n";
+    } else {
+        std::cout << "[VCD] Disabled by default; use +vcd or +wave to enable\n";
     }
 
     // ------------------------------------------------------------

@@ -102,7 +102,8 @@ CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache
+        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
+        regression_coremark_difftest
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -153,6 +154,21 @@ import_rv32ui:
 
 run_csr:
 	@$(MAKE) -C csr_test run_all
+
+# Independent unified regression framework.  Existing test targets remain unchanged.
+regression:
+	@python3 regression/scripts/run_regression.py
+
+# CoreMark correctness adapter.  It is separately runnable and disabled in the
+# default regression configuration because its fixed-iteration run may be long.
+regression_coremark:
+	@python3 regression/scripts/run_coremark.py $(if $(filter 1,$(COREMARK_DIFFTEST)),--difftest,)
+
+# Debug-only CoreMark entry: enable Spike and stop at the first mismatch.
+# The normal regression_coremark target remains RTL-only unless explicitly
+# invoked with COREMARK_DIFFTEST=1.
+regression_coremark_difftest:
+	@python3 regression/scripts/run_coremark.py --difftest
 
 clean_csr:
 	@$(MAKE) -C csr_test clean
