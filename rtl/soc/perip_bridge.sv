@@ -233,7 +233,8 @@ module perip_bridge(
 
     `ifdef VERILATOR
         always_ff @(posedge clk) begin
-            if (!rst && perip_wen && perip_addr[31:12] == 20'h80200) begin
+            if (!rst && !$test$plusargs("quiet_mmio") &&
+                perip_wen && perip_addr[31:12] == 20'h80200) begin
                 if (dataset_flat_mmio_hit) begin
                     $display("[BRIDGE-WR-SHADOW] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                             $time, perip_addr, perip_wdata, perip_be);
@@ -264,13 +265,16 @@ module perip_bridge(
                 end
             end
             // 添加调试信息
-            if (perip_wen && perip_addr == 32'h80200020) begin
+            if (!$test$plusargs("quiet_mmio") &&
+                perip_wen && perip_addr == 32'h80200020) begin
                 $display("[DEBUG] SEG写入: wdata=0x%08h", perip_wdata);
             end
-            if (perip_wen && perip_addr == 32'h80200040) begin
+            if (!$test$plusargs("quiet_mmio") &&
+                perip_wen && perip_addr == 32'h80200040) begin
                 $display("[DEBUG] LED写入: wdata=0x%08h", perip_wdata);
             end
-            if (perip_wen && perip_addr == 32'h80200050) begin
+            if (!$test$plusargs("quiet_mmio") &&
+                perip_wen && perip_addr == 32'h80200050) begin
                 $display("[DEBUG] CNT写入: wdata=0x%08h", perip_wdata);
             end
         end
@@ -279,7 +283,8 @@ module perip_bridge(
 
     `ifdef VERILATOR
         always_ff @(posedge clk) begin
-            if (!rst && !dataset_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
+            if (!rst && !$test$plusargs("quiet_mmio") &&
+                !dataset_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
                 $display("[BRIDGE-RD-CNT-REAL] time=%0t addr=0x%08h cnt_rdata=0x%08h cnt_enable_cpu=%b",
                         $time, perip_addr, cnt_rdata, cnt_enable_cpu);
             end

@@ -206,7 +206,8 @@ module mem_stage (
             //   mem_stage 里的 byte enable 端口叫 perip_wea_o，
             //   不是 perip_be。
             // ============================================================
-            if (perip_wen_o && perip_addr_o[31:12] == 20'h80200) begin
+            if (!$test$plusargs("quiet_mmio") &&
+                perip_wen_o && perip_addr_o[31:12] == 20'h80200) begin
                 $display("[MMIO-WR] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h wdata=0x%08h be=%b",
                         $time,
                         data_i.pc,
@@ -222,7 +223,7 @@ module mem_stage (
             //
             // 这里记录的是请求与下一拍的返回值，不再通过停顿来等待。
             // ============================================================
-            if (mmio_load_pending) begin
+            if (mmio_load_pending && !$test$plusargs("quiet_mmio")) begin
                 $display("[MMIO-RD] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h rdata=0x%08h",
                         $time,
                         mmio_load_pc,

@@ -1,108 +1,125 @@
-# ==============================================================================
-# MyCPU Verilator + Spike 差分测试构建脚本
-# ==============================================================================
-#   make                              等价于 make all，构建仿真器并运行默认单测
-#   make all                          构建仿真器并运行默认单测
-#   make build                        编译 C 测试、转换 hex，并构建 Verilator 仿真器
-#   make sim                          仅构建 Verilator 仿真器，不主动重新生成 C 测试
-#   make prepare_tests                仅编译 tests/src 下的 C 测试并转换 hex
 #
-#   make run                          运行单个测试，默认 TEST=floatemu，默认开启 Spike 差分
-#   make run TEST=branch              运行 tests/elf/branch 对应测试
-#   make run TEST=branch DIFFTEST=0   运行单测但关闭 Spike 差分
-#   make run_all                      运行 tests/elf 下全部测试并生成统计
+# MyCPU Verilator + Spike build targets
 #
-#   make import_rv32ui                编译/导入 rv32ui，并一键运行 42 个 rv32ui 测试点
-#   make run_rv32ui                   只运行已导入的 rv32ui-p-* 测试点
+#   make / make all        Build simulator and run the default C smoke test.
+#   make build             Build test images and the Verilator simulator.
+#   make sim               Build only the Verilator simulator.
+#   make run               Run the default led_test with Spike difftest.
+#   make run_all           Run all tests/elf C tests.
+#   make import_rv32ui     Import and run RV32UI tests.
+#   make run_rv32ui        Run imported RV32UI tests.
+#   make run_csr           Run CSR/trap/interrupt focused tests.
+#   make test_dcache       Run DCache directed tests.
+#   make test_mul          Run MUL directed tests.
+#   make run_core_diff     Run official dataset with Spike + flat shadow MMIO.
+#   make run_dataset       Run official dataset in RTL-only real-MMIO mode.
+#   make coremark          Build and run CoreMark bare-metal benchmark.
+#   make clean             Remove common simulation generated files.
+#   make clean_dataset     Remove official dataset generated files/reports.
+#   make clean_coremark    Remove CoreMark generated files.
 #
-#   make run_csr                      运行 csr_test 下 Zicsr、ecall、mret、trap 专项测试
-#   make clean_csr                    清理 csr_test 生成物和日志
-#
-#   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
-#   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
-#   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
-#   make clean_dataset                清理官方数据集生成物和 reports
-#
-#   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
-#
-#   TEST=<name>                       指定单测名
-#   DIFFTEST=0                        关闭普通单测 Spike 差分
-#   DATASET_MAX_CYCLES=<N>            设置 dataset 最大仿真周期
-#   DATASET_PROGRESS_INTERVAL=<N>     设置 dataset 进度打印间隔
-#   DATASET_HISTORY_SIZE=<N>          设置 dataset 失败历史窗口大小
-# ==============================================================================
-
 SHELL := /bin/bash
 
-TOP_MODULE = student_top
-RTL_DIR    = ./rtl
-SIM_DIR    = ./sim
-OBJ_DIR    = ./obj_dir
-SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
+TOP_MODULE := student_top
+RTL_DIR    := ./rtl
+SIM_DIR    := ./sim
+OBJ_DIR    := ./obj_dir
+SIM_EXEC   := $(OBJ_DIR)/V$(TOP_MODULE)
 
-TEST ?= led_test
-DIFFTEST ?= 1
+DEFAULT_ELF      := tests/elf/led_test
+DEFAULT_IROM_HEX := tests/hex/led_test.irom.hex
+DEFAULT_DRAM_HEX := tests/hex_ram/led_test.dram.hex
 
-ifeq ($(DIFFTEST),0)
-DIFF_ARG = +no_difftest
-else
-DIFF_ARG =
-endif
+DATASET_DIR        := coe/test_dataset
+DATASET_IROM_COE   := $(DATASET_DIR)/irom.coe
+DATASET_DRAM_COE   := $(DATASET_DIR)/dram.coe
+DATASET_IROM_HEX   := $(DATASET_DIR)/irom.hex
+DATASET_DRAM_HEX   := $(DATASET_DIR)/dram.hex
+DATASET_IROM_BIN   := $(DATASET_DIR)/irom.bin
+DATASET_DRAM_BIN   := $(DATASET_DIR)/dram.bin
+DATASET_ELF        := $(DATASET_DIR)/irom.elf
+DATASET_PREPARE    := $(DATASET_DIR)/prepare.py
+DATASET_REPORT_DIR := $(DATASET_DIR)/reports
 
-ELF_FILE      = tests/elf/$(TEST)
-HEX_FILE      = tests/hex/$(TEST).irom.hex
-DRAM_HEX_FILE = tests/hex_ram/$(TEST).dram.hex
+COREMARK_DIR      := coremark
+COREMARK_BUILD    := $(COREMARK_DIR)/build/mycpu
+COREMARK_ELF      := $(COREMARK_BUILD)/coremark.elf
+COREMARK_IROM_HEX := $(COREMARK_BUILD)/coremark.irom.hex
+COREMARK_DRAM_HEX := $(COREMARK_BUILD)/coremark.dram.hex
+COREMARK_REPORT_DIR := $(COREMARK_DIR)/reports
 
-# --- 官方数据集配置 ---
-DATASET_DIR        = coe/test_dataset
-DATASET_IROM_COE   = $(DATASET_DIR)/irom.coe
-DATASET_DRAM_COE   = $(DATASET_DIR)/dram.coe
-DATASET_IROM_HEX   = $(DATASET_DIR)/irom.hex
-DATASET_DRAM_HEX   = $(DATASET_DIR)/dram.hex
-DATASET_IROM_BIN   = $(DATASET_DIR)/irom.bin
-DATASET_DRAM_BIN   = $(DATASET_DIR)/dram.bin
-DATASET_ELF        = $(DATASET_DIR)/irom.elf
-DATASET_PREPARE    = $(DATASET_DIR)/prepare.py
+V_INC_DIRS := $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
 
-DATASET_MAX_CYCLES ?= 5000000000
-DATASET_PROGRESS_INTERVAL ?= 10000000
-DATASET_HISTORY_SIZE ?= 200
-DATASET_REPORT_DIR ?= $(DATASET_DIR)/reports
+V_TOP_FILE    := $(RTL_DIR)/soc/student_top.sv
+V_EXTRA_FILES := $(RTL_DIR)/soc/clint_timer.sv
+V_PKG_FILES   := $(sort $(wildcard $(RTL_DIR)/package/*.sv))
 
-# --- RTL 与 C 源文件查找 ---
-V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
-
-V_TOP_FILE    = $(RTL_DIR)/soc/student_top.sv
-V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
-V_PKG_FILES   = $(sort $(wildcard $(RTL_DIR)/package/*.sv))
-
-V_RTL_DEPS = \
+V_RTL_DEPS := \
 	$(sort $(wildcard $(RTL_DIR)/package/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/core/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/core_top/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/soc/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/ram/*.sv))
 
-C_SRC = $(SIM_DIR)/sim_main.cpp
+C_SRC := $(SIM_DIR)/sim_main.cpp
 
-# --- Spike 依赖路径 ---
-SPIKE_PATH = /usr/local
-SPIKE_INC  = $(SPIKE_PATH)/include
-SPIKE_LIB  = $(SPIKE_PATH)/lib
+SPIKE_PATH := /usr/local
+SPIKE_INC  := $(SPIKE_PATH)/include
+SPIKE_LIB  := $(SPIKE_PATH)/lib
 
-# --- 构建参数 ---
-VFLAGS  = --cc --exe --build -j 8
-VFLAGS += --top-module $(TOP_MODULE)
-VFLAGS += $(addprefix -I, $(V_INC_DIRS))
-VFLAGS += -Wno-fatal
-VFLAGS += --trace
-VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
+VFLAGS  := --cc --exe --build -j 8
+VFLAGS  += --top-module $(TOP_MODULE)
+VFLAGS  += $(addprefix -I, $(V_INC_DIRS))
+VFLAGS  += -Wno-fatal
+VFLAGS  += --trace
+VFLAGS  += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 
-CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
-LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
+CFLAGS  := -std=c++17 -I$(SPIKE_INC) -O2
+LDFLAGS := -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
-.PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache test_mul
+.PHONY: all build sim run run_all run_rv32ui import_rv32ui \
+	run_csr clean_csr test_dcache test_mul \
+	prepare_dataset run_core_diff run_dataset clean_dataset \
+	coremark clean_coremark clean
+
+all: build run
+
+prepare_tests:
+	@echo "=> Preparing C tests..."
+	@cd tests && bash build_c_tests.sh
+	@cd tests && python3 convert_all.py
+
+build: prepare_tests $(SIM_EXEC)
+
+sim: $(SIM_EXEC)
+
+$(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC)
+	@echo "=> Building Verilator simulation model..."
+	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) \
+		-CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
+
+run: build
+	@echo "=> Running default led_test difftest..."
+	./$(SIM_EXEC) $(DEFAULT_ELF) \
+		+hex_file=$(DEFAULT_IROM_HEX) \
+		+dram_file=$(DEFAULT_DRAM_HEX) \
+		+ecall_exit
+
+run_all:
+	@python3 run_all.py
+
+run_rv32ui:
+	@python3 run_all.py --prefix rv32ui-p- --expected-count 42 --stats run_rv32ui_stats.csv
+
+import_rv32ui:
+	@python3 tests/import_rv32ui.py
+	@$(MAKE) run_rv32ui
+
+run_csr:
+	@$(MAKE) -C csr_test run_all
+
+clean_csr:
+	@$(MAKE) -C csr_test clean
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -121,51 +138,8 @@ test_mul:
 		$(RTL_DIR)/core/mul.sv tests/tb_mul.sv
 	vvp mul_tb.vvp
 
-all: build run
-
-prepare_tests:
-	@echo "-------------------------------------------------------"
-	@echo "=> [0/2] Preparing C test files..."
-	@echo "-------------------------------------------------------"
-	@cd tests && bash build_c_tests.sh
-	@cd tests && python3 convert_all.py
-
-build: prepare_tests $(SIM_EXEC)
-
-sim: $(SIM_EXEC)
-
-$(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC)
-	@echo "-------------------------------------------------------"
-	@echo "=> [1/2] Building Verilator simulation model..."
-	@echo "-------------------------------------------------------"
-	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
-
-run: build $(SIM_EXEC)
-	@echo "-------------------------------------------------------"
-	@echo "=> [2/2] Running difftest for $(TEST)..."
-	@echo "-------------------------------------------------------"
-	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
-
-run_all:
-	@python3 run_all.py
-
-run_rv32ui:
-	@python3 run_all.py --prefix rv32ui-p- --expected-count 42 --stats run_rv32ui_stats.csv
-
-import_rv32ui:
-	@python3 tests/import_rv32ui.py
-	@$(MAKE) run_rv32ui
-
-run_csr:
-	@$(MAKE) -C csr_test run_all
-
-clean_csr:
-	@$(MAKE) -C csr_test clean
-
 prepare_dataset:
-	@echo "-------------------------------------------------------"
-	@echo "=> [DATASET 0/2] Preparing official dataset image..."
-	@echo "-------------------------------------------------------"
+	@echo "=> Preparing official dataset image..."
 	@test -f $(DATASET_IROM_COE) || (echo "Missing $(DATASET_IROM_COE)" && exit 1)
 	@test -f $(DATASET_DRAM_COE) || (echo "Missing $(DATASET_DRAM_COE)" && exit 1)
 	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
@@ -177,18 +151,7 @@ run_core_diff: sim prepare_dataset
 	LOG="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.log"; \
 	REPORT="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
-	echo "-------------------------------------------------------"; \
-	echo "=> [DATASET CORE DIFF] Running official dataset with Spike difftest..."; \
-	echo "-------------------------------------------------------"; \
-	echo "MODE              = core_diff"; \
-	echo "SPIKE_DIFF        = enabled"; \
-	echo "DATASET_FLAT_MMIO = enabled"; \
-	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
-	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
-	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
-	echo "LOG               = $$LOG"; \
-	echo "REPORT            = $$REPORT"; \
-	echo "-------------------------------------------------------"; \
+	echo "=> Running official dataset with Spike difftest..."; \
 	set -o pipefail; \
 	./$(SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
@@ -197,9 +160,9 @@ run_core_diff: sim prepare_dataset
 		+dataset_flat_mmio \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=$(DATASET_MAX_CYCLES) \
-		+progress_interval=$(DATASET_PROGRESS_INTERVAL) \
-		+history_size=$(DATASET_HISTORY_SIZE) \
+		+max_cycles=5000000000 \
+		+progress_interval=10000000 \
+		+history_size=200 \
 		2>&1 | tee "$$LOG"; \
 	RUN_RESULT=$$?; \
 	END_TIME=$$(date +%s); \
@@ -214,9 +177,6 @@ run_core_diff: sim prepare_dataset
 		echo "Dataset flat MMIO : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
-		echo "Max cycles        : $(DATASET_MAX_CYCLES)"; \
-		echo "Progress interval : $(DATASET_PROGRESS_INTERVAL)"; \
-		echo "History size      : $(DATASET_HISTORY_SIZE)"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
@@ -228,7 +188,7 @@ run_core_diff: sim prepare_dataset
 			echo "Reason            : difftest mismatch or failure detected"; \
 		elif grep -q -E "Max cycles reached|max_cycles|MAX CYCLES|without mismatch|WITHOUT MISMATCH" "$$LOG"; then \
 			echo "RESULT            : REACHED MAX CYCLES WITHOUT MISMATCH"; \
-			echo "Reason            : no mismatch before configured max cycle"; \
+			echo "Reason            : no mismatch before max cycle"; \
 		elif [ "$$RUN_RESULT" -eq 0 ]; then \
 			echo "RESULT            : FINISHED WITH EXIT CODE 0"; \
 			echo "Reason            : simulation ended normally"; \
@@ -250,12 +210,8 @@ run_core_diff: sim prepare_dataset
 		tail -100 "$$LOG" || true; \
 		echo "===================================================="; \
 	} > "$$REPORT"; \
-	echo ""; \
-	echo "-------------------------------------------------------"; \
-	echo "=> Dataset core diff finished."; \
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
-	echo "-------------------------------------------------------"; \
 	exit $$RUN_RESULT
 
 run_dataset: sim prepare_dataset
@@ -264,19 +220,7 @@ run_dataset: sim prepare_dataset
 	LOG="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.log"; \
 	REPORT="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
-	echo "-------------------------------------------------------"; \
-	echo "=> [DATASET BOARD TRACE] Running official dataset with real MMIO..."; \
-	echo "-------------------------------------------------------"; \
-	echo "MODE              = dataset"; \
-	echo "SPIKE_DIFF        = disabled"; \
-	echo "DATASET_FLAT_MMIO = disabled"; \
-	echo "REAL_MMIO         = enabled"; \
-	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
-	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
-	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
-	echo "LOG               = $$LOG"; \
-	echo "REPORT            = $$REPORT"; \
-	echo "-------------------------------------------------------"; \
+	echo "=> Running official dataset with real MMIO..."; \
 	set -o pipefail; \
 	./$(SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
@@ -285,9 +229,9 @@ run_dataset: sim prepare_dataset
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=$(DATASET_MAX_CYCLES) \
-		+progress_interval=$(DATASET_PROGRESS_INTERVAL) \
-		+history_size=$(DATASET_HISTORY_SIZE) \
+		+max_cycles=5000000000 \
+		+progress_interval=10000000 \
+		+history_size=200 \
 		2>&1 | tee "$$LOG"; \
 	RUN_RESULT=$$?; \
 	END_TIME=$$(date +%s); \
@@ -303,9 +247,6 @@ run_dataset: sim prepare_dataset
 		echo "Real MMIO         : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
-		echo "Max cycles        : $(DATASET_MAX_CYCLES)"; \
-		echo "Progress interval : $(DATASET_PROGRESS_INTERVAL)"; \
-		echo "History size      : $(DATASET_HISTORY_SIZE)"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
@@ -343,20 +284,120 @@ run_dataset: sim prepare_dataset
 		tail -100 "$$LOG" || true; \
 		echo "===================================================="; \
 	} > "$$REPORT"; \
-	echo ""; \
-	echo "-------------------------------------------------------"; \
-	echo "=> Dataset board trace finished."; \
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
-	echo "-------------------------------------------------------"; \
+	exit $$RUN_RESULT
+
+coremark: sim
+	@mkdir -p $(COREMARK_REPORT_DIR)
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(COREMARK_REPORT_DIR)/coremark_$${TS}.log"; \
+	REPORT="$(COREMARK_REPORT_DIR)/coremark_$${TS}.summary.txt"; \
+	START_TIME=$$(date +%s); \
+	echo "=> CoreMark log: $$LOG" | tee "$$LOG"; \
+	echo "=> Building CoreMark bare-metal image..." | tee -a "$$LOG"; \
+	set -o pipefail; \
+	bash $(COREMARK_DIR)/build_mycpu.sh 2>&1 | tee -a "$$LOG"; \
+	BUILD_RESULT=$$?; \
+	if [ "$$BUILD_RESULT" -ne 0 ]; then \
+		END_TIME=$$(date +%s); \
+		ELAPSED=$$((END_TIME - START_TIME)); \
+		{ \
+			echo "===================================================="; \
+			echo " CoreMark Report"; \
+			echo "===================================================="; \
+			echo "Date              : $$(date)"; \
+			echo "Mode              : coremark"; \
+			echo "Elapsed seconds   : $$ELAPSED"; \
+			echo "Build exit code   : $$BUILD_RESULT"; \
+			echo "Run exit code     : not run"; \
+			echo "Log file          : $$LOG"; \
+			echo ""; \
+			echo "RESULT            : BUILD FAILED"; \
+			echo ""; \
+			echo "---------------- Final 100 Lines --------------------"; \
+			tail -100 "$$LOG" || true; \
+			echo "===================================================="; \
+		} > "$$REPORT"; \
+		echo "=> Report : $$REPORT"; \
+		exit "$$BUILD_RESULT"; \
+	fi; \
+	test -f $(COREMARK_ELF) || { echo "Missing $(COREMARK_ELF)" | tee -a "$$LOG"; exit 1; }; \
+	test -f $(COREMARK_IROM_HEX) || { echo "Missing $(COREMARK_IROM_HEX)" | tee -a "$$LOG"; exit 1; }; \
+	test -f $(COREMARK_DRAM_HEX) || { echo "Missing $(COREMARK_DRAM_HEX)" | tee -a "$$LOG"; exit 1; }; \
+	echo "=> CoreMark self-test image:" | tee -a "$$LOG"; \
+	echo "   ELF      : $(COREMARK_ELF)" | tee -a "$$LOG"; \
+	echo "   IROM HEX : $(COREMARK_IROM_HEX)" | tee -a "$$LOG"; \
+	echo "   DRAM HEX : $(COREMARK_DRAM_HEX)" | tee -a "$$LOG"; \
+	echo "=> Running CoreMark on RTL..." | tee -a "$$LOG"; \
+	./$(SIM_EXEC) $(COREMARK_ELF) \
+		+hex_file=$(COREMARK_IROM_HEX) \
+		+dram_file=$(COREMARK_DRAM_HEX) \
+		+no_difftest \
+		+ecall_exit \
+		+dataset_mode \
+		+dataset_flat_mmio \
+		+quiet_commit \
+		+quiet_mmio \
+		+no_wave \
+		+max_cycles=1000000000 \
+		+progress_interval=1000000 \
+		+history_size=200 \
+		2>&1 | tee -a "$$LOG"; \
+	RUN_RESULT=$$?; \
+	if grep -q -E "Reached max_cycles|without explicit PASS/FAIL" "$$LOG"; then \
+		RUN_RESULT=1; \
+	fi; \
+	END_TIME=$$(date +%s); \
+	ELAPSED=$$((END_TIME - START_TIME)); \
+	{ \
+		echo "===================================================="; \
+		echo " CoreMark Report"; \
+		echo "===================================================="; \
+		echo "Date              : $$(date)"; \
+		echo "Mode              : coremark"; \
+		echo "Spike difftest    : disabled"; \
+		echo "Flat MMIO         : enabled"; \
+		echo "Elapsed seconds   : $$ELAPSED"; \
+		echo "Build exit code   : $$BUILD_RESULT"; \
+		echo "Run exit code     : $$RUN_RESULT"; \
+		echo "ELF file          : $(COREMARK_ELF)"; \
+		echo "IROM hex          : $(COREMARK_IROM_HEX)"; \
+		echo "DRAM hex          : $(COREMARK_DRAM_HEX)"; \
+		echo "Progress interval : 1000000 cycles"; \
+		echo "History size      : 200 commits"; \
+		echo "Log file          : $$LOG"; \
+		echo ""; \
+		echo "-------------------- Result ------------------------"; \
+		if grep -q -E "Reached max_cycles|without explicit PASS/FAIL" "$$LOG"; then \
+			echo "RESULT            : FAILED"; \
+			echo "Reason            : CoreMark reached max_cycles without explicit PASS/FAIL"; \
+		elif [ "$$RUN_RESULT" -eq 0 ]; then \
+			echo "RESULT            : PASSED"; \
+			echo "Reason            : CoreMark simulation exited normally"; \
+		else \
+			echo "RESULT            : FAILED"; \
+			echo "Reason            : CoreMark simulation returned non-zero exit code"; \
+		fi; \
+		echo ""; \
+		echo "---------------- Performance / Stats ---------------"; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]|Iterations/Sec|CoreMark|Correct operation' "$$LOG" | tail -60 || true; \
+		echo ""; \
+		echo "---------------- Last Progress Lines ---------------"; \
+		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		echo ""; \
+		echo "---------------- Final 100 Lines --------------------"; \
+		tail -100 "$$LOG" || true; \
+		echo "===================================================="; \
+	} > "$$REPORT"; \
+	echo "=> Log    : $$LOG"; \
+	echo "=> Report : $$REPORT"; \
 	exit $$RUN_RESULT
 
 clean:
 	@echo "=> Cleaning common generated files..."
 	rm -rf $(OBJ_DIR)
-	rm -f wave.vcd
-	rm -f dcache_tb.vvp
-	rm -f mem_dcache_tb.vvp
+	rm -f wave.vcd dcache_tb.vvp mem_dcache_tb.vvp mul_tb.vvp
 	rm -f tests/logs/*
 	rm -f tests/hex/*.hex
 	rm -f tests/hex_ram/*.hex
@@ -368,3 +409,8 @@ clean_dataset:
 	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
 	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
 	rm -rf $(DATASET_REPORT_DIR)
+
+clean_coremark:
+	@echo "=> Cleaning CoreMark generated files..."
+	rm -rf $(COREMARK_DIR)/build
+	rm -rf $(COREMARK_REPORT_DIR)

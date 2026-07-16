@@ -343,13 +343,18 @@ static void print_history()
                   << std::dec << rec.commit_id
                   << " cycle=" << rec.cycle
                   << " RTL_PC=" << hex32(rec.rtl_pc)
-                  << " RTL_INST=" << hex32(rec.rtl_inst)
-                  << " | SPIKE_PC=" << hex32(rec.spike_pc);
+                  << " RTL_INST=" << hex32(rec.rtl_inst);
 
-        if (rec.spike_inst_valid) {
-            std::cerr << " SPIKE_INST=" << hex32(rec.spike_inst);
+        if (!no_difftest) {
+            std::cerr << " | SPIKE_PC=" << hex32(rec.spike_pc);
+
+            if (rec.spike_inst_valid) {
+                std::cerr << " SPIKE_INST=" << hex32(rec.spike_inst);
+            } else {
+                std::cerr << " SPIKE_INST=<unknown>";
+            }
         } else {
-            std::cerr << " SPIKE_INST=<unknown>";
+            std::cerr << " | RTL_ONLY";
         }
 
         if (rec.wen && rec.waddr != 0) {
@@ -552,6 +557,15 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     uint32_t reg_waddr = static_cast<uint32_t>(waddr) & 0x1fu;
     uint32_t reg_wdata = static_cast<uint32_t>(wdata);
 
+    CommitRecord rec;
+    rec.commit_id = commit_count;
+    rec.cycle = current_cycle;
+    rec.rtl_pc = u_pc;
+    rec.rtl_inst = u_inst;
+    rec.wen = (wen != 0);
+    rec.waddr = reg_waddr;
+    rec.rtl_wdata = reg_wdata;
+
     // ------------------------------------------------------------
     // 1. 非数据集模式才逐条打印提交记录。
     //    数据集长程序只打印稀疏进度和错误尾迹。
@@ -607,6 +621,8 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             } else if (last_gp == 2) {
                 std::cerr << "[TEST FAILED] gp=2, a0="
                           << hex32(last_a0) << "\n";
+                push_history(rec);
+                print_history();
                 print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);
@@ -615,6 +631,8 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
                           << hex32(last_gp)
                           << ", testnum=" << std::dec << (last_gp >> 1)
                           << ", a0=" << hex32(last_a0) << "\n";
+                push_history(rec);
+                print_history();
                 print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);
@@ -622,6 +640,8 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
                 std::cerr << "[TEST UNKNOWN] gp=" << hex32(last_gp)
                           << ", a0=" << hex32(last_a0)
                           << ", a7=" << hex32(last_a7) << "\n";
+                push_history(rec);
+                print_history();
                 print_sim_stats(current_cycle + 1, commit_count + 1);
                 close_wave();
                 std::exit(1);
@@ -632,15 +652,6 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     // ------------------------------------------------------------
     // 4. 形成本条提交记录
     // ------------------------------------------------------------
-    CommitRecord rec;
-    rec.commit_id = commit_count;
-    rec.cycle = current_cycle;
-    rec.rtl_pc = u_pc;
-    rec.rtl_inst = u_inst;
-    rec.wen = (wen != 0);
-    rec.waddr = reg_waddr;
-    rec.rtl_wdata = reg_wdata;
-
     // ------------------------------------------------------------
     // 5. 仅 RTL 模式
     // ------------------------------------------------------------
