@@ -5,6 +5,13 @@ module hazard_forward_unit
     input  logic [4:0] IF_ID_rs2,
     input  logic       IF_ID_rs1_used,
     input  logic       IF_ID_rs2_used,
+    input  logic       IF_ID_Csr,
+    input  logic       IF_ID_MemRead,
+    input  logic       IF_ID_Store,
+    input  logic       IF_ID_Branch,
+    input  logic       IF_ID_JumpBaseRs1,
+    input  logic       IF_ID_Mul,
+    input  logic       IF_ID_Div,
 
     input  logic [4:0] ID_EX_rs1,
     input  logic [4:0] ID_EX_rs2,
@@ -18,6 +25,9 @@ module hazard_forward_unit
 
     input  logic ID_EX_RegWrite,
     input  logic ID_EX_MemRead,
+    input  logic ID_EX_Store,
+    input  logic ID_EX_Branch,
+    input  logic ID_EX_JumpBaseRs1,
     input  logic ID_EX_Mul,
     input  logic ID_EX_Div,
     input  logic ID_EX_Csr,
@@ -99,6 +109,7 @@ module hazard_forward_unit
             EX_MEM_RegWrite &&
             EX_MEM_MemRead &&
             EX_MEM_LoadForwardValid &&
+            id_ex_load_forward_safe &&
             (EX_MEM_rd != 5'b0) &&
             ID_EX_rs1_used &&
             (EX_MEM_rd == ID_EX_rs1)) begin
@@ -144,6 +155,7 @@ module hazard_forward_unit
             EX_MEM_RegWrite &&
             EX_MEM_MemRead &&
             EX_MEM_LoadForwardValid &&
+            id_ex_load_forward_safe &&
             (EX_MEM_rd != 5'b0) &&
             ID_EX_rs2_used &&
             (EX_MEM_rd == ID_EX_rs2)) begin
@@ -177,6 +189,26 @@ module hazard_forward_unit
     logic dep_if_id_id_ex;
     logic dep_if_id_id_ex_unforwardable;
     logic dep_if_id_ex1_ex2_load;
+    logic id_ex_load_forward_safe;
+    logic if_id_load_forward_safe;
+
+    assign id_ex_load_forward_safe =
+        !ID_EX_MemRead &&
+        !ID_EX_Store &&
+        !ID_EX_Branch &&
+        !ID_EX_JumpBaseRs1 &&
+        !ID_EX_Mul &&
+        !ID_EX_Div &&
+        !ID_EX_Csr;
+
+    assign if_id_load_forward_safe =
+        !IF_ID_MemRead &&
+        !IF_ID_Store &&
+        !IF_ID_Branch &&
+        !IF_ID_JumpBaseRs1 &&
+        !IF_ID_Mul &&
+        !IF_ID_Div &&
+        !IF_ID_Csr;
 
     always_comb begin
         dep_if_id_id_ex = 1'b0;
@@ -201,12 +233,13 @@ module hazard_forward_unit
             EX1_EX2_Valid &&
             EX1_EX2_RegWrite &&
             EX1_EX2_MemRead &&
-            !EX1_EX2_LoadForwardable &&
             (EX1_EX2_rd != 5'b0) &&
             ((IF_ID_rs1_used && (EX1_EX2_rd == IF_ID_rs1)) ||
              (IF_ID_rs2_used && (EX1_EX2_rd == IF_ID_rs2)))) begin
 
-            dep_if_id_ex1_ex2_load = 1'b1;
+            dep_if_id_ex1_ex2_load =
+                !EX1_EX2_LoadForwardable ||
+                !if_id_load_forward_safe;
         end
     end
 

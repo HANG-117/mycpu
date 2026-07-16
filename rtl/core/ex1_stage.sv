@@ -18,13 +18,25 @@ module ex1_stage(
     output ex1_ex2_ctrl_t ctrl_o
 );
 
-    logic [31:0] ex_rs1_val;
-    logic [31:0] ex_rs2_val;
+    logic [31:0] alu_rs1_val;
+    logic [31:0] alu_rs2_val;
+    logic [31:0] payload_rs1_val;
+    logic [31:0] payload_rs2_val;
+    logic [31:0] csr_rs1_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
+    logic        keep_rs1_val;
+    logic        keep_rs2_val;
+    logic        load_base_forward_free;
+    logic        load_base_in_dram_region;
+    logic        load_base_far_from_boundary;
+
+    localparam logic [31:18] DRAM_ADDR_HIGH = 14'h2004;
+    localparam logic [17:0]  DRAM_BOUNDARY_GUARD = 18'h00800;
+    localparam logic [17:0]  DRAM_SAFE_HIGH      = 18'h3f800;
 
     // ============================================================
     // EX/MEM forward value select
@@ -53,6 +65,23 @@ module ex1_stage(
         endcase
     end
 
+    assign keep_rs1_val = ctrl_i.branch ||
+                          (ctrl_i.jump && ctrl_i.jump_base_rs1) ||
+                          ctrl_i.mul ||
+                          ctrl_i.div;
+    assign keep_rs2_val = ctrl_i.branch ||
+                          ctrl_i.store ||
+                          ctrl_i.mul ||
+                          ctrl_i.div;
+    assign load_base_forward_free =
+        (ctrl_i.alu_rs1_sel == 1'b0) &&
+        (fwd_ctrl_i.ForwardA == FWD_NONE);
+    assign load_base_in_dram_region =
+        (data_i.rs1_val[31:18] == DRAM_ADDR_HIGH);
+    assign load_base_far_from_boundary =
+        (data_i.rs1_val[17:0] >= DRAM_BOUNDARY_GUARD) &&
+        (data_i.rs1_val[17:0] <= DRAM_SAFE_HIGH);
+
     // ============================================================
     // ForwardA / ForwardB mux
     //
@@ -63,23 +92,50 @@ module ex1_stage(
     // ============================================================
 
     always_comb begin
-        ex_rs1_val = data_i.rs1_val;
-        ex_rs2_val = data_i.rs2_val;
+        alu_rs1_val     = data_i.rs1_val;
+        payload_rs1_val = data_i.rs1_val;
+        csr_rs1_val     = data_i.rs1_val;
 
         unique case (fwd_ctrl_i.ForwardA)
-            FWD_EX2:      ex_rs1_val = ex2_forward_val;
-            FWD_EX_MEM:   ex_rs1_val = ex_mem_forward_val;
-            FWD_MEM_LOAD: ex_rs1_val = mem_load_fwd_data_i;
-            FWD_MEM_WB:   ex_rs1_val = wb_wdata_i;
-            default: ex_rs1_val = data_i.rs1_val;
+            FWD_EX2:      alu_rs1_val = ex2_forward_val;
+            FWD_EX_MEM:   alu_rs1_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: alu_rs1_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   alu_rs1_val = wb_wdata_i;
+            default:      alu_rs1_val = data_i.rs1_val;
+        endcase
+
+        unique case (fwd_ctrl_i.ForwardA)
+            FWD_EX2:    payload_rs1_val = ex2_forward_val;
+            FWD_EX_MEM: payload_rs1_val = ex_mem_forward_val;
+            FWD_MEM_WB: payload_rs1_val = wb_wdata_i;
+            default:    payload_rs1_val = data_i.rs1_val;
+        endcase
+
+        unique case (fwd_ctrl_i.ForwardA)
+            FWD_EX2:    csr_rs1_val = ex2_forward_val;
+            FWD_EX_MEM: csr_rs1_val = ex_mem_forward_val;
+            FWD_MEM_WB: csr_rs1_val = wb_wdata_i;
+            default:    csr_rs1_val = data_i.rs1_val;
+        endcase
+    end
+
+    always_comb begin
+        alu_rs2_val     = data_i.rs2_val;
+        payload_rs2_val = data_i.rs2_val;
+
+        unique case (fwd_ctrl_i.ForwardB)
+            FWD_EX2:      alu_rs2_val = ex2_forward_val;
+            FWD_EX_MEM:   alu_rs2_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: alu_rs2_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   alu_rs2_val = wb_wdata_i;
+            default:      alu_rs2_val = data_i.rs2_val;
         endcase
 
         unique case (fwd_ctrl_i.ForwardB)
-            FWD_EX2:      ex_rs2_val = ex2_forward_val;
-            FWD_EX_MEM:   ex_rs2_val = ex_mem_forward_val;
-            FWD_MEM_LOAD: ex_rs2_val = mem_load_fwd_data_i;
-            FWD_MEM_WB:   ex_rs2_val = wb_wdata_i;
-            default: ex_rs2_val = data_i.rs2_val;
+            FWD_EX2:    payload_rs2_val = ex2_forward_val;
+            FWD_EX_MEM: payload_rs2_val = ex_mem_forward_val;
+            FWD_MEM_WB: payload_rs2_val = wb_wdata_i;
+            default:    payload_rs2_val = data_i.rs2_val;
         endcase
     end
 
@@ -91,13 +147,13 @@ module ex1_stage(
 
     always_comb begin
         unique case (ctrl_i.alu_rs1_sel)
-            1'b0:    alu_a = ex_rs1_val;
+            1'b0:    alu_a = alu_rs1_val;
             1'b1:    alu_a = data_i.pc;
             default: alu_a = 32'b0;
         endcase
 
         unique case (ctrl_i.alu_rs2_sel)
-            1'b0:    alu_b = ex_rs2_val;
+            1'b0:    alu_b = alu_rs2_val;
             1'b1:    alu_b = data_i.imm;
             default: alu_b = 32'b0;
         endcase
@@ -119,8 +175,8 @@ module ex1_stage(
     assign data_o.imm           = data_i.imm;
 
     // 必须保存 forwarding 后的 rs1/rs2
-    assign data_o.rs1_val       = ex_rs1_val;
-    assign data_o.rs2_val       = ex_rs2_val;
+    assign data_o.rs1_val       = keep_rs1_val ? payload_rs1_val : 32'b0;
+    assign data_o.rs2_val       = keep_rs2_val ? payload_rs2_val : 32'b0;
 
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
@@ -133,7 +189,8 @@ module ex1_stage(
     assign data_o.csr_addr      = data_i.csr_addr;
 
     // CSR source 必须在 EX1 使用 forwarding 后的 rs1 生成
-    assign data_o.csr_src       = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val;
+    assign data_o.csr_src       = ctrl_i.csr ? (ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : csr_rs1_val)
+                                             : 32'b0;
 
 
     // ============================================================
@@ -158,6 +215,12 @@ module ex1_stage(
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
     assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
     assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
+    assign ctrl_o.load_forwardable_hint =
+        ctrl_i.load &&
+        !ctrl_i.exc_valid &&
+        load_base_forward_free &&
+        load_base_in_dram_region &&
+        load_base_far_from_boundary;
 
     assign ctrl_o.mul           = ctrl_i.mul;
     assign ctrl_o.mul_rs1_sign  = ctrl_i.mul_rs1_sign;

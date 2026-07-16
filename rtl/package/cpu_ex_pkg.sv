@@ -42,6 +42,7 @@ package cpu_ex_pkg;
         logic [3:0]  alu_op;
         logic [2:0]  wb_sel;
         logic        pred_taken;
+        logic        load_forwardable_hint;
 
         logic        mul;
         logic        mul_rs1_sign;
@@ -114,6 +115,7 @@ package cpu_ex_pkg;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
         logic [2:0]  wb_sel;
+        logic        load_forwardable_hint;
         logic        mul;
         logic        div;
 

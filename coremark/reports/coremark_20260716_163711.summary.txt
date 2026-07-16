@@ -1,11 +1,11 @@
 ====================================================
  CoreMark Report
 ====================================================
-Date              : Thu Jul 16 14:28:07 CST 2026
+Date              : Thu Jul 16 16:37:17 CST 2026
 Mode              : coremark
 Spike difftest    : disabled
 Flat MMIO         : enabled
-Elapsed seconds   : 5
+Elapsed seconds   : 6
 Build exit code   : 0
 Run exit code     : 0
 ELF file          : coremark/build/mycpu/coremark.elf
@@ -13,34 +13,35 @@ IROM hex          : coremark/build/mycpu/coremark.irom.hex
 DRAM hex          : coremark/build/mycpu/coremark.dram.hex
 Progress interval : 1000000 cycles
 History size      : 200 commits
-Log file          : coremark/reports/coremark_20260716_142802.log
+Log file          : coremark/reports/coremark_20260716_163711.log
 
 -------------------- Result ------------------------
 RESULT            : PASSED
 Reason            : CoreMark simulation exited normally
 
 ---------------- Performance / Stats ---------------
-=> CoreMark log: coremark/reports/coremark_20260716_142802.log
+=> CoreMark log: coremark/reports/coremark_20260716_163711.log
 => Building CoreMark bare-metal image...
 => CoreMark self-test image:
 => Running CoreMark on RTL...
-[SIM-STATS] cycles=4677378 commits=3605186 ipc=0.770771 cpi=1.297403
-[BP-STATS] total=890208 correct=758618 mispredict=131590 accuracy=85.218061% taken=616503
-[BP-STATS-COND] total=646691 correct=551756 mispredict=94935 accuracy=85.319882%
+[SIM-STATS] cycles=5017303 commits=3605186 ipc=0.718551 cpi=1.391690
+[BP-STATS] total=890208 correct=761100 mispredict=129108 accuracy=85.496873% taken=616503
+[BP-STATS-COND] total=646691 correct=554238 mispredict=92453 accuracy=85.703682%
 [BP-STATS-JUMP] total=243517 correct=206862 mispredict=36655 accuracy=84.947663%
-[STALL-STATS] raw=318432 load_wait=48040 mul=188802 div=1250 branch_flush=131590 trap_flush=1 committed=3605186
-[RAW-STATS] id_ex=318432 id_ex_load=285902 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=559566 ex1_ex2_load=0
+[STALL-STATS] raw=667752 load_wait=48040 mul=188798 div=1250 branch_flush=129108 trap_flush=1 committed=3605186
+[RAW-STATS] id_ex=317841 id_ex_load=285311 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=559144 ex1_ex2_load=349915
 [LOAD-POT-STATS] total=646751 dram=646751 mmio=0 consecutive=495681 repeat_addr=5887 stride4=22120 stride8=3290 stride16=8247 same_stride=37608 store_same_prev_load_word=103530
 [DCACHE-STATS] load_hit=641947 load_miss=4804 load_hit_rate=99.257210% store_hit=172925 store_miss=2210 refill_wait_cycles=43236 mmio_bypass=463
 
 ---------------- Last Progress Lines ---------------
-[DATASET-PROGRESS]  #770743 cycle=1000000 RTL_PC=0x80001970 RTL_INST=0x00c12083 | RTL_ONLY | RTL_WRITE x1=0x80000174
-[DATASET-PROGRESS]  #1542429 cycle=2000000 RTL_PC=0x80001110 RTL_INST=0xffe512e3 | RTL_ONLY | NoRegWrite
-[DATASET-PROGRESS]  #2310242 cycle=3000000 RTL_PC=0x80001958 RTL_INST=0x0ff57513 | RTL_ONLY | RTL_WRITE x10=0x00000000
-[DATASET-PROGRESS]  #3077639 cycle=4000000 RTL_PC=0x800014b0 RTL_INST=0x00170713 | RTL_ONLY | RTL_WRITE x14=0x80100ee6
+[DATASET-PROGRESS]  #716727 cycle=1000000 RTL_PC=0x800002f0 RTL_INST=0xfe9ff06f | RTL_ONLY | NoRegWrite
+[DATASET-PROGRESS]  #1435607 cycle=2000000 RTL_PC=0x80001864 RTL_INST=0x00f57e13 | RTL_ONLY | RTL_WRITE x28=0x00000000
+[DATASET-PROGRESS]  #2154816 cycle=3000000 RTL_PC=0x800018a8 RTL_INST=0x00b677b3 | RTL_ONLY | RTL_WRITE x15=0x00001001
+[DATASET-PROGRESS]  #2873571 cycle=4000001 RTL_PC=0x8000035c RTL_INST=0x00078463 | RTL_ONLY | NoRegWrite
+[DATASET-PROGRESS]  #3592201 cycle=5000000 RTL_PC=0x8000004c RTL_INST=0x01079693 | RTL_ONLY | RTL_WRITE x13=0x52520000
 
 ---------------- Final 100 Lines --------------------
-=> CoreMark log: coremark/reports/coremark_20260716_142802.log
+=> CoreMark log: coremark/reports/coremark_20260716_163711.log
 => Building CoreMark bare-metal image...
 [COREMARK] ELF      : /mnt/d/3.Electronic_Information/core/mycpu--/coremark/build/mycpu/coremark.elf
 [COREMARK] IROM HEX : /mnt/d/3.Electronic_Information/core/mycpu--/coremark/build/mycpu/coremark.irom.hex
@@ -65,20 +66,21 @@ Reason            : CoreMark simulation exited normally
 [RTL] IROM Loaded from: coremark/build/mycpu/coremark.irom.hex
 [RTL] IROM Loaded from: coremark/build/mycpu/coremark.irom.hex
 RTL-only simulation started...
-[DATASET-PROGRESS]  #770743 cycle=1000000 RTL_PC=0x80001970 RTL_INST=0x00c12083 | RTL_ONLY | RTL_WRITE x1=0x80000174
-[DATASET-PROGRESS]  #1542429 cycle=2000000 RTL_PC=0x80001110 RTL_INST=0xffe512e3 | RTL_ONLY | NoRegWrite
-[DATASET-PROGRESS]  #2310242 cycle=3000000 RTL_PC=0x80001958 RTL_INST=0x0ff57513 | RTL_ONLY | RTL_WRITE x10=0x00000000
-[DATASET-PROGRESS]  #3077639 cycle=4000000 RTL_PC=0x800014b0 RTL_INST=0x00170713 | RTL_ONLY | RTL_WRITE x14=0x80100ee6
+[DATASET-PROGRESS]  #716727 cycle=1000000 RTL_PC=0x800002f0 RTL_INST=0xfe9ff06f | RTL_ONLY | NoRegWrite
+[DATASET-PROGRESS]  #1435607 cycle=2000000 RTL_PC=0x80001864 RTL_INST=0x00f57e13 | RTL_ONLY | RTL_WRITE x28=0x00000000
+[DATASET-PROGRESS]  #2154816 cycle=3000000 RTL_PC=0x800018a8 RTL_INST=0x00b677b3 | RTL_ONLY | RTL_WRITE x15=0x00001001
+[DATASET-PROGRESS]  #2873571 cycle=4000001 RTL_PC=0x8000035c RTL_INST=0x00078463 | RTL_ONLY | NoRegWrite
+[DATASET-PROGRESS]  #3592201 cycle=5000000 RTL_PC=0x8000004c RTL_INST=0x01079693 | RTL_ONLY | RTL_WRITE x13=0x52520000
 
 ======================================
 [ECALL DETECTED!] PC = 0x8000003c
 [TEST PASSED] gp=1
-[SIM-STATS] cycles=4677378 commits=3605186 ipc=0.770771 cpi=1.297403
-[BP-STATS] total=890208 correct=758618 mispredict=131590 accuracy=85.218061% taken=616503
-[BP-STATS-COND] total=646691 correct=551756 mispredict=94935 accuracy=85.319882%
+[SIM-STATS] cycles=5017303 commits=3605186 ipc=0.718551 cpi=1.391690
+[BP-STATS] total=890208 correct=761100 mispredict=129108 accuracy=85.496873% taken=616503
+[BP-STATS-COND] total=646691 correct=554238 mispredict=92453 accuracy=85.703682%
 [BP-STATS-JUMP] total=243517 correct=206862 mispredict=36655 accuracy=84.947663%
-[STALL-STATS] raw=318432 load_wait=48040 mul=188802 div=1250 branch_flush=131590 trap_flush=1 committed=3605186
-[RAW-STATS] id_ex=318432 id_ex_load=285902 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=559566 ex1_ex2_load=0
+[STALL-STATS] raw=667752 load_wait=48040 mul=188798 div=1250 branch_flush=129108 trap_flush=1 committed=3605186
+[RAW-STATS] id_ex=317841 id_ex_load=285311 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=559144 ex1_ex2_load=349915
 [LOAD-POT-STATS] total=646751 dram=646751 mmio=0 consecutive=495681 repeat_addr=5887 stride4=22120 stride8=3290 stride16=8247 same_stride=37608 store_same_prev_load_word=103530
 [DCACHE-STATS] load_hit=641947 load_miss=4804 load_hit_rate=99.257210% store_hit=172925 store_miss=2210 refill_wait_cycles=43236 mmio_bypass=463
 ====================================================

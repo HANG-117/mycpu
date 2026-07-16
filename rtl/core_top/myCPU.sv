@@ -165,7 +165,6 @@ module myCPU(
     logic        mem_load_fwd_valid;
     logic [31:0] mem_load_fwd_data;
     logic        ex1_ex2_load_forwardable;
-    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
 
     logic mul_stall;
     logic div_stall;
@@ -515,8 +514,8 @@ module myCPU(
     assign ex1_ex2_load_forwardable =
         ex1_ex2_valid &&
         ex1_ex2_ctrl.load &&
-        !ex_ctrl.exc_valid &&
-        (ex_data.alu_result[31:18] == DRAM_ADDR_START[31:18]);
+        ex1_ex2_ctrl.load_forwardable_hint &&
+        !ex1_ex2_ctrl.exc_valid;
 
     ex_mem_reg u_ex_mem_reg (
         .clk       (cpu_clk),
@@ -670,6 +669,13 @@ module myCPU(
         .IF_ID_rs2       (id_data.rs2),
         .IF_ID_rs1_used  (id_ctrl.rs1_used),
         .IF_ID_rs2_used  (id_ctrl.rs2_used),
+        .IF_ID_Csr       (id_ctrl.csr),
+        .IF_ID_MemRead   (id_ctrl.load),
+        .IF_ID_Store     (id_ctrl.store),
+        .IF_ID_Branch    (id_ctrl.branch),
+        .IF_ID_JumpBaseRs1(id_ctrl.jump && id_ctrl.jump_base_rs1),
+        .IF_ID_Mul       (id_ctrl.mul),
+        .IF_ID_Div       (id_ctrl.div),
 
         .ID_EX_rs1       (id_ex_data.rs1),
         .ID_EX_rs2       (id_ex_data.rs2),
@@ -682,6 +688,9 @@ module myCPU(
 
         .ID_EX_RegWrite      (id_ex_ctrl.rd_valid),
         .ID_EX_MemRead       (id_ex_ctrl.load),
+        .ID_EX_Store         (id_ex_ctrl.store),
+        .ID_EX_Branch        (id_ex_ctrl.branch),
+        .ID_EX_JumpBaseRs1   (id_ex_ctrl.jump && id_ex_ctrl.jump_base_rs1),
         .ID_EX_Mul           (id_ex_ctrl.mul),
         .ID_EX_Div           (id_ex_ctrl.div),
         .ID_EX_Csr           (id_ex_ctrl.csr),
@@ -697,7 +706,7 @@ module myCPU(
 
         .EX_MEM_RegWrite     (ex_mem_ctrl.rd_valid),
         .EX_MEM_MemRead      (ex_mem_ctrl.load),
-        .EX_MEM_LoadForwardValid (mem_load_fwd_valid),
+        .EX_MEM_LoadForwardValid (ex_mem_ctrl.load_forwardable_hint),
 
         .MEM_WB_RegWrite     (mem_wb_ctrl.rd_valid),
 

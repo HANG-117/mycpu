@@ -223,6 +223,7 @@ module ex2_stage(
     assign ctrl_o.br_type       = ctrl_i.br_type;
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
     assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
+    assign ctrl_o.load_forwardable_hint = ctrl_i.load_forwardable_hint;
 
     assign ctrl_o.mul           = ctrl_i.mul;
     assign ctrl_o.div           = ctrl_i.div;

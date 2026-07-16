@@ -117,7 +117,7 @@ module branch_predictor #(
 
     endfunction
 
-    always_ff @(posedge clk or posedge rst) begin
+    always_ff @(posedge clk) begin
         if (rst) begin
             global_history <= '0;
             for (int i = 0; i < BTB_DEPTH; i++) begin
