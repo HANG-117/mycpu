@@ -90,8 +90,8 @@ module myCPU(
     // ============================================================
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
-    logic pc_hold;
-    logic if_id_hold;
+    (* keep = "true", max_fanout = 16 *) logic pc_update_en;
+    (* keep = "true", max_fanout = 16 *) logic if_id_update_en;
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
@@ -116,7 +116,7 @@ module myCPU(
     logic dcache_store_hit;
     logic dcache_store_miss;
     logic dcache_refill_wait;
-    logic early_dcache_probe_hit;
+    (* keep = "true", max_fanout = 16 *) logic early_dcache_probe_hit;
     logic [31:0] early_dcache_probe_rdata;
     logic [31:0] early_dcache_probe_addr;
     logic early_dcache_probe_valid;
@@ -334,7 +334,7 @@ module myCPU(
     pc_reg u_pc_reg (
         .clk               (cpu_clk),
         .rst               (cpu_rst),
-        .stall_i           (pc_hold),
+        .stall_i           (!pc_update_en),
 
         .redirect_valid_i  (redirect_valid),
         .redirect_target_i (redirect_target),
@@ -366,7 +366,7 @@ module myCPU(
     if_id_reg u_if_id_reg(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
-        .stall_i      (if_id_hold),
+        .stall_i      (!if_id_update_en),
         .flush_i      (if_id_flush),
         .if_data_i         (if_data),
         .if_pred_taken_i   (if_pred_taken),
@@ -655,8 +655,8 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
-    assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;
+    assign pc_update_en = id_allowin || redirect_valid || trap_flush;
+    assign if_id_update_en = id_allowin || redirect_valid || trap_flush;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;

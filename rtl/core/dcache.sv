@@ -83,6 +83,7 @@ module dcache (
     wire [7:0] probe_index = probe_addr_i[11:4];
     wire [5:0] probe_tag   = probe_addr_i[17:12];
     wire [1:0] probe_word  = probe_addr_i[3:2];
+    wire       cpu_probe_same_word_addr = (cpu_req_addr_i[31:2] == probe_addr_i[31:2]);
 
     wire [31:0] data_word0 = {data_w0_b3[cpu_index], data_w0_b2[cpu_index],
                               data_w0_b1[cpu_index], data_w0_b0[cpu_index]};
@@ -162,8 +163,10 @@ module dcache (
             (wr_cmd_word_q == probe_word)) begin
             probe_rdata_o = apply_be(probe_rdata_o, wr_cmd_data_q, wr_cmd_be_q);
         end
-        if (cpu_req_valid_i && cpu_req_write_i && cpu_hit &&
-            (cpu_index == probe_index) && (cpu_word == probe_word)) begin
+        // Do not gate this same-cycle store overlay with cpu_hit: probe_hit_o
+        // already carries the tag/valid decision, while probe_rdata_o should
+        // stay on the shorter address/data path for early load bypass timing.
+        if (cpu_req_valid_i && cpu_req_write_i && cpu_probe_same_word_addr) begin
             probe_rdata_o = apply_be(probe_rdata_o, cpu_req_wdata_i, cpu_req_be_i);
         end
 
