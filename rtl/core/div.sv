@@ -11,6 +11,7 @@ module div(
     input         is_rem_i,     // 1 = 取余, 0 = 除法
     output        valid_o,
     output        ready_o,
+    output        busy_o,
     output [31:0] result_o
 );
 
@@ -146,6 +147,7 @@ module div(
     // ==========================================
     assign ready_o = (state == IDLE);
     assign valid_o = (state == DONE);
+    assign busy_o  = (state != IDLE);
 
     logic [31:0] raw_result;
     logic [31:0] signed_result;

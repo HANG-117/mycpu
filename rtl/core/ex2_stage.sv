@@ -67,9 +67,21 @@ module ex2_stage(
 
     logic mul_valid_in;
     logic mul_ready;
+    logic mul_busy;
 
     assign mul_valid_in = valid_i && ctrl_i.mul;
-
+`ifndef SYNTHESIS
+always @(posedge clk) begin
+    if (!rst) begin
+        $display(
+          "[EX2_ALIVE] pc=%h valid=%b mul=%b",
+          data_i.pc,
+          valid_i,
+          ctrl_i.mul
+        );
+    end
+end
+`endif
     mul u_mul(
         .clk         (clk),
         .rst         (rst),
@@ -82,10 +94,35 @@ module ex2_stage(
         .sel_high_i  (ctrl_i.mul_sel_hign),
         .valid_o     (mul_valid_out),
         .ready_o     (mul_ready),
+        .busy_o      (mul_busy),
         .result_o    (mul_result)
     );
 
-    assign mul_stall_o = mul_valid_in && !mul_valid_out;
+    assign mul_stall_o = !mul_valid_out &&
+                         (mul_valid_in || mul_busy);
+
+`ifndef SYNTHESIS
+    integer mul_ex2_debug_fd;
+
+    initial begin
+        mul_ex2_debug_fd = $fopen("regression/suites/coremark_port/mul_debug.log", "w");
+    end
+
+    always @(posedge clk) begin
+        if (!rst && (data_i.pc == 32'h8000_09e0) &&
+            (mul_valid_in || mul_valid_out)) begin
+            $fdisplay(mul_ex2_debug_fd,
+                      "[MUL_EX2_DEBUG] pc=%h in=%b out=%b stall=%b rs1_val_i=%h rs2_val_i=%h result=%h",
+                      data_i.pc,
+                      mul_valid_in,
+                      mul_valid_out,
+                      mul_stall_o,
+                      data_i.rs1_val,
+                      data_i.rs2_val,
+                      mul_result);
+        end
+    end
+`endif
 
 
     // ============================================================
@@ -96,6 +133,7 @@ module ex2_stage(
 
     logic div_valid_in;
     logic div_ready;
+    logic div_busy;
 
     assign div_valid_in = valid_i && ctrl_i.div;
 
@@ -110,10 +148,12 @@ module ex2_stage(
         .is_rem_i   (ctrl_i.div_rem),
         .valid_o    (div_valid_out),
         .ready_o    (div_ready),
+        .busy_o     (div_busy),
         .result_o   (div_result)
     );
 
-    assign div_stall_o = div_valid_in && !div_valid_out;
+    assign div_stall_o = !div_valid_out &&
+                         (div_valid_in || div_busy);
     assign allowin_o   = downstream_allowin_i && !mul_stall_o && !div_stall_o;
 
 
