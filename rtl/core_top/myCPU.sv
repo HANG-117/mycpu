@@ -95,6 +95,10 @@ module myCPU(
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
+    (* keep = "true", max_fanout = "8" *) logic ex2_allowin_to_ex1;
+    (* keep = "true", max_fanout = "8" *) logic ex1_ex2_update_allowin;
+    (* keep = "true", max_fanout = "8" *) logic ex_mem_update_allowin;
+    (* keep = "true", max_fanout = "8" *) logic mem_wb_update_allowin;
     logic ex1_allowin;
     logic id_allowin;
     logic id_issue_valid;
@@ -195,6 +199,10 @@ module myCPU(
     // 因此不会重复提交。
     assign commit_en    = mem_wb_commit_pending;
     assign lsu_stall_w  = mem_stall_w;
+    assign ex2_allowin_to_ex1       = ex2_allowin;
+    assign ex1_ex2_update_allowin   = ex2_allowin;
+    assign ex_mem_update_allowin    = ex2_allowin;
+    assign mem_wb_update_allowin    = ex2_allowin;
     
     // ============================================================
     // 中断返回 PC
@@ -445,7 +453,7 @@ module myCPU(
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
-        .ex2_allowin_i     (ex2_allowin),
+        .ex2_allowin_i     (ex2_allowin_to_ex1),
         .allowin_o         (ex1_allowin),
 
         .data_o            (ex1_data),
@@ -455,7 +463,7 @@ module myCPU(
     ex1_ex2_reg u_ex1_ex2_reg (
         .clk           (cpu_clk),
         .rst           (cpu_rst),
-        .ex2_allowin_i (ex2_allowin),
+        .ex2_allowin_i (ex1_ex2_update_allowin),
         .redirect_i    (redirect_valid),
         .trap_flush_i  (trap_flush),
         .valid_i       (id_ex_valid),
@@ -493,7 +501,7 @@ module myCPU(
     ex_mem_reg u_ex_mem_reg (
         .clk           (cpu_clk),
         .rst           (cpu_rst),
-        .ex2_allowin_i (ex2_allowin),
+        .ex2_allowin_i (ex_mem_update_allowin),
         .redirect_i    (redirect_valid),
         .trap_flush_i  (trap_flush),
 
@@ -560,7 +568,7 @@ module myCPU(
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
         .rst                         (cpu_rst),
-        .ex2_allowin_i               (ex2_allowin),
+        .ex2_allowin_i               (mem_wb_update_allowin),
         .redirect_i                  (redirect_valid),
         .trap_flush_i                (trap_flush),
         .consume_i                   (commit_en),
