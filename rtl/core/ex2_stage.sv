@@ -72,7 +72,7 @@ module ex2_stage(
     assign mul_valid_in = valid_i && ctrl_i.mul;
 `ifndef SYNTHESIS
 always @(posedge clk) begin
-    if (!rst) begin
+    if (!rst && !$test$plusargs("quiet_commit")) begin
         $display(
           "[EX2_ALIVE] pc=%h valid=%b mul=%b",
           data_i.pc,

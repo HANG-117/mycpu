@@ -80,7 +80,7 @@ module mul(
 
 `ifndef SYNTHESIS
     always @(posedge clk) begin
-        if (!rst) begin
+        if (!rst && !$test$plusargs("quiet_commit")) begin
 
             if (valid_i) begin
                 $display(
