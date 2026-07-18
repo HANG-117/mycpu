@@ -95,7 +95,6 @@ module ex1_stage(
         alu_rs1_val     = data_i.rs1_val;
         payload_rs1_val = data_i.rs1_val;
         csr_rs1_val     = data_i.rs1_val;
-
         unique case (fwd_ctrl_i.ForwardA)
             FWD_EX2:      alu_rs1_val = ex2_forward_val;
             FWD_EX_MEM:   alu_rs1_val = ex_mem_forward_val;
