@@ -9,9 +9,10 @@ module BRAM (
 
     // 64K x 32-bit, 256 KiB.
     //
-    // This verification model intentionally uses a true BRAM-like two-cycle
-    // read latency from the registered address/control cycle to douta.  The
-    // backend must delay rsp_valid by the same amount.
+    // Match the generated blk_mem_gen configuration: the primitive output
+    // register is enabled, REGCEA is not exposed, and ENA therefore clocks
+    // both the memory read stage and the output register stage.  A read must
+    // keep ena asserted for two clock edges before its data reaches douta.
     //
     // Writes are byte-enabled and READ_FIRST: if a word is read and written in
     // the same enabled cycle, the read pipeline captures the old word.
@@ -32,16 +33,13 @@ module BRAM (
     always_ff @(posedge clka) begin
         if (ena) begin
             read_data_s0 <= mem[addra];
+            douta <= read_data_s0;
 
             if (wea[0]) mem[addra][7:0]   <= dina[7:0];
             if (wea[1]) mem[addra][15:8]  <= dina[15:8];
             if (wea[2]) mem[addra][23:16] <= dina[23:16];
             if (wea[3]) mem[addra][31:24] <= dina[31:24];
         end
-
-        // The output pipeline stage must advance even after ena drops, so the
-        // final beat of a burst can drain out correctly.
-        douta <= read_data_s0;
     end
 
 endmodule

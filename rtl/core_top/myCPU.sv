@@ -32,13 +32,13 @@ module myCPU(
     import cpu_ex_pkg::*;
     import cpu_mem_pkg::*;
 
-    assign pc = pc_curr;
     // ============================================================
     // 取指（IF）阶段
     // ============================================================
     if_id_data_t if_data;
     if_id_data_t if_id_data;
     logic [31:0] pc_curr;
+    assign pc = pc_curr;
     logic        if_id_valid;
     logic  [1:0] if_local_pht_state;
     logic  [1:0] if_global_pht_state;
@@ -165,6 +165,8 @@ module myCPU(
     logic        mem_load_fwd_valid;
     logic [31:0] mem_load_fwd_data;
     logic        ex1_ex2_load_forwardable;
+    logic        dcache_early_lookup_hit;
+    logic [31:0] dcache_early_lookup_rdata;
 
     logic mul_stall;
     logic div_stall;
@@ -502,6 +504,8 @@ module myCPU(
 
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
+        .dcache_lookup_hit_i  (dcache_early_lookup_hit),
+        .dcache_lookup_rdata_i(dcache_early_lookup_rdata),
 
         .ready_i       (1'b1),
         .mul_stall_o   (mul_stall),
@@ -546,6 +550,12 @@ module myCPU(
         .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
+        .early_lookup_valid_i(ex1_ex2_valid &&
+                              (ex1_ex2_ctrl.load || ex1_ex2_ctrl.store) &&
+                              !ex1_ex2_ctrl.exc_valid),
+        .early_lookup_addr_i (ex1_ex2_data.mem_addr),
+        .early_lookup_hit_o  (dcache_early_lookup_hit),
+        .early_lookup_rdata_o(dcache_early_lookup_rdata),
         .data_o          (mem_data),
         .ctrl_o          (mem_ctrl),
         .perip_addr_o    (perip_addr),
@@ -597,16 +607,7 @@ module myCPU(
     wbu u_wbu(
         .wb_rd_i          (mem_wb_data.rd),
         .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
-        .wb_alu_result_i  (mem_wb_data.alu_result),
-        .wb_dram_rdata_i  (mem_wb_data.dram_rdata),
-        .wb_mmio_rdata_prev_i (mem_wb_data.perip_rdata),
-        .wb_mul_result_i  (mem_wb_data.mul_result),
-        .wb_div_result_i  (mem_wb_data.div_result),
-        .wb_pc_plus4_i    (mem_wb_data.pc_plus4),
-        .wb_csr_result_i  (mem_wb_data.csr_rdata),
-        .wb_sel_i         (mem_wb_ctrl.wb_sel),
-        .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
-        .mem_size_i       (mem_wb_ctrl.mem_size),
+        .wb_value_i       (mem_wb_data.wb_value),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
         .mem_wb_valid_i   (wb_commit_fire && !mem_wb_ctrl.exc_valid),
 
@@ -789,7 +790,8 @@ module myCPU(
         input byte raw_id_ex_div,
         input byte raw_id_ex_csr,
         input byte raw_id_ex_forwardable,
-        input byte raw_ex1_ex2_load
+        input byte raw_ex1_ex2_load,
+        input byte immediate_mem_base_dep
     );
 
     import "DPI-C" function void load_potential_stat_step(
@@ -865,6 +867,19 @@ module myCPU(
                                    stat_store_event &&
                                    stat_prev_load_valid &&
                                    (stat_mem_addr == stat_prev_load_addr);
+    wire        stat_immediate_mem_base_dep =
+                                   stat_no_global_stall &&
+                                   if_id_valid &&
+                                   id_ex_valid &&
+                                   (id_ctrl.load || id_ctrl.store) &&
+                                   id_ctrl.rs1_used &&
+                                   id_ex_ctrl.rd_valid &&
+                                   !id_ex_ctrl.load &&
+                                   !id_ex_ctrl.mul &&
+                                   !id_ex_ctrl.div &&
+                                   !id_ex_ctrl.csr &&
+                                   (id_ex_data.rd != 5'd0) &&
+                                   (id_ex_data.rd == id_data.rs1);
 
     always_ff @(posedge cpu_clk) begin
         if (cpu_rst) begin
@@ -937,7 +952,8 @@ module myCPU(
                 {7'b0, stat_raw_stall && raw_stall_id_ex_div},
                 {7'b0, stat_raw_stall && raw_stall_id_ex_csr},
                 {7'b0, stat_no_global_stall && raw_stall_id_ex_other},
-                {7'b0, stat_raw_stall && raw_stall_ex1_ex2_load}
+                {7'b0, stat_raw_stall && raw_stall_ex1_ex2_load},
+                {7'b0, stat_immediate_mem_base_dep}
             );
 
             dcache_stat_step(

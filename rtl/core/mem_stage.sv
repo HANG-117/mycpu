@@ -11,6 +11,11 @@ module mem_stage (
 
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
+
+    input  logic        early_lookup_valid_i,
+    input  logic [31:0] early_lookup_addr_i,
+    output logic        early_lookup_hit_o,
+    output logic [31:0] early_lookup_rdata_o,
  
     output mem_wb_data_t data_o,
     output mem_wb_ctrl_t ctrl_o,
@@ -41,13 +46,26 @@ module mem_stage (
 
     output wire        mem_stall_o
 );
+    localparam logic [31:0] IROM_ADDR_START = 32'h8000_0000;
+    localparam logic [31:0] IROM_ADDR_END   = 32'h8000_4000;
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
     logic dram_hit;
+    logic irom_hit;
     logic dcache_req_valid;
     logic dcache_req_ready;
     logic dcache_rsp_valid;
     logic [31:0] dcache_rsp_rdata;
-    logic [31:0] dcache_load_result;
+    logic dcache_lookup_hit;
+    logic [31:0] dcache_lookup_rdata;
+    logic [31:0] dcache_rsp_load_result;
+    logic [31:0] dram_load_result;
+    logic [31:0] mmio_load_result;
+    logic [31:0] perip_load_raw_data;
+    logic [31:0] wb_value;
+    logic early_lookup_dram_hit;
+    logic slow_irom_load;
+    logic slow_irom_load_stall;
+    logic irom_wait_q;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -56,33 +74,92 @@ module mem_stage (
     // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
     // Keeping this as an equality avoids two 32-bit comparators on the hit path.
     assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
+    assign irom_hit = (perip_addr_o >= IROM_ADDR_START) &&
+                      (perip_addr_o <  IROM_ADDR_END);
+    assign early_lookup_dram_hit =
+        (early_lookup_addr_i[31:18] == DRAM_ADDR_START[31:18]);
+    assign early_lookup_hit_o = early_lookup_valid_i &&
+                                early_lookup_dram_hit &&
+                                dcache_lookup_hit;
+    assign early_lookup_rdata_o = dcache_lookup_rdata;
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
                                (ctrl_i.store && store_enable_i)) &&
                               dram_hit;
 
-    assign mem_stall_o = dcache_req_valid &&
-                         (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
+    assign slow_irom_load = ex_mem_valid_i &&
+                            request_enable_i &&
+                            ctrl_i.load &&
+                            !ctrl_i.exc_valid &&
+                            irom_hit;
+    assign slow_irom_load_stall = slow_irom_load && !irom_wait_q;
 
-    always_comb begin
+    assign mem_stall_o = slow_irom_load_stall ||
+                         (dcache_req_valid &&
+                          (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid));
+
+    function automatic logic [31:0] format_load_word(
+        input logic [31:0] raw_data,
+        input logic [1:0]  offset,
+        input logic [1:0]  size,
+        input logic        is_unsigned
+    );
         logic [7:0]  byte_sel;
         logic [15:0] half_sel;
+        begin
+            unique case (offset)
+                2'b00:   byte_sel = raw_data[7:0];
+                2'b01:   byte_sel = raw_data[15:8];
+                2'b10:   byte_sel = raw_data[23:16];
+                default: byte_sel = raw_data[31:24];
+            endcase
 
-        unique case (addr_offset)
-            2'b00:   byte_sel = dcache_rsp_rdata[7:0];
-            2'b01:   byte_sel = dcache_rsp_rdata[15:8];
-            2'b10:   byte_sel = dcache_rsp_rdata[23:16];
-            default: byte_sel = dcache_rsp_rdata[31:24];
+            half_sel = offset[1] ? raw_data[31:16] : raw_data[15:0];
+
+            unique case (size)
+                2'b00: format_load_word = is_unsigned
+                                            ? {24'b0, byte_sel}
+                                            : {{24{byte_sel[7]}}, byte_sel};
+                2'b01: format_load_word = is_unsigned
+                                            ? {16'b0, half_sel}
+                                            : {{16{half_sel[15]}}, half_sel};
+                default: format_load_word = raw_data;
+            endcase
+        end
+    endfunction
+
+    always_comb begin
+        dcache_rsp_load_result = format_load_word(
+            dcache_rsp_rdata, addr_offset, ctrl_i.mem_size, ctrl_i.mem_unsigned);
+        dram_load_result = data_i.dcache_lookup_hit
+                           ? data_i.load_result
+                           : dcache_rsp_load_result;
+        perip_load_raw_data = perip_rdata_i;
+        mmio_load_result = format_load_word(
+            perip_load_raw_data, addr_offset, ctrl_i.mem_size, ctrl_i.mem_unsigned);
+
+        unique case (ctrl_i.wb_sel)
+            3'b000:  wb_value = data_i.alu_result;
+            3'b001:  wb_value = dram_hit ? dram_load_result : mmio_load_result;
+            3'b010:  wb_value = data_i.pc_plus4;
+            3'b011:  wb_value = data_i.mul_result;
+            3'b100:  wb_value = data_i.div_result;
+            3'b101:  wb_value = data_i.csr_rdata;
+            default: wb_value = data_i.alu_result;
         endcase
+    end
 
-        half_sel = addr_offset[1] ? dcache_rsp_rdata[31:16] : dcache_rsp_rdata[15:0];
-
-        unique case (ctrl_i.mem_size)
-            2'b00:   dcache_load_result = ctrl_i.mem_unsigned ? {24'b0, byte_sel} : {{24{byte_sel[7]}}, byte_sel};
-            2'b01:   dcache_load_result = ctrl_i.mem_unsigned ? {16'b0, half_sel} : {{16{half_sel[15]}}, half_sel};
-            default: dcache_load_result = dcache_rsp_rdata;
-        endcase
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            irom_wait_q <= 1'b0;
+        end else if (!slow_irom_load) begin
+            irom_wait_q <= 1'b0;
+        end else begin
+            // EX/MEM is held while irom_wait_q is clear.  On the next cycle
+            // the bridge's registered IROM data is valid and the load drains.
+            irom_wait_q <= !irom_wait_q;
+        end
     end
 
     assign load_fwd_valid_o = ex_mem_valid_i &&
@@ -90,7 +167,7 @@ module mem_stage (
                               !ctrl_i.exc_valid &&
                               dram_hit &&
                               dcache_rsp_valid;
-    assign load_fwd_data_o  = dcache_load_result;
+    assign load_fwd_data_o  = dram_load_result;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.
@@ -128,8 +205,8 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.dram_rdata  = dcache_rsp_rdata;
-    assign data_o.perip_rdata  = perip_rdata_i;
+    assign data_o.dram_rdata  = (ctrl_i.load && dram_hit) ? dram_load_result : 32'd0;
+    assign data_o.perip_rdata = (ctrl_i.load && !dram_hit) ? perip_load_raw_data : 32'd0;
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
             ((ctrl_i.branch || ctrl_i.jump) && data_i.actual_taken)
@@ -139,6 +216,7 @@ module mem_stage (
     assign data_o.csr_addr   = data_i.csr_addr;
     assign data_o.csr_rdata  = data_i.csr_rdata;
     assign data_o.csr_wdata  = data_i.csr_wdata;
+    assign data_o.wb_value   = wb_value;
     assign ctrl_o.mem_unsigned = ctrl_i.mem_unsigned;
     assign ctrl_o.mem_size = ctrl_i.mem_size;
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
@@ -159,12 +237,19 @@ module mem_stage (
     assign ctrl_o.exc_cause  = ctrl_i.exc_cause;
     assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
 
-    dcache u_dcache (
+    dcache #(
+        .INDEX_BITS(8)
+    ) u_dcache (
         .clk                (clk),
         .rst                (rst),
+        .lookup_valid_i     (early_lookup_valid_i && early_lookup_dram_hit),
+        .lookup_addr_i      (early_lookup_addr_i),
+        .lookup_hit_o       (dcache_lookup_hit),
+        .lookup_rdata_o     (dcache_lookup_rdata),
         .cpu_req_valid_i    (dcache_req_valid),
         .cpu_req_addr_i     (perip_addr_o),
         .cpu_req_write_i    (ctrl_i.store),
+        .cpu_req_lookup_hit_i(data_i.dcache_lookup_hit),
         .cpu_req_wdata_i    (perip_wdata_o),
         .cpu_req_be_i       (perip_wea_o),
         .cpu_rsp_ready_i    (store_enable_i),

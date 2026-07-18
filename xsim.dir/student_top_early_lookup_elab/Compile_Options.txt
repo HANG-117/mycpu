@@ -1,0 +1,1 @@
+"student_top" -s "student_top_early_lookup_elab" -debug "typical" -timescale "1ns/1ps" 

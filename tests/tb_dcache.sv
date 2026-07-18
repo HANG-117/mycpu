@@ -10,6 +10,7 @@ module tb_dcache;
     logic cpu_req_valid;
     logic [31:0] cpu_req_addr;
     logic cpu_req_write;
+    logic cpu_req_lookup_hit;
     logic [31:0] cpu_req_wdata;
     logic [3:0] cpu_req_be;
     logic cpu_req_ready;
@@ -17,6 +18,10 @@ module tb_dcache;
     logic cpu_rsp_valid;
     logic [31:0] cpu_rsp_rdata;
     logic busy;
+    logic lookup_valid;
+    logic [31:0] lookup_addr;
+    logic lookup_hit;
+    logic [31:0] lookup_rdata;
 
     logic mem_req_valid;
     logic [31:0] mem_req_addr;
@@ -41,9 +46,14 @@ module tb_dcache;
 
     dcache dut (
         .clk(clk), .rst(rst),
+        .lookup_valid_i(lookup_valid),
+        .lookup_addr_i(lookup_addr),
+        .lookup_hit_o(lookup_hit),
+        .lookup_rdata_o(lookup_rdata),
         .cpu_req_valid_i(cpu_req_valid),
         .cpu_req_addr_i(cpu_req_addr),
         .cpu_req_write_i(cpu_req_write),
+        .cpu_req_lookup_hit_i(cpu_req_lookup_hit),
         .cpu_req_wdata_i(cpu_req_wdata),
         .cpu_req_be_i(cpu_req_be),
         .cpu_rsp_ready_i(cpu_rsp_ready),
@@ -94,9 +104,16 @@ module tb_dcache;
         begin
             @(negedge clk);
             cpu_req_addr  = addr;
+            lookup_addr   = addr;
+            lookup_valid  = 1'b1;
             cpu_req_write = 1'b0;
-            cpu_req_valid = 1'b1;
             cpu_req_be    = 4'b0000;
+            #1;
+            cpu_req_lookup_hit = lookup_hit;
+            if (lookup_hit && lookup_rdata !== expected)
+                $fatal(1, "lookup %08x returned %08x, expected %08x",
+                       addr, lookup_rdata, expected);
+            cpu_req_valid = 1'b1;
             timeout = 0;
             #1;
             while (!cpu_rsp_valid) begin
@@ -104,12 +121,13 @@ module tb_dcache;
                 timeout = timeout + 1;
                 if (timeout > 20) $fatal(1, "load timeout at %08x", addr);
             end
-            if (cpu_rsp_rdata !== expected)
+            if (!cpu_req_lookup_hit && cpu_rsp_rdata !== expected)
                 $fatal(1, "load %08x returned %08x, expected %08x",
                        addr, cpu_rsp_rdata, expected);
             @(posedge clk);
             #1;
             cpu_req_valid = 1'b0;
+            lookup_valid  = 1'b0;
         end
     endtask
 
@@ -121,9 +139,13 @@ module tb_dcache;
         begin
             @(negedge clk);
             cpu_req_addr  = addr;
+            lookup_addr   = addr;
+            lookup_valid  = 1'b1;
             cpu_req_write = 1'b1;
             cpu_req_wdata = wdata;
             cpu_req_be    = be;
+            #1;
+            cpu_req_lookup_hit = lookup_hit;
             cpu_req_valid = 1'b1;
             #1;
             if (!cpu_req_ready) $fatal(1, "store backend unexpectedly busy");
@@ -131,6 +153,7 @@ module tb_dcache;
             #1;
             cpu_req_valid = 1'b0;
             cpu_req_write = 1'b0;
+            lookup_valid  = 1'b0;
         end
     endtask
 
@@ -138,9 +161,12 @@ module tb_dcache;
         cpu_req_valid = 1'b0;
         cpu_req_addr  = BASE;
         cpu_req_write = 1'b0;
+        cpu_req_lookup_hit = 1'b0;
         cpu_req_wdata = 32'd0;
         cpu_req_be    = 4'd0;
         cpu_rsp_ready = 1'b1;
+        lookup_valid = 1'b0;
+        lookup_addr = BASE;
 
         #1;
         mem.u_bram.mem[0]    = 32'h1122_3344;
@@ -159,7 +185,10 @@ module tb_dcache;
         // leaving a valid half-filled line behind.
         @(negedge clk);
         cpu_req_addr  = BASE + 32'h3000;
+        lookup_addr   = BASE + 32'h3000;
+        lookup_valid  = 1'b1;
         cpu_req_write = 1'b0;
+        cpu_req_lookup_hit = 1'b0;
         cpu_req_valid = 1'b1;
         cpu_req_be    = 4'b0000;
         while (!mem_req_valid) @(negedge clk);
@@ -167,6 +196,7 @@ module tb_dcache;
         #1;
         rst = 1'b1;
         cpu_req_valid = 1'b0;
+        lookup_valid = 1'b0;
         repeat (3) @(posedge clk);
         load_hit_count = 0;
         load_miss_count = 0;
@@ -196,7 +226,10 @@ module tb_dcache;
         @(negedge clk);
         cpu_rsp_ready = 1'b0;
         cpu_req_addr  = BASE + 32'h3000;
+        lookup_addr   = BASE + 32'h3000;
+        lookup_valid  = 1'b1;
         cpu_req_write = 1'b0;
+        cpu_req_lookup_hit = 1'b0;
         cpu_req_valid = 1'b1;
         while (!cpu_rsp_valid) @(negedge clk);
         if (cpu_rsp_rdata !== 32'hface_cafe) $fatal(1, "held response data mismatch");
@@ -209,6 +242,7 @@ module tb_dcache;
         cpu_rsp_ready = 1'b1;
         @(posedge clk); #1;
         cpu_req_valid = 1'b0;
+        lookup_valid = 1'b0;
 
         if (load_hit_count != 4)
             $fatal(1, "load hit count=%0d expected=4", load_hit_count);

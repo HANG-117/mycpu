@@ -35,6 +35,10 @@ module tb_mem_stage_dcache;
     logic load_fwd_valid;
     logic [31:0] load_fwd_data;
     wire mem_stall;
+    logic early_lookup_valid;
+    logic [31:0] early_lookup_addr;
+    logic early_lookup_hit;
+    logic [31:0] early_lookup_rdata;
 
     mem_stage dut (
         .clk(clk), .rst(rst),
@@ -42,6 +46,10 @@ module tb_mem_stage_dcache;
         .request_enable_i(request_enable),
         .store_enable_i(store_enable),
         .data_i(data_i), .ctrl_i(ctrl_i),
+        .early_lookup_valid_i(early_lookup_valid),
+        .early_lookup_addr_i(early_lookup_addr),
+        .early_lookup_hit_o(early_lookup_hit),
+        .early_lookup_rdata_o(early_lookup_rdata),
         .data_o(data_o), .ctrl_o(ctrl_o),
         .perip_addr_o(perip_addr),
         .perip_wdata_o(perip_wdata),
@@ -81,6 +89,11 @@ module tb_mem_stage_dcache;
             data_i = '0;
             ctrl_i = '0;
             data_i.alu_result = addr;
+            early_lookup_addr = addr;
+            early_lookup_valid = 1'b1;
+            #1;
+            data_i.dcache_lookup_hit = early_lookup_hit;
+            data_i.load_result = early_lookup_rdata;
             ctrl_i.load = 1'b1;
             ctrl_i.rd_valid = 1'b1;
             ctrl_i.wb_sel = 3'b001;
@@ -96,6 +109,8 @@ module tb_mem_stage_dcache;
         data_i = '0;
         ctrl_i = '0;
         perip_rdata = 32'h1357_2468;
+        early_lookup_valid = 1'b0;
+        early_lookup_addr = BASE;
 
         #1 mem.u_bram.mem[0] = 32'h1234_5678;
         repeat (3) @(posedge clk);
@@ -117,6 +132,8 @@ module tb_mem_stage_dcache;
         while (mem_stall) @(negedge clk);
         if (data_o.dram_rdata !== 32'h1234_5678)
             $fatal(1, "cold load returned %08x", data_o.dram_rdata);
+        if (data_o.wb_value !== 32'h1234_5678)
+            $fatal(1, "cold load registered WB value was %08x", data_o.wb_value);
         if (!load_fwd_valid || load_fwd_data !== 32'h1234_5678)
             $fatal(1, "cold load did not produce forward data");
         @(posedge clk); #1 ex_valid = 1'b0;
@@ -130,6 +147,9 @@ module tb_mem_stage_dcache;
         data_i.rs2_val = 32'hffff_ffff;
         ctrl_i.store = 1'b1;
         ctrl_i.mem_size = 2'b10;
+        early_lookup_addr = data_i.alu_result;
+        early_lookup_valid = 1'b1;
+        #1 data_i.dcache_lookup_hit = early_lookup_hit;
         ex_valid = 1'b1;
         store_enable = 1'b0;
         #1;
@@ -143,6 +163,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || data_o.dram_rdata !== 32'h1234_5678)
             $fatal(1, "cache hit was not zero-stall");
+        if (data_o.wb_value !== 32'h1234_5678)
+            $fatal(1, "cache-hit WB value was %08x", data_o.wb_value);
         if (!load_fwd_valid || load_fwd_data !== 32'h1234_5678)
             $fatal(1, "cache hit did not produce forward data");
         @(posedge clk); #1 ex_valid = 1'b0;
@@ -152,8 +174,45 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || dram_req_valid || data_o.perip_rdata !== 32'h1357_2468)
             $fatal(1, "MMIO load entered DCache or stalled");
+        if (data_o.wb_value !== 32'h1357_2468)
+            $fatal(1, "MMIO load WB value was %08x", data_o.wb_value);
         if (load_fwd_valid)
             $fatal(1, "MMIO load incorrectly produced DCache forward data");
+        @(posedge clk); #1 ex_valid = 1'b0;
+
+        @(negedge clk);
+        perip_rdata = 32'hcafe_babe;
+        start_load(32'h8000_0004);
+        data_i.pc = 32'h8000_0100;
+        data_i.instr = 32'h0000_2083;
+        data_i.rd = 5'd1;
+        #1;
+        if (!mem_stall || dram_req_valid || load_fwd_valid)
+            $fatal(1, "IROM load did not enter one-cycle slow path");
+        @(posedge clk);
+        #1;
+        if (mem_stall)
+            $fatal(1, "IROM load stalled for more than one cycle");
+        if (data_o.perip_rdata !== 32'hcafe_babe || data_o.wb_value !== 32'hcafe_babe)
+            $fatal(1, "IROM load used %08x/%08x instead of registered data",
+                   data_o.perip_rdata, data_o.wb_value);
+        if (load_fwd_valid)
+            $fatal(1, "IROM load incorrectly produced DCache forward data");
+        @(posedge clk); #1 ex_valid = 1'b0;
+
+        @(negedge clk);
+        perip_rdata = 32'h1234_abcd;
+        start_load(32'h8000_0004);
+        data_i.pc = 32'h8000_0200;
+        data_i.instr = 32'h0000_2283;
+        data_i.rd = 5'd5;
+        #1;
+        if (!mem_stall)
+            $fatal(1, "consecutive IROM load did not restart its wait cycle");
+        @(posedge clk);
+        #1;
+        if (mem_stall || data_o.wb_value !== 32'h1234_abcd)
+            $fatal(1, "second IROM load did not use its own registered data");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -163,6 +222,9 @@ module tb_mem_stage_dcache;
         data_i.rs2_val = 32'ha5a5_5a5a;
         ctrl_i.store = 1'b1;
         ctrl_i.mem_size = 2'b10;
+        early_lookup_addr = BASE;
+        early_lookup_valid = 1'b1;
+        #1 data_i.dcache_lookup_hit = early_lookup_hit;
         ex_valid = 1'b1;
         store_enable = 1'b0;
         #1;
@@ -174,6 +236,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || !dram_req_valid || !dram_req_write)
             $fatal(1, "write-through store was not accepted");
+        if (!early_lookup_hit || early_lookup_rdata !== 32'ha5a5_5a5a)
+            $fatal(1, "same-cycle MEM store -> EX2 lookup bypass failed");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -181,6 +245,8 @@ module tb_mem_stage_dcache;
         #1;
         if (mem_stall || data_o.dram_rdata !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit data was not visible to next load");
+        if (data_o.wb_value !== 32'ha5a5_5a5a)
+            $fatal(1, "store-hit next-load WB value was %08x", data_o.wb_value);
         if (!load_fwd_valid || load_fwd_data !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit next load did not produce forward data");
 

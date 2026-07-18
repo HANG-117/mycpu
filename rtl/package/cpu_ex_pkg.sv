@@ -10,6 +10,7 @@ package cpu_ex_pkg;
         logic [31:0] rs2_val;      // forwarded rs2 / store data
         logic [31:0] alu_a;
         logic [31:0] alu_b;
+        logic [31:0] mem_addr;
 
         logic [31:0] pc_plus4;
         logic [31:0] branch_target;
@@ -72,6 +73,8 @@ package cpu_ex_pkg;
         logic [4:0]  rd;
         logic [31:0] imm;
         logic [31:0] alu_result;
+        logic        dcache_lookup_hit;
+        logic [31:0] load_result;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
         logic [31:0] pc_plus4;

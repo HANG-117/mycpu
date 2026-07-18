@@ -67,6 +67,12 @@ module hazard_forward_unit
     output logic raw_stall_ex1_ex2_load_o
 );
 
+    logic dep_if_id_id_ex;
+    logic dep_if_id_id_ex_unforwardable;
+    logic dep_if_id_ex1_ex2_load;
+    logic id_ex_load_forward_safe;
+    logic if_id_load_forward_safe;
+
     // ============================================================
     // Forwarding
     //
@@ -124,6 +130,7 @@ module hazard_forward_unit
                      (MEM_WB_rd == ID_EX_rs1)) begin
 
             fwd_ctrl_o.ForwardA = FWD_MEM_WB;
+
         end
 
         // ForwardB for rs2
@@ -170,6 +177,7 @@ module hazard_forward_unit
                      (MEM_WB_rd == ID_EX_rs2)) begin
 
             fwd_ctrl_o.ForwardB = FWD_MEM_WB;
+
         end
     end
 
@@ -185,12 +193,6 @@ module hazard_forward_unit
     //   IF/ID 依赖 EX1/EX2 中的 load。
     //   load 数据还没有到 MEM/WB，必须继续 stall。
     // ============================================================
-
-    logic dep_if_id_id_ex;
-    logic dep_if_id_id_ex_unforwardable;
-    logic dep_if_id_ex1_ex2_load;
-    logic id_ex_load_forward_safe;
-    logic if_id_load_forward_safe;
 
     assign id_ex_load_forward_safe =
         !ID_EX_MemRead &&
@@ -241,6 +243,7 @@ module hazard_forward_unit
                 !EX1_EX2_LoadForwardable ||
                 !if_id_load_forward_safe;
         end
+
     end
 
     assign raw_stall_id_ex_o          = dep_if_id_id_ex_unforwardable;
@@ -272,7 +275,8 @@ module hazard_forward_unit
             flush_ctrl_o.EX_MEM_flush  = 1'b0;
             flush_ctrl_o.MEM_WB_flush  = 1'b0;
 
-        end else if (dep_if_id_id_ex_unforwardable || dep_if_id_ex1_ex2_load) begin
+        end else if (dep_if_id_id_ex_unforwardable ||
+                     dep_if_id_ex1_ex2_load) begin
             // PC 停住，IF/ID 保持 consumer
             stall_ctrl_o.PC_hold     = 1'b1;
             stall_ctrl_o.IF_ID_hold  = 1'b1;

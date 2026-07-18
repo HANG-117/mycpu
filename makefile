@@ -11,11 +11,12 @@
 #   make run_csr           Run CSR/trap/interrupt focused tests.
 #   make test_dcache       Run DCache directed tests.
 #   make test_mul          Run MUL directed tests.
-#   make run_core_diff     Run official dataset with Spike + flat shadow MMIO.
-#   make run_dataset       Run official dataset in RTL-only real-MMIO mode.
+#   make run_v2_core_diff  Run official v2 with Spike + flat shadow MMIO.
+#   make run_v2_board_trace Run official v2 in RTL-only real-MMIO mode.
+#   make run_v2            Compatibility alias for run_v2_core_diff.
 #   make coremark          Build and run CoreMark bare-metal benchmark.
 #   make clean             Remove common simulation generated files.
-#   make clean_dataset     Remove official dataset generated files/reports.
+#   make clean_v2          Remove official v2 generated files/reports.
 #   make clean_coremark    Remove CoreMark generated files.
 #
 SHELL := /bin/bash
@@ -30,16 +31,16 @@ DEFAULT_ELF      := tests/elf/led_test
 DEFAULT_IROM_HEX := tests/hex/led_test.irom.hex
 DEFAULT_DRAM_HEX := tests/hex_ram/led_test.dram.hex
 
-DATASET_DIR        := coe/test_dataset
-DATASET_IROM_COE   := $(DATASET_DIR)/irom.coe
-DATASET_DRAM_COE   := $(DATASET_DIR)/dram.coe
-DATASET_IROM_HEX   := $(DATASET_DIR)/irom.hex
-DATASET_DRAM_HEX   := $(DATASET_DIR)/dram.hex
-DATASET_IROM_BIN   := $(DATASET_DIR)/irom.bin
-DATASET_DRAM_BIN   := $(DATASET_DIR)/dram.bin
-DATASET_ELF        := $(DATASET_DIR)/irom.elf
-DATASET_PREPARE    := $(DATASET_DIR)/prepare.py
-DATASET_REPORT_DIR := $(DATASET_DIR)/reports
+V2_DIR        := coe/withMext_fixed
+V2_IROM_COE   := $(V2_DIR)/irom-v2.coe
+V2_DRAM_COE   := $(V2_DIR)/dram.coe
+V2_IROM_HEX   := $(V2_DIR)/irom-v2.hex
+V2_DRAM_HEX   := $(V2_DIR)/dram.hex
+V2_IROM_BIN   := $(V2_DIR)/irom-v2.bin
+V2_DRAM_BIN   := $(V2_DIR)/dram.bin
+V2_ELF        := $(V2_DIR)/v2.elf
+V2_PREPARE    := $(V2_DIR)/prepare_v2.py
+V2_REPORT_DIR := $(V2_DIR)/reports
 
 COREMARK_DIR      := coremark
 COREMARK_BUILD    := $(COREMARK_DIR)/build/mycpu
@@ -79,6 +80,7 @@ LDFLAGS := -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui import_rv32ui \
 	run_csr clean_csr test_dcache test_mul \
+	prepare_v2 run_v2_core_diff run_v2_board_trace run_v2 clean_v2 \
 	prepare_dataset run_core_diff run_dataset clean_dataset \
 	coremark clean_coremark clean
 
@@ -122,6 +124,9 @@ clean_csr:
 	@$(MAKE) -C csr_test clean
 
 test_dcache:
+	iverilog -g2012 -DVERILATOR -s tb_bram_enable -o bram_enable_tb.vvp \
+		$(RTL_DIR)/ram/BRAM.sv tests/tb_bram_enable.sv
+	vvp bram_enable_tb.vvp
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/ram/BRAM.sv \
 		$(RTL_DIR)/soc/dram_backend.sv tests/tb_dcache.sv
@@ -132,35 +137,47 @@ test_dcache:
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
 		tests/tb_mem_stage_dcache.sv
 	vvp mem_dcache_tb.vvp
+	iverilog -g2012 -s tb_ex1_mem_base -o ex1_mem_base_tb.vvp \
+		$(RTL_DIR)/package/cpu_id_pkg.sv $(RTL_DIR)/package/cpu_ex_pkg.sv \
+		$(RTL_DIR)/package/cpu_ctrl_pkg.sv $(RTL_DIR)/core/ex1_stage.sv \
+		tests/tb_ex1_mem_base.sv
+	vvp ex1_mem_base_tb.vvp
+	iverilog -g2012 -DVERILATOR -s tb_perip_bridge_irom -o perip_irom_tb.vvp \
+		$(RTL_DIR)/soc/perip_bridge.sv $(RTL_DIR)/soc/dram_backend.sv \
+		$(RTL_DIR)/ram/IROM.sv $(RTL_DIR)/ram/BRAM.sv \
+		$(RTL_DIR)/soc/display_seg.sv $(RTL_DIR)/soc/seg7.sv \
+		$(RTL_DIR)/soc/counter.sv $(RTL_DIR)/soc/clint_timer.sv \
+		tests/tb_perip_bridge_irom.sv
+	vvp perip_irom_tb.vvp
 
 test_mul:
 	iverilog -g2012 -s tb_mul -o mul_tb.vvp \
 		$(RTL_DIR)/core/mul.sv tests/tb_mul.sv
 	vvp mul_tb.vvp
 
-prepare_dataset:
-	@echo "=> Preparing official dataset image..."
-	@test -f $(DATASET_IROM_COE) || (echo "Missing $(DATASET_IROM_COE)" && exit 1)
-	@test -f $(DATASET_DRAM_COE) || (echo "Missing $(DATASET_DRAM_COE)" && exit 1)
-	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
-	@cd $(DATASET_DIR) && python3 ./prepare.py
+prepare_v2:
+	@echo "=> Preparing official v2 image..."
+	@test -f $(V2_IROM_COE) || (echo "Missing $(V2_IROM_COE)" && exit 1)
+	@test -f $(V2_DRAM_COE) || (echo "Missing $(V2_DRAM_COE)" && exit 1)
+	@test -f $(V2_PREPARE)  || (echo "Missing $(V2_PREPARE)" && exit 1)
+	@cd $(V2_DIR) && python3 ./prepare_v2.py
 
-run_core_diff: sim prepare_dataset
-	@mkdir -p $(DATASET_REPORT_DIR)
+run_v2_core_diff: sim prepare_v2
+	@mkdir -p $(V2_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.log"; \
-	REPORT="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.summary.txt"; \
+	LOG="$(V2_REPORT_DIR)/run_v2_core_diff_$${TS}.log"; \
+	REPORT="$(V2_REPORT_DIR)/run_v2_core_diff_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
-	echo "=> Running official dataset with Spike difftest..."; \
+	echo "=> Running official v2 with Spike difftest..."; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(DATASET_ELF) \
-		+hex_file=$(DATASET_IROM_HEX) \
-		+dram_file=$(DATASET_DRAM_HEX) \
-		+dataset_mode \
-		+dataset_flat_mmio \
+	./$(SIM_EXEC) $(V2_ELF) \
+		+hex_file=$(V2_IROM_HEX) \
+		+dram_file=$(V2_DRAM_HEX) \
+		+v2_mode \
+		+v2_flat_mmio \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=5000000000 \
+		+max_cycles=1050000000 \
 		+progress_interval=10000000 \
 		+history_size=200 \
 		2>&1 | tee "$$LOG"; \
@@ -169,20 +186,23 @@ run_core_diff: sim prepare_dataset
 	ELAPSED=$$((END_TIME - START_TIME)); \
 	{ \
 		echo "===================================================="; \
-		echo " Official Dataset Core Difftest Report"; \
+		echo " Official V2 Core Difftest Report"; \
 		echo "===================================================="; \
 		echo "Date              : $$(date)"; \
 		echo "Mode              : core_diff"; \
 		echo "Spike difftest    : enabled"; \
-		echo "Dataset flat MMIO : enabled"; \
+		echo "V2 flat MMIO      : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
+		echo "Max cycles        : 1050000000"; \
+		echo "Progress interval : 10000000"; \
+		echo "History size      : 200"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "V2 REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : PASSED"; \
-			echo "Reason            : official dataset reached final idle loop without mismatch"; \
+			echo "Reason            : official v2 reached final idle loop without mismatch"; \
 		elif grep -q -E "Difftest Error|Mismatch|mismatch|FAILED|TEST FAILED" "$$LOG"; then \
 			echo "RESULT            : FAILED"; \
 			echo "Reason            : difftest mismatch or failure detected"; \
@@ -198,10 +218,10 @@ run_core_diff: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[MEM-BASE-POT-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
-		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Error Context ----------------------"; \
 		grep -n -E "Difftest Error|Mismatch|mismatch|FAILED|TEST FAILED" "$$LOG" | tail -40 || true; \
@@ -214,22 +234,22 @@ run_core_diff: sim prepare_dataset
 	echo "=> Report : $$REPORT"; \
 	exit $$RUN_RESULT
 
-run_dataset: sim prepare_dataset
-	@mkdir -p $(DATASET_REPORT_DIR)
+run_v2_board_trace: sim prepare_v2
+	@mkdir -p $(V2_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.log"; \
-	REPORT="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.summary.txt"; \
+	LOG="$(V2_REPORT_DIR)/run_v2_board_trace_$${TS}.log"; \
+	REPORT="$(V2_REPORT_DIR)/run_v2_board_trace_$${TS}.summary.txt"; \
 	START_TIME=$$(date +%s); \
-	echo "=> Running official dataset with real MMIO..."; \
+	echo "=> Running official v2 with real MMIO..."; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(DATASET_ELF) \
-		+hex_file=$(DATASET_IROM_HEX) \
-		+dram_file=$(DATASET_DRAM_HEX) \
-		+dataset_mode \
+	./$(SIM_EXEC) $(V2_ELF) \
+		+hex_file=$(V2_IROM_HEX) \
+		+dram_file=$(V2_DRAM_HEX) \
+		+v2_mode \
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
-		+max_cycles=5000000000 \
+		+max_cycles=1050000000 \
 		+progress_interval=10000000 \
 		+history_size=200 \
 		2>&1 | tee "$$LOG"; \
@@ -238,21 +258,24 @@ run_dataset: sim prepare_dataset
 	ELAPSED=$$((END_TIME - START_TIME)); \
 	{ \
 		echo "===================================================="; \
-		echo " Official Dataset Board MMIO Trace Report"; \
+		echo " Official V2 Board MMIO Trace Report"; \
 		echo "===================================================="; \
 		echo "Date              : $$(date)"; \
-		echo "Mode              : dataset"; \
+		echo "Mode              : board_trace"; \
 		echo "Spike difftest    : disabled"; \
-		echo "Dataset flat MMIO : disabled"; \
+		echo "V2 flat MMIO      : disabled"; \
 		echo "Real MMIO         : enabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Exit code         : $$RUN_RESULT"; \
+		echo "Max cycles        : 1050000000"; \
+		echo "Progress interval : 10000000"; \
+		echo "History size      : 200"; \
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "V2 REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : REACHED FINAL IDLE LOOP"; \
-			echo "Reason            : official dataset reached its final self-loop in real-MMIO simulation"; \
+			echo "Reason            : official v2 reached its final self-loop in real-MMIO simulation"; \
 		elif grep -q -E "Max cycles reached|max_cycles|MAX CYCLES" "$$LOG"; then \
 			echo "RESULT            : REACHED MAX CYCLES"; \
 			echo "Reason            : simulation did not reach final idle loop before max cycle"; \
@@ -265,20 +288,20 @@ run_dataset: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "-------------------- MMIO Summary -------------------"; \
-		echo "MMIO-WR total      : $$(grep -c -E '\\[MMIO-WR\\]|\\[BRIDGE-WR-MMIO\\]|\\[BRIDGE-WR-LED\\]|\\[BRIDGE-WR-SEG\\]|\\[BRIDGE-WR-CNT\\]' "$$LOG" || true)"; \
-		echo "MMIO-RD total      : $$(grep -c -E '\\[MMIO-RD\\]|\\[BRIDGE-RD-MMIO\\]|\\[BRIDGE-RD-CNT\\]' "$$LOG" || true)"; \
-		echo "LED writes         : $$(grep -c -E '\\[BRIDGE-WR-LED\\]|addr=0x80200040' "$$LOG" || true)"; \
-		echo "SEG writes         : $$(grep -c -E '\\[BRIDGE-WR-SEG\\]|addr=0x80200020' "$$LOG" || true)"; \
-		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
+		echo "MMIO-WR total      : $$(grep -c -E '\\[MMIO-WR\\]|\\[BRIDGE-WR-MMIO-REAL\\]|\\[BRIDGE-WR-LED-REAL\\]|\\[BRIDGE-WR-SEG-REAL\\]|\\[BRIDGE-WR-CNT-REAL\\]' "$$LOG" || true)"; \
+		echo "MMIO-RD total      : $$(grep -c -E '\\[MMIO-RD\\]|\\[BRIDGE-RD-CNT-REAL\\]' "$$LOG" || true)"; \
+		echo "LED writes         : $$(grep -c -E '\\[BRIDGE-WR-LED-REAL\\]|addr=0x80200040' "$$LOG" || true)"; \
+		echo "SEG writes         : $$(grep -c -E '\\[BRIDGE-WR-SEG-REAL\\]|addr=0x80200020' "$$LOG" || true)"; \
+		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT-REAL\\]|addr=0x80200050' "$$LOG" || true)"; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[MEM-BASE-POT-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
 		echo ""; \
 		echo "---------------- Last MMIO Lines --------------------"; \
 		grep -E "MMIO|BRIDGE-WR|BRIDGE-RD|8020" "$$LOG" | tail -80 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
-		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Final 100 Lines --------------------"; \
 		tail -100 "$$LOG" || true; \
@@ -287,6 +310,12 @@ run_dataset: sim prepare_dataset
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
 	exit $$RUN_RESULT
+
+run_v2: run_v2_core_diff
+
+prepare_dataset: prepare_v2
+run_core_diff: run_v2_core_diff
+run_dataset: run_v2_board_trace
 
 coremark: sim
 	@mkdir -p $(COREMARK_REPORT_DIR)
@@ -335,8 +364,6 @@ coremark: sim
 		+dram_file=$(COREMARK_DRAM_HEX) \
 		+no_difftest \
 		+ecall_exit \
-		+dataset_mode \
-		+dataset_flat_mmio \
 		+quiet_commit \
 		+quiet_mmio \
 		+no_wave \
@@ -357,7 +384,7 @@ coremark: sim
 		echo "Date              : $$(date)"; \
 		echo "Mode              : coremark"; \
 		echo "Spike difftest    : disabled"; \
-		echo "Flat MMIO         : enabled"; \
+		echo "Flat MMIO         : disabled"; \
 		echo "Elapsed seconds   : $$ELAPSED"; \
 		echo "Build exit code   : $$BUILD_RESULT"; \
 		echo "Run exit code     : $$RUN_RESULT"; \
@@ -381,10 +408,10 @@ coremark: sim
 		fi; \
 		echo ""; \
 		echo "---------------- Performance / Stats ---------------"; \
-		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]|Iterations/Sec|CoreMark|Correct operation' "$$LOG" | tail -60 || true; \
+		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[MEM-BASE-POT-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]|Iterations/Sec|CoreMark|Correct operation' "$$LOG" | tail -60 || true; \
 		echo ""; \
 		echo "---------------- Last Progress Lines ---------------"; \
-		grep -E "DATASET-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
+		grep -E "V2-PROGRESS|cycle=" "$$LOG" | tail -20 || true; \
 		echo ""; \
 		echo "---------------- Final 100 Lines --------------------"; \
 		tail -100 "$$LOG" || true; \
@@ -397,18 +424,20 @@ coremark: sim
 clean:
 	@echo "=> Cleaning common generated files..."
 	rm -rf $(OBJ_DIR)
-	rm -f wave.vcd dcache_tb.vvp mem_dcache_tb.vvp mul_tb.vvp
+	rm -f wave.vcd dcache_tb.vvp mem_dcache_tb.vvp ex1_mem_base_tb.vvp perip_irom_tb.vvp mul_tb.vvp
 	rm -f tests/logs/*
 	rm -f tests/hex/*.hex
 	rm -f tests/hex_ram/*.hex
 	rm -f tests/vcd/*.vcd
 
-clean_dataset:
-	@echo "=> Cleaning dataset generated files and reports..."
-	rm -f $(DATASET_IROM_HEX) $(DATASET_DRAM_HEX)
-	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
-	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
-	rm -rf $(DATASET_REPORT_DIR)
+clean_v2:
+	@echo "=> Cleaning v2 generated files and reports..."
+	rm -f $(V2_IROM_HEX) $(V2_DRAM_HEX)
+	rm -f $(V2_IROM_BIN) $(V2_DRAM_BIN)
+	rm -f $(V2_DIR)/v2_image.S $(V2_DIR)/v2_link.ld $(V2_ELF)
+	rm -rf $(V2_REPORT_DIR)
+
+clean_dataset: clean_v2
 
 clean_coremark:
 	@echo "=> Cleaning CoreMark generated files..."

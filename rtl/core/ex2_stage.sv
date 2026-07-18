@@ -13,6 +13,9 @@ module ex2_stage(
     input  logic [31:0] csr_rdata_i,
     input  logic        csr_illegal_i,
 
+    input  logic        dcache_lookup_hit_i,
+    input  logic [31:0] dcache_lookup_rdata_i,
+
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
@@ -36,6 +39,7 @@ module ex2_stage(
     logic [31:0] csr_src;
     logic [31:0] csr_wdata;
     logic        csr_write;
+    logic [31:0] early_load_result;
 
     // ============================================================
     // ALU
@@ -50,6 +54,32 @@ module ex2_stage(
         .alu_b      (data_i.alu_b),
         .alu_result (alu_result)
     );
+
+    always_comb begin
+        logic [7:0]  byte_sel;
+        logic [15:0] half_sel;
+
+        unique case (data_i.mem_addr[1:0])
+            2'b00:   byte_sel = dcache_lookup_rdata_i[7:0];
+            2'b01:   byte_sel = dcache_lookup_rdata_i[15:8];
+            2'b10:   byte_sel = dcache_lookup_rdata_i[23:16];
+            default: byte_sel = dcache_lookup_rdata_i[31:24];
+        endcase
+
+        half_sel = data_i.mem_addr[1]
+                   ? dcache_lookup_rdata_i[31:16]
+                   : dcache_lookup_rdata_i[15:0];
+
+        unique case (ctrl_i.mem_size)
+            2'b00: early_load_result = ctrl_i.mem_unsigned
+                                         ? {24'b0, byte_sel}
+                                         : {{24{byte_sel[7]}}, byte_sel};
+            2'b01: early_load_result = ctrl_i.mem_unsigned
+                                         ? {16'b0, half_sel}
+                                         : {{16{half_sel[15]}}, half_sel};
+            default: early_load_result = dcache_lookup_rdata_i;
+        endcase
+    end
 
 
     // ============================================================
@@ -184,7 +214,11 @@ module ex2_stage(
     assign data_o.rd            = data_i.rd;
     assign data_o.imm           = data_i.imm;
 
-    assign data_o.alu_result    = alu_result;
+    assign data_o.alu_result    = (ctrl_i.load || ctrl_i.store)
+                                  ? data_i.mem_addr
+                                  : alu_result;
+    assign data_o.dcache_lookup_hit = dcache_lookup_hit_i;
+    assign data_o.load_result   = early_load_result;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.pc_plus4      = data_i.pc_plus4;

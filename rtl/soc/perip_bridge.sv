@@ -5,7 +5,7 @@
 // 说明：
 //   - 0x8020_xxxx 是板级 MMIO 区：SW/KEY/SEG/LED/CNT。
 //   - Spike 没有这些外设模型，会把这段地址当作普通内存。
-//   - Verilator +dataset_flat_mmio 会启用 0x8020_0000~0x8020_0fff
+//   - Verilator +v2_flat_mmio 会启用 0x8020_0000~0x8020_0fff
 //     影子 RAM，用于核心差分模式。
 //   - 普通数据集板级轨迹和 FPGA 综合/上板都使用真实 MMIO。
 //////////////////////////////////////////////////////////////////////////////////
@@ -51,11 +51,14 @@ module perip_bridge(
     localparam CNT_ADDR  = 32'h8020_0050;
 
     // 数据集核心差分模式使用的平坦 MMIO 影子范围。
-    localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
-    localparam DATASET_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
+    localparam V2_MMIO_ADDR_START = 32'h8020_0000;
+    localparam V2_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
 
     logic [31:0] LED;
-    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
+    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata;
+    logic [31:0] irom_rdata_raw;
+    (* KEEP = "TRUE", DONT_TOUCH = "TRUE", SHREG_EXTRACT = "NO" *)
+    logic [31:0] irom_rdata_q;
     logic [31:0] clint_rdata;
     logic        clint_hit;
     logic [39:0] seg_output;
@@ -65,53 +68,53 @@ module perip_bridge(
     // ============================================================
     `ifdef VERILATOR
 
-    logic        dataset_flat_mmio_en;
-    logic        dataset_flat_mmio_hit;
-    logic [9:0]  dataset_flat_mmio_index;
-    logic [31:0] dataset_flat_mmio_rdata;
+    logic        v2_flat_mmio_en;
+    logic        v2_flat_mmio_hit;
+    logic [9:0]  v2_flat_mmio_index;
+    logic [31:0] v2_flat_mmio_rdata;
 
-    logic [31:0] dataset_flat_mmio_mem [0:1023];
+    logic [31:0] v2_flat_mmio_mem [0:1023];
 
-    integer dataset_init_i;
+    integer v2_init_i;
 
     initial begin
-        dataset_flat_mmio_en = $test$plusargs("dataset_flat_mmio");
+        v2_flat_mmio_en = $test$plusargs("v2_flat_mmio");
 
-        for (dataset_init_i = 0; dataset_init_i < 1024; dataset_init_i = dataset_init_i + 1) begin
-            dataset_flat_mmio_mem[dataset_init_i] = 32'd0;
+        for (v2_init_i = 0; v2_init_i < 1024; v2_init_i = v2_init_i + 1) begin
+            v2_flat_mmio_mem[v2_init_i] = 32'd0;
         end
 
-        if (dataset_flat_mmio_en) begin
-            $display("[DATASET-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
+        if (v2_flat_mmio_en) begin
+            $display("[V2-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
         end else begin
-            $display("[DATASET-MMIO] Flat shadow disabled, using real board MMIO");
+            $display("[V2-MMIO] Flat shadow disabled, using real board MMIO");
         end
     end
 
-    assign dataset_flat_mmio_hit =
-        dataset_flat_mmio_en &&
-        (perip_addr >= DATASET_MMIO_ADDR_START) &&
-        (perip_addr <  DATASET_MMIO_ADDR_END);
+    assign v2_flat_mmio_hit =
+        v2_flat_mmio_en &&
+        (perip_addr >= V2_MMIO_ADDR_START) &&
+        (perip_addr <  V2_MMIO_ADDR_END);
 
-    assign dataset_flat_mmio_index = perip_addr[11:2];
-    assign dataset_flat_mmio_rdata = dataset_flat_mmio_mem[dataset_flat_mmio_index];
+    assign v2_flat_mmio_index = perip_addr[11:2];
+    assign v2_flat_mmio_rdata = v2_flat_mmio_mem[v2_flat_mmio_index];
 
     always_ff @(posedge clk) begin
-        if (dataset_flat_mmio_hit && perip_wen) begin
-            if (perip_be[0]) dataset_flat_mmio_mem[dataset_flat_mmio_index][7:0]   <= perip_wdata[7:0];
-            if (perip_be[1]) dataset_flat_mmio_mem[dataset_flat_mmio_index][15:8]  <= perip_wdata[15:8];
-            if (perip_be[2]) dataset_flat_mmio_mem[dataset_flat_mmio_index][23:16] <= perip_wdata[23:16];
-            if (perip_be[3]) dataset_flat_mmio_mem[dataset_flat_mmio_index][31:24] <= perip_wdata[31:24];
+        if (v2_flat_mmio_hit && perip_wen) begin
+            if (perip_be[0]) v2_flat_mmio_mem[v2_flat_mmio_index][7:0]   <= perip_wdata[7:0];
+            if (perip_be[1]) v2_flat_mmio_mem[v2_flat_mmio_index][15:8]  <= perip_wdata[15:8];
+            if (perip_be[2]) v2_flat_mmio_mem[v2_flat_mmio_index][23:16] <= perip_wdata[23:16];
+            if (perip_be[3]) v2_flat_mmio_mem[v2_flat_mmio_index][31:24] <= perip_wdata[31:24];
         end
     end
 
     `else
 
-        logic        dataset_flat_mmio_hit;
-        logic [31:0] dataset_flat_mmio_rdata;
+        logic        v2_flat_mmio_hit;
+        logic [31:0] v2_flat_mmio_rdata;
 
-        assign dataset_flat_mmio_hit   = 1'b0;
-        assign dataset_flat_mmio_rdata = 32'd0;
+        assign v2_flat_mmio_hit   = 1'b0;
+        assign v2_flat_mmio_rdata = 32'd0;
 
     `endif
 
@@ -129,7 +132,7 @@ module perip_bridge(
             LED <= 32'd0;
             seg_wdata <= 32'd0;
             cnt_enable_cpu <= 1'b0;
-        end else if (perip_wen && !dataset_flat_mmio_hit) begin
+        end else if (perip_wen && !v2_flat_mmio_hit) begin
             case (perip_addr)
                 LED_ADDR:   LED <= perip_wdata;
                 SEG_ADDR:   seg_wdata <= perip_wdata;
@@ -186,8 +189,15 @@ module perip_bridge(
 
     IROM data_irom_inst (
         .a   ({4'b0000, perip_addr[13:2]}),
-        .spo (irom_rdata)
+        .spo (irom_rdata_raw)
     );
+
+    // Data-side IROM loads are explicitly two-cycle operations in MEM.  Keep
+    // this register at the ROM boundary so synthesis cannot fold the invalid
+    // first-cycle data into the MEM/WB input mux.
+    always_ff @(posedge clk) begin
+        irom_rdata_q <= irom_rdata_raw;
+    end
 
     counter counter_inst (
         .cpu_clk            (clk),
@@ -212,15 +222,15 @@ module perip_bridge(
 
     assign irq_ext_o = 1'b0;
 
-    // 读数据选择。dataset_flat_mmio 模式下，影子 RAM 必须优先于真实板级 MMIO，
+    // 读数据选择。v2_flat_mmio 模式下，影子 RAM 必须优先于真实板级 MMIO，
     // 这样 Spike 和 RTL 才能看到一致的平坦内存行为。
     always_comb begin
-        if (dataset_flat_mmio_hit) begin
-            perip_rdata = dataset_flat_mmio_rdata;
+        if (v2_flat_mmio_hit) begin
+            perip_rdata = v2_flat_mmio_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
         end else if (irom_hit) begin
-            perip_rdata = irom_rdata;
+            perip_rdata = irom_rdata_q;
         end else if (perip_addr == CNT_ADDR) begin
             perip_rdata = cnt_rdata;
         end else begin
@@ -235,7 +245,7 @@ module perip_bridge(
         always_ff @(posedge clk) begin
             if (!rst && !$test$plusargs("quiet_mmio") &&
                 perip_wen && perip_addr[31:12] == 20'h80200) begin
-                if (dataset_flat_mmio_hit) begin
+                if (v2_flat_mmio_hit) begin
                     $display("[BRIDGE-WR-SHADOW] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                             $time, perip_addr, perip_wdata, perip_be);
                 end else begin
@@ -266,15 +276,15 @@ module perip_bridge(
             end
             // 添加调试信息
             if (!$test$plusargs("quiet_mmio") &&
-                perip_wen && perip_addr == 32'h80200020) begin
+                !v2_flat_mmio_hit && perip_wen && perip_addr == 32'h80200020) begin
                 $display("[DEBUG] SEG写入: wdata=0x%08h", perip_wdata);
             end
             if (!$test$plusargs("quiet_mmio") &&
-                perip_wen && perip_addr == 32'h80200040) begin
+                !v2_flat_mmio_hit && perip_wen && perip_addr == 32'h80200040) begin
                 $display("[DEBUG] LED写入: wdata=0x%08h", perip_wdata);
             end
             if (!$test$plusargs("quiet_mmio") &&
-                perip_wen && perip_addr == 32'h80200050) begin
+                !v2_flat_mmio_hit && perip_wen && perip_addr == 32'h80200050) begin
                 $display("[DEBUG] CNT写入: wdata=0x%08h", perip_wdata);
             end
         end
@@ -284,7 +294,7 @@ module perip_bridge(
     `ifdef VERILATOR
         always_ff @(posedge clk) begin
             if (!rst && !$test$plusargs("quiet_mmio") &&
-                !dataset_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
+                !v2_flat_mmio_hit && !perip_wen && perip_addr == CNT_ADDR) begin
                 $display("[BRIDGE-RD-CNT-REAL] time=%0t addr=0x%08h cnt_rdata=0x%08h cnt_enable_cpu=%b",
                         $time, perip_addr, cnt_rdata, cnt_enable_cpu);
             end

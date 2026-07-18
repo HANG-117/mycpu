@@ -32,30 +32,27 @@ static uint64_t current_cycle = 0;
 
 static bool no_difftest = false;
 static bool ecall_exit  = false;
+static bool quiet_commit = false;
 
 // 官方数据集长程序模式：
 //   - 不逐条打印提交记录
 //   - 每隔 progress_interval 个周期打印一条进度
 //   - 不匹配时打印最近 history_size 条提交记录
-static bool dataset_mode = false;
+static bool v2_mode = false;
 static bool no_wave = false;
 
-// +dataset_flat_mmio 在这里仅用于日志/报告记录。
-// 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
-static bool dataset_flat_mmio = false;
+// +v2_flat_mmio is logged here; perip_bridge.sv checks the same plusarg
+// to decide whether the 0x8020_0000..0x8020_0fff shadow RAM is active.
+static bool v2_flat_mmio = false;
 
-// Dataset final idle-loop candidates:
-//   - official irom-v2 commonly ends at 0x80000014: 0x0000006f
-//   - src2/test_dataset image currently ends at 0x80000010: 0x0000006f
-// Require the same self-loop to be observed continuously before stopping.
-static bool     dataset_finish_requested = false;
-static uint32_t dataset_final_idle_seen  = 0;
-static uint32_t dataset_final_idle_pc_seen = 0;
+// Official irom-v2 final idle loop: 0x80000014: 0x0000006f.
+// Require it to be observed continuously before stopping.
+static bool     v2_finish_requested = false;
+static uint32_t v2_final_idle_seen  = 0;
 
-static constexpr uint32_t DATASET_FINAL_IDLE_INST         = 0x0000006fu;
-static constexpr uint32_t DATASET_FINAL_IDLE_STABLE_COUNT = 16u;
-static constexpr uint32_t DATASET_FINAL_IDLE_PC_OLD       = 0x80000014u;
-static constexpr uint32_t DATASET_FINAL_IDLE_PC_SRC2      = 0x80000010u;
+static constexpr uint32_t V2_FINAL_IDLE_PC           = 0x80000014u;
+static constexpr uint32_t V2_FINAL_IDLE_INST         = 0x0000006fu;
+static constexpr uint32_t V2_FINAL_IDLE_STABLE_COUNT = 16u;
 
 static uint64_t progress_interval = 10000000ull;
 static uint64_t next_progress_cycle = 10000000ull;
@@ -92,6 +89,7 @@ static uint64_t raw_id_ex_div_total = 0;
 static uint64_t raw_id_ex_csr_total = 0;
 static uint64_t raw_id_ex_forwardable_total = 0;
 static uint64_t raw_ex1_ex2_load_total = 0;
+static uint64_t immediate_mem_base_dep_total = 0;
 
 static uint64_t load_pot_total = 0;
 static uint64_t load_pot_dram = 0;
@@ -118,8 +116,8 @@ static uint64_t dcache_mmio_bypass_total = 0;
 static std::vector<uint32_t> irom_words;
 static std::vector<uint32_t> dram_words;
 
-static constexpr uint32_t DATASET_IROM_BASE = 0x80000000u;
-static constexpr uint32_t DATASET_DRAM_BASE = 0x80100000u;
+static constexpr uint32_t V2_IROM_BASE = 0x80000000u;
+static constexpr uint32_t V2_DRAM_BASE = 0x80100000u;
 
 struct CommitRecord {
     uint64_t commit_id = 0;
@@ -206,6 +204,12 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " id_ex_forwardable=" << raw_id_ex_forwardable_total
               << " ex1_ex2_load=" << raw_ex1_ex2_load_total
               << "\n";
+    std::cout << "[MEM-BASE-POT-STATS] immediate_ex2="
+              << immediate_mem_base_dep_total
+              << " projected_ipc_drop="
+              << ratio_or_zero(immediate_mem_base_dep_total * 100,
+                               cycles + immediate_mem_base_dep_total)
+              << "%\n";
     std::cout << "[LOAD-POT-STATS] total=" << load_pot_total
               << " dram=" << load_pot_dram
               << " mmio=" << load_pot_mmio
@@ -273,15 +277,15 @@ static std::optional<uint32_t> memory_inst_at(uint32_t pc)
         return std::nullopt;
     }
 
-    if (pc >= DATASET_IROM_BASE) {
-        uint32_t index = (pc - DATASET_IROM_BASE) >> 2;
+    if (pc >= V2_IROM_BASE) {
+        uint32_t index = (pc - V2_IROM_BASE) >> 2;
         if (index < irom_words.size()) {
             return irom_words[index];
         }
     }
 
-    if (pc >= DATASET_DRAM_BASE) {
-        uint32_t index = (pc - DATASET_DRAM_BASE) >> 2;
+    if (pc >= V2_DRAM_BASE) {
+        uint32_t index = (pc - V2_DRAM_BASE) >> 2;
         if (index < dram_words.size()) {
             return dram_words[index];
         }
@@ -389,10 +393,10 @@ static void print_history()
 
 static void maybe_print_progress(const CommitRecord& rec)
 {
-    if (!dataset_mode) return;
+    if (!v2_mode) return;
 
     if (current_cycle >= next_progress_cycle) {
-        std::cout << "[DATASET-PROGRESS] ";
+        std::cout << "[V2-PROGRESS] ";
         print_commit_line(rec, "");
         std::cout.flush();
 
@@ -402,51 +406,42 @@ static void maybe_print_progress(const CommitRecord& rec)
     }
 }
 
-static void check_dataset_final_idle_loop(const CommitRecord& rec)
+static void check_v2_final_idle_loop(const CommitRecord& rec)
 {
-    if (!dataset_mode || dataset_finish_requested) {
+    if (!v2_mode || v2_finish_requested) {
         return;
     }
 
-    bool is_final_idle_pc = (rec.rtl_pc == DATASET_FINAL_IDLE_PC_OLD) ||
-                            (rec.rtl_pc == DATASET_FINAL_IDLE_PC_SRC2);
-    bool is_final_idle = is_final_idle_pc &&
-                         (rec.rtl_inst == DATASET_FINAL_IDLE_INST);
+    bool is_final_idle = (rec.rtl_pc == V2_FINAL_IDLE_PC) &&
+                         (rec.rtl_inst == V2_FINAL_IDLE_INST);
 
     if (is_final_idle) {
-        if (dataset_final_idle_seen != 0 &&
-            dataset_final_idle_pc_seen != rec.rtl_pc) {
-            dataset_final_idle_seen = 0;
-        }
+        v2_final_idle_seen++;
 
-        dataset_final_idle_pc_seen = rec.rtl_pc;
-        dataset_final_idle_seen++;
-
-        if (dataset_final_idle_seen == 1) {
-            std::cout << "[DATASET] Final idle loop observed first time at cycle="
+        if (v2_final_idle_seen == 1) {
+            std::cout << "[V2] Final idle loop observed first time at cycle="
                       << std::dec << rec.cycle
                       << ", commit=" << rec.commit_id
                       << ", PC=" << hex32(rec.rtl_pc)
                       << ", INST=" << hex32(rec.rtl_inst) << "\n";
         }
 
-        if (dataset_final_idle_seen >= DATASET_FINAL_IDLE_STABLE_COUNT) {
+        if (v2_final_idle_seen >= V2_FINAL_IDLE_STABLE_COUNT) {
             std::cout << "\n======================================\n";
-            std::cout << "[DATASET REACHED FINAL IDLE LOOP]\n";
+            std::cout << "[V2 REACHED FINAL IDLE LOOP]\n";
             std::cout << "PC=" << hex32(rec.rtl_pc)
                       << " INST=" << hex32(rec.rtl_inst) << "\n";
-            std::cout << "stable_count=" << std::dec << dataset_final_idle_seen << "\n";
+            std::cout << "stable_count=" << std::dec << v2_final_idle_seen << "\n";
             std::cout << "cycle=" << rec.cycle << "\n";
             std::cout << "commit_count=" << rec.commit_id << "\n";
-            std::cout << "dataset_flat_mmio="
-                      << (dataset_flat_mmio ? "enabled" : "disabled") << "\n";
+            std::cout << "v2_flat_mmio="
+                      << (v2_flat_mmio ? "enabled" : "disabled") << "\n";
             std::cout << "======================================\n";
 
-            dataset_finish_requested = true;
+            v2_finish_requested = true;
         }
     } else {
-        dataset_final_idle_seen = 0;
-        dataset_final_idle_pc_seen = 0;
+        v2_final_idle_seen = 0;
     }
 }
 
@@ -467,7 +462,8 @@ extern "C" void stall_stat_step(char raw_stall,
                                 char raw_id_ex_div,
                                 char raw_id_ex_csr,
                                 char raw_id_ex_forwardable,
-                                char raw_ex1_ex2_load)
+                                char raw_ex1_ex2_load,
+                                char immediate_mem_base_dep)
 {
     if (raw_stall != 0)       stall_raw_total++;
     if (load_wait_stall != 0) stall_load_wait_total++;
@@ -483,6 +479,7 @@ extern "C" void stall_stat_step(char raw_stall,
     if (raw_id_ex_csr != 0)          raw_id_ex_csr_total++;
     if (raw_id_ex_forwardable != 0)  raw_id_ex_forwardable_total++;
     if (raw_ex1_ex2_load != 0)       raw_ex1_ex2_load_total++;
+    if (immediate_mem_base_dep != 0) immediate_mem_base_dep_total++;
 }
 
 extern "C" void load_potential_stat_step(char load_event,
@@ -570,7 +567,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     // 1. 非数据集模式才逐条打印提交记录。
     //    数据集长程序只打印稀疏进度和错误尾迹。
     // ------------------------------------------------------------
-    if (!dataset_mode) {
+    if (!v2_mode && !quiet_commit) {
         std::cout << "[Commit "
                   << std::dec << std::setw(3) << std::setfill('0') << commit_count << "] "
                   << "PC: " << hex32(u_pc)
@@ -660,7 +657,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         rec.spike_inst_valid = false;
         push_history(rec);
         maybe_print_progress(rec);
-        check_dataset_final_idle_loop(rec);
+        check_v2_final_idle_loop(rec);
 
         commit_count++;
 
@@ -737,7 +734,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 
     push_history(rec);
     maybe_print_progress(rec);
-    check_dataset_final_idle_loop(rec);
+    check_v2_final_idle_loop(rec);
 
     commit_count++;
 }
@@ -767,10 +764,12 @@ int main(int argc, char** argv)
             no_difftest = true;
         } else if (arg == "+ecall_exit") {
             ecall_exit = true;
-        } else if (arg == "+dataset_mode") {
-            dataset_mode = true;
-        } else if (arg == "+dataset_flat_mmio") {
-            dataset_flat_mmio = true;
+        } else if (arg == "+quiet_commit") {
+            quiet_commit = true;
+        } else if (arg == "+v2_mode") {
+            v2_mode = true;
+        } else if (arg == "+v2_flat_mmio") {
+            v2_flat_mmio = true;
         } else if (arg == "+no_wave") {
             no_wave = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
@@ -801,7 +800,8 @@ int main(int argc, char** argv)
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
-                  << "[+no_difftest] [+ecall_exit] [+dataset_mode] [+dataset_flat_mmio] [+no_wave] "
+                  << "[+no_difftest] [+ecall_exit] [+quiet_commit] "
+                  << "[+v2_mode] [+v2_flat_mmio] [+no_wave] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;
     }
@@ -819,12 +819,12 @@ int main(int argc, char** argv)
                   << " (" << dram_words.size() << " words)\n";
     }
 
-    if (dataset_mode) {
-        std::cout << "[DATASET] Long official test mode enabled\n";
-        std::cout << "[DATASET] dataset_flat_mmio="
-                  << (dataset_flat_mmio ? "enabled" : "disabled")
-                  << "  (enabled=core_diff, disabled=dataset/real-MMIO)\n";
-        std::cout << "[DATASET] max_cycles=" << std::dec << max_cycles
+    if (v2_mode) {
+        std::cout << "[V2] Long official v2 mode enabled\n";
+        std::cout << "[V2] v2_flat_mmio="
+                  << (v2_flat_mmio ? "enabled" : "disabled")
+                  << "  (enabled=core_diff, disabled=board_trace/real-MMIO)\n";
+        std::cout << "[V2] max_cycles=" << std::dec << max_cycles
                   << ", progress_interval=" << progress_interval
                   << ", history_size=" << history_size << "\n";
     }
@@ -917,7 +917,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     uint64_t ticks = 0;
 
-    while (!Verilated::gotFinish() && !dataset_finish_requested && ticks < max_cycles) {
+    while (!Verilated::gotFinish() && !v2_finish_requested && ticks < max_cycles) {
         current_cycle = ticks;
 
         top->w_cpu_clk = 0;
@@ -938,13 +938,13 @@ int main(int argc, char** argv)
               << ", committed instructions="
               << commit_count << std::endl;
 
-    if (dataset_finish_requested) {
-        std::cout << "[SIM] Stopped because official dataset final idle loop was reached.\n";
+    if (v2_finish_requested) {
+        std::cout << "[SIM] Stopped because official v2 final idle loop was reached.\n";
     }
 
     if (ticks >= max_cycles) {
         std::cerr << "[SIM] Reached max_cycles without explicit PASS/FAIL.\n";
-        if (dataset_mode) {
+        if (v2_mode) {
             print_history();
         }
     }

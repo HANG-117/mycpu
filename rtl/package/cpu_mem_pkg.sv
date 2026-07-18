@@ -18,6 +18,7 @@ package cpu_mem_pkg;
         logic [11:0] csr_addr;
         logic [31:0] csr_rdata;
         logic [31:0] csr_wdata;
+        logic [31:0] wb_value;
     } mem_wb_data_t;
 
     typedef struct packed {

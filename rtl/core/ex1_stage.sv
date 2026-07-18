@@ -25,11 +25,10 @@ module ex1_stage(
     logic [31:0] csr_rs1_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
+    (* KEEP = "TRUE", DONT_TOUCH = "TRUE" *) logic [31:0] mem_base_val;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
-    logic        keep_rs1_val;
-    logic        keep_rs2_val;
     logic        load_base_forward_free;
     logic        load_base_in_dram_region;
     logic        load_base_far_from_boundary;
@@ -65,14 +64,6 @@ module ex1_stage(
         endcase
     end
 
-    assign keep_rs1_val = ctrl_i.branch ||
-                          (ctrl_i.jump && ctrl_i.jump_base_rs1) ||
-                          ctrl_i.mul ||
-                          ctrl_i.div;
-    assign keep_rs2_val = ctrl_i.branch ||
-                          ctrl_i.store ||
-                          ctrl_i.mul ||
-                          ctrl_i.div;
     assign load_base_forward_free =
         (ctrl_i.alu_rs1_sel == 1'b0) &&
         (fwd_ctrl_i.ForwardA == FWD_NONE);
@@ -138,6 +129,18 @@ module ex1_stage(
         endcase
     end
 
+    // Keep the address-base mux independent from the general ALU/payload
+    // forwarding trees.  In particular, a MEM load result is never a legal
+    // same-cycle base for another memory operation.
+    always_comb begin
+        unique case (fwd_ctrl_i.ForwardA)
+            FWD_EX2:    mem_base_val = ex2_forward_val;
+            FWD_EX_MEM: mem_base_val = ex_mem_forward_val;
+            FWD_MEM_WB: mem_base_val = wb_wdata_i;
+            default:    mem_base_val = data_i.rs1_val;
+        endcase
+    end
+
     // ============================================================
     // ALU operand prepare
     //
@@ -174,12 +177,17 @@ module ex1_stage(
     assign data_o.imm           = data_i.imm;
 
     // 必须保存 forwarding 后的 rs1/rs2
-    assign data_o.rs1_val       = keep_rs1_val ? payload_rs1_val : 32'b0;
-    assign data_o.rs2_val       = keep_rs2_val ? payload_rs2_val : 32'b0;
+    assign data_o.rs1_val       = payload_rs1_val;
+    assign data_o.rs2_val       = payload_rs2_val;
 
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
     assign data_o.alu_b         = alu_b;
+    // The dedicated mux physically keeps DCache load-forward data and the
+    // wider payload forwarding fanout away from the address carry chain.
+    assign data_o.mem_addr      = (ctrl_i.load || ctrl_i.store)
+                                  ? (mem_base_val + data_i.imm)
+                                  : 32'b0;
 
     assign data_o.pc_plus4      = data_i.pc_plus4;
     assign data_o.branch_target = data_i.branch_target;
