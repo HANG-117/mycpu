@@ -23,7 +23,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic        ex1_ex2_load_i,
     // 当前 EX2 load 的 DCache 提前探测命中。命中数据会在本拍锁存到
     // EX/MEM，允许消费者下一拍进入 EX1 并从寄存结果前递。
-    input  logic        ex1_ex2_load_bypassable_i,
+    input  logic        ex1_ex2_load_forwardable_i,
 
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o,
@@ -110,11 +110,11 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     // 只有提前探测命中的 DRAM load 能在下一拍从 EX/MEM 寄存结果前递。
     // miss、IROM 和 MMIO load 保持等待，避免错误消费尚未返回的数据。
     assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load &&
-                                       !ex1_ex2_load_bypassable_i;
+                                       !ex1_ex2_load_forwardable_i;
     assign allowin_o     = ex1_ready_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
+                           (!dep_ex1_ex2_load || ex1_ex2_load_forwardable_i);
     assign issue_valid_o = if_id_valid_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
+                           (!dep_ex1_ex2_load || ex1_ex2_load_forwardable_i);
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),

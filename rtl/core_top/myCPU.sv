@@ -90,8 +90,8 @@ module myCPU(
     // ============================================================
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
-    (* keep = "true", max_fanout = 16 *) logic pc_update_en;
-    (* keep = "true", max_fanout = 16 *) logic if_id_update_en;
+    (* keep = "true", max_fanout = "16" *) logic pc_update_local;
+    (* keep = "true", max_fanout = "16" *) logic if_id_update_local;
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
@@ -120,10 +120,9 @@ module myCPU(
     logic dcache_store_hit;
     logic dcache_store_miss;
     logic dcache_refill_wait;
-    (* keep = "true", max_fanout = 16 *) logic early_dcache_probe_hit;
-    logic [31:0] early_dcache_probe_rdata;
-    logic [31:0] early_dcache_probe_addr;
-    logic early_dcache_probe_valid;
+    logic        mem_load_fwd_valid;
+    logic [4:0]  mem_load_fwd_rd;
+    logic [31:0] mem_load_fwd_data;
     logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
@@ -342,7 +341,7 @@ module myCPU(
     pc_reg u_pc_reg (
         .clk               (cpu_clk),
         .rst               (cpu_rst),
-        .stall_i           (!pc_update_en),
+        .stall_i           (!pc_update_local),
 
         .redirect_valid_i  (redirect_valid),
         .redirect_target_i (redirect_target),
@@ -374,7 +373,7 @@ module myCPU(
     if_id_reg u_if_id_reg(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
-        .stall_i      (!if_id_update_en),
+        .stall_i      (!if_id_update_local),
         .flush_i      (if_id_flush),
         .if_data_i         (if_data),
         .if_pred_taken_i   (if_pred_taken),
@@ -409,7 +408,7 @@ module myCPU(
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
         .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
-        .ex1_ex2_load_bypassable_i (early_dcache_probe_hit),
+        .ex1_ex2_load_forwardable_i (ex1_ex2_ctrl.load_forwardable_hint),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -453,6 +452,9 @@ module myCPU(
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
+        .mem_load_fwd_valid_i (mem_load_fwd_valid),
+        .mem_load_fwd_rd_i    (mem_load_fwd_rd),
+        .mem_load_fwd_data_i  (mem_load_fwd_data),
         .ex2_allowin_i     (ex2_allowin_to_ex1),
         .allowin_o         (ex1_allowin),
 
@@ -486,9 +488,6 @@ module myCPU(
 
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
-        .early_load_hit_i   (early_dcache_probe_hit),
-        .early_load_rdata_i (early_dcache_probe_rdata),
-
         .downstream_allowin_i (mem_allowin),
         .allowin_o     (ex2_allowin),
         .mul_stall_o   (mul_stall),
@@ -526,10 +525,6 @@ module myCPU(
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
         .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
-        .early_probe_valid_i (early_dcache_probe_valid),
-        .early_probe_addr_i  (early_dcache_probe_addr),
-        .early_probe_hit_o   (early_dcache_probe_hit),
-        .early_probe_rdata_o (early_dcache_probe_rdata),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
@@ -552,6 +547,9 @@ module myCPU(
         .dcache_store_hit_o  (dcache_store_hit),
         .dcache_store_miss_o (dcache_store_miss),
         .dcache_refill_wait_o(dcache_refill_wait),
+        .load_fwd_valid_o (mem_load_fwd_valid),
+        .load_fwd_rd_o    (mem_load_fwd_rd),
+        .load_fwd_data_o  (mem_load_fwd_data),
         .mem_stall_o     (mem_stall_w),
         .allowin_o       (mem_allowin)
     );
@@ -560,10 +558,6 @@ module myCPU(
 
     // load/store 的有效地址在 EX2 使用 add 生成。提前探测只服务于可缓存
     // DRAM load，且没有副作用；真正 miss 仍由 MEM 阶段 DCache 请求处理。
-    assign early_dcache_probe_addr = ex1_ex2_data.alu_a + ex1_ex2_data.alu_b;
-    assign early_dcache_probe_valid = ex1_ex2_valid && ex1_ex2_ctrl.load &&
-                                      (early_dcache_probe_addr >= 32'h8010_0000) &&
-                                      (early_dcache_probe_addr <  32'h8014_0000);
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
@@ -663,8 +657,8 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    assign pc_update_en = id_allowin || redirect_valid || trap_flush;
-    assign if_id_update_en = id_allowin || redirect_valid || trap_flush;
+    assign pc_update_local    = id_allowin || redirect_valid || trap_flush;
+    assign if_id_update_local = id_allowin || redirect_valid || trap_flush;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
