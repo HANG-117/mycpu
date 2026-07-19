@@ -70,18 +70,7 @@ module ex2_stage(
     logic mul_busy;
 
     assign mul_valid_in = valid_i && ctrl_i.mul;
-`ifndef SYNTHESIS
-always @(posedge clk) begin
-    if (!rst && !$test$plusargs("quiet_commit")) begin
-        $display(
-          "[EX2_ALIVE] pc=%h valid=%b mul=%b",
-          data_i.pc,
-          valid_i,
-          ctrl_i.mul
-        );
-    end
-end
-`endif
+
     mul u_mul(
         .clk         (clk),
         .rst         (rst),
@@ -100,32 +89,7 @@ end
 
     assign mul_stall_o = !mul_valid_out &&
                          (mul_valid_in || mul_busy);
-
-`ifndef SYNTHESIS
-    integer mul_ex2_debug_fd;
-
-    initial begin
-        mul_ex2_debug_fd = $fopen("regression/suites/coremark_port/mul_debug.log", "w");
-    end
-
-    always @(posedge clk) begin
-        if (!rst && (data_i.pc == 32'h8000_09e0) &&
-            (mul_valid_in || mul_valid_out)) begin
-            $fdisplay(mul_ex2_debug_fd,
-                      "[MUL_EX2_DEBUG] pc=%h in=%b out=%b stall=%b rs1_val_i=%h rs2_val_i=%h result=%h",
-                      data_i.pc,
-                      mul_valid_in,
-                      mul_valid_out,
-                      mul_stall_o,
-                      data_i.rs1_val,
-                      data_i.rs2_val,
-                      mul_result);
-        end
-    end
-`endif
-
-
-    // ============================================================
+ // ============================================================
     // DIV
     //
     // DIV 输入同样使用 EX1 forwarding 后的 rs1/rs2。

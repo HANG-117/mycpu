@@ -40,9 +40,6 @@ module perip_bridge(
     output logic         irq_timer_o,
     output logic         irq_ext_o
 );
-    localparam IROM_ADDR_START = 32'h8000_0000;
-    localparam IROM_ADDR_END   = 32'h8000_4000;
-
     localparam SW0_ADDR  = 32'h8020_0000;
     localparam SW1_ADDR  = 32'h8020_0004;
     localparam KEY_ADDR  = 32'h8020_0010;
@@ -53,6 +50,13 @@ module perip_bridge(
     // 数据集核心差分模式使用的平坦 MMIO 影子范围。
     localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
     localparam DATASET_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
+
+    always_ff @(posedge clk) begin
+        if(perip_addr == 32'h8020_0020 && perip_wen) begin
+            $display("[BRIDGE-WR-SEG] time=%0t addr=0x%08h wdata=0x%08h be=%b",
+                    $time, perip_addr, perip_wdata, perip_be);
+        end
+    end
 
     logic [31:0] LED;
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
@@ -119,10 +123,6 @@ module perip_bridge(
     // 普通板级 MMIO 写逻辑
     // ============================================================
     logic cnt_enable_cpu;
-    logic irom_hit;
-
-    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
-                      (perip_addr <  IROM_ADDR_END);
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -184,11 +184,6 @@ module perip_bridge(
         .rsp_rdata_o  (dram_rsp_rdata)
     );
 
-    IROM data_irom_inst (
-        .a   ({4'b0000, perip_addr[13:2]}),
-        .spo (irom_rdata)
-    );
-
     counter counter_inst (
         .cpu_clk            (clk),
         .cnt_clk            (cnt_clk),
@@ -219,8 +214,6 @@ module perip_bridge(
             perip_rdata = dataset_flat_mmio_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
-        end else if (irom_hit) begin
-            perip_rdata = irom_rdata;
         end else if (perip_addr == CNT_ADDR) begin
             perip_rdata = cnt_rdata;
         end else begin

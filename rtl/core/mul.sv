@@ -78,33 +78,6 @@ module mul(
     assign busy_o   = (state != S_IDLE);
     assign result_o = result_q;
 
-`ifndef SYNTHESIS
-    always @(posedge clk) begin
-        if (!rst && !$test$plusargs("quiet_commit")) begin
-
-            if (valid_i) begin
-                $display(
-                    "[MUL_IN] state=%0d rs1=0x%08h rs2=0x%08h signed1=%b signed2=%b high=%b",
-                    state,
-                    rs1_val_i,
-                    rs2_val_i,
-                    rs1_signed_i,
-                    rs2_signed_i,
-                    sel_high_i
-                );
-            end
-
-            if (valid_o) begin
-                $display(
-                    "[MUL_OUT] result=0x%08h state=%0d",
-                    result_o,
-                    state
-                );
-            end
-
-        end
-    end
-`endif
 
     always @(posedge clk) begin
         if (rst) begin
