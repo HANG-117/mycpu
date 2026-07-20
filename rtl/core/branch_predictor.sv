@@ -39,12 +39,29 @@ module branch_predictor #(
     (* ram_style = "distributed" *) logic [7:0]  btb_tag    [0:BTB_DEPTH-1];
     logic                                btb_valid  [0:BTB_DEPTH-1];
 
-    wire [BTB_AW-1:0] if_idx  = if_pc_i[BTB_AW+1:2];
-    wire [7:0]        if_tag  = if_pc_i[BTB_AW+9:BTB_AW+2];
-    wire [BTB_AW-1:0] mem_idx = mem_pc_i[BTB_AW+1:2];
-    wire [7:0]        mem_tag = mem_pc_i[BTB_AW+9:BTB_AW+2];
+    localparam logic [17:0] IROM_PC_TAG = 18'h20000;
 
-    wire if_btb_hit = btb_valid[if_idx] && (btb_tag[if_idx] == if_tag);
+    logic if_pc_in_irom;
+    logic mem_pc_in_irom;
+
+    always_comb begin
+        unique case (if_pc_i[31:14])
+            IROM_PC_TAG: if_pc_in_irom = 1'b1;
+            default:     if_pc_in_irom = 1'b0;
+        endcase
+
+        unique case (mem_pc_i[31:14])
+            IROM_PC_TAG: mem_pc_in_irom = 1'b1;
+            default:     mem_pc_in_irom = 1'b0;
+        endcase
+    end
+
+    wire [BTB_AW-1:0] if_idx  = if_pc_in_irom ? if_pc_i[BTB_AW+1:2] : '0;
+    wire [7:0]        if_tag  = if_pc_in_irom ? if_pc_i[BTB_AW+9:BTB_AW+2] : 8'd0;
+    wire [BTB_AW-1:0] mem_idx = mem_pc_in_irom ? mem_pc_i[BTB_AW+1:2] : '0;
+    wire [7:0]        mem_tag = mem_pc_in_irom ? mem_pc_i[BTB_AW+9:BTB_AW+2] : 8'd0;
+
+    wire if_btb_hit = if_pc_in_irom && btb_valid[if_idx] && (btb_tag[if_idx] == if_tag);
 
     // Fast prediction boundary:
     //   PC/IF sees only BTB valid/tag/target.  The previous local/global/
@@ -69,13 +86,13 @@ module branch_predictor #(
             for (int i = 0; i < BTB_DEPTH; i++) begin
                 btb_valid[i]   <= 1'b0;
             end
-        end else if (mem_is_branch_i) begin
+        end else if (mem_is_branch_i && mem_pc_in_irom) begin
             btb_valid[mem_idx]   <= 1'b1;
         end
     end
 
     always_ff @(posedge clk) begin
-        if (mem_is_branch_i) begin
+        if (mem_is_branch_i && mem_pc_in_irom) begin
             btb_tag[mem_idx]    <= mem_tag;
             btb_target[mem_idx] <= mem_actual_target_i;
         end

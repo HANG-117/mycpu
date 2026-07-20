@@ -59,6 +59,7 @@ module perip_bridge(
     logic [31:0] irom_rdata_raw;
     (* KEEP = "TRUE", DONT_TOUCH = "TRUE", SHREG_EXTRACT = "NO" *)
     logic [31:0] irom_rdata_q;
+    logic [11:0] data_irom_addr;
     logic [31:0] clint_rdata;
     logic        clint_hit;
     logic [39:0] seg_output;
@@ -91,13 +92,18 @@ module perip_bridge(
         end
     end
 
-    assign v2_flat_mmio_hit =
-        v2_flat_mmio_en &&
-        (perip_addr >= V2_MMIO_ADDR_START) &&
-        (perip_addr <  V2_MMIO_ADDR_END);
+    always_comb begin
+        v2_flat_mmio_hit = 1'b0;
+        if (v2_flat_mmio_en) begin
+            unique case (perip_addr[31:12])
+                20'h80200: v2_flat_mmio_hit = 1'b1;
+                default:   v2_flat_mmio_hit = 1'b0;
+            endcase
+        end
+    end
 
-    assign v2_flat_mmio_index = perip_addr[11:2];
-    assign v2_flat_mmio_rdata = v2_flat_mmio_mem[v2_flat_mmio_index];
+    assign v2_flat_mmio_index = v2_flat_mmio_hit ? perip_addr[11:2] : 10'd0;
+    assign v2_flat_mmio_rdata = v2_flat_mmio_hit ? v2_flat_mmio_mem[v2_flat_mmio_index] : 32'd0;
 
     always_ff @(posedge clk) begin
         if (v2_flat_mmio_hit && perip_wen) begin
@@ -124,8 +130,21 @@ module perip_bridge(
     logic cnt_enable_cpu;
     logic irom_hit;
 
-    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
-                      (perip_addr <  IROM_ADDR_END);
+    always_comb begin
+        irom_hit = 1'b0;
+        data_irom_addr = 12'd0;
+
+        unique case (perip_addr[31:14])
+            IROM_ADDR_START[31:14]: begin
+                irom_hit = 1'b1;
+                data_irom_addr = perip_addr[13:2];
+            end
+            default: begin
+                irom_hit = 1'b0;
+                data_irom_addr = 12'd0;
+            end
+        endcase
+    end
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -188,7 +207,7 @@ module perip_bridge(
     );
 
     IROM data_irom_inst (
-        .a   ({4'b0000, perip_addr[13:2]}),
+        .a   (data_irom_addr),
         .spo (irom_rdata_raw)
     );
 
@@ -196,7 +215,10 @@ module perip_bridge(
     // this register at the ROM boundary so synthesis cannot fold the invalid
     // first-cycle data into the MEM/WB input mux.
     always_ff @(posedge clk) begin
-        irom_rdata_q <= irom_rdata_raw;
+        if (rst)
+            irom_rdata_q <= 32'd0;
+        else
+            irom_rdata_q <= irom_rdata_raw;
     end
 
     counter counter_inst (

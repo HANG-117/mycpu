@@ -47,11 +47,41 @@ module clint_timer #(
     logic hit_mtime_lo;
     logic hit_mtime_hi;
 
-    assign hit_msip        = (bus_addr_i == MSIP_ADDR);
-    assign hit_mtimecmp_lo = (bus_addr_i == MTIMECMP_ADDR);
-    assign hit_mtimecmp_hi = (bus_addr_i == MTIMECMP_ADDR + 32'd4);
-    assign hit_mtime_lo    = (bus_addr_i == MTIME_ADDR);
-    assign hit_mtime_hi    = (bus_addr_i == MTIME_ADDR + 32'd4);
+    localparam logic [31:0] MTIMECMP_HI_ADDR = MTIMECMP_ADDR + 32'd4;
+    localparam logic [31:0] MTIME_HI_ADDR    = MTIME_ADDR + 32'd4;
+
+    always_comb begin
+        hit_msip        = 1'b0;
+        hit_mtimecmp_lo = 1'b0;
+        hit_mtimecmp_hi = 1'b0;
+        hit_mtime_lo    = 1'b0;
+        hit_mtime_hi    = 1'b0;
+
+        unique case (bus_addr_i)
+            MSIP_ADDR: begin
+                hit_msip = 1'b1;
+            end
+            MTIMECMP_ADDR: begin
+                hit_mtimecmp_lo = 1'b1;
+            end
+            MTIMECMP_HI_ADDR: begin
+                hit_mtimecmp_hi = 1'b1;
+            end
+            MTIME_ADDR: begin
+                hit_mtime_lo = 1'b1;
+            end
+            MTIME_HI_ADDR: begin
+                hit_mtime_hi = 1'b1;
+            end
+            default: begin
+                hit_msip        = 1'b0;
+                hit_mtimecmp_lo = 1'b0;
+                hit_mtimecmp_hi = 1'b0;
+                hit_mtime_lo    = 1'b0;
+                hit_mtime_hi    = 1'b0;
+            end
+        endcase
+    end
 
     assign bus_hit_o = hit_msip || hit_mtimecmp_lo || hit_mtimecmp_hi || hit_mtime_lo || hit_mtime_hi;
 
@@ -122,4 +152,3 @@ module clint_timer #(
     end
 
 endmodule
-

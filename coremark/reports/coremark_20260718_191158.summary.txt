@@ -1,0 +1,75 @@
+====================================================
+ CoreMark Report
+====================================================
+Date              : Sat Jul 18 19:12:04 CST 2026
+Mode              : coremark
+Spike difftest    : disabled
+Flat MMIO         : disabled
+Elapsed seconds   : 6
+Build exit code   : 0
+Run exit code     : 0
+ELF file          : coremark/build/mycpu/coremark.elf
+IROM hex          : coremark/build/mycpu/coremark.irom.hex
+DRAM hex          : coremark/build/mycpu/coremark.dram.hex
+Progress interval : 1000000 cycles
+History size      : 200 commits
+Log file          : coremark/reports/coremark_20260718_191158.log
+
+-------------------- Result ------------------------
+RESULT            : PASSED
+Reason            : CoreMark simulation exited normally
+
+---------------- Performance / Stats ---------------
+=> CoreMark log: coremark/reports/coremark_20260718_191158.log
+=> Building CoreMark bare-metal image...
+=> CoreMark self-test image:
+=> Running CoreMark on RTL...
+[SIM-STATS] cycles=5836204 commits=3605186 ipc=0.617728 cpi=1.618836
+[BP-STATS] total=890208 correct=556424 mispredict=333784 accuracy=62.504943% taken=616503
+[BP-STATS-COND] total=646691 correct=349562 mispredict=297129 accuracy=54.053945%
+[BP-STATS-JUMP] total=243517 correct=206862 mispredict=36655 accuracy=84.947663%
+[STALL-STATS] raw=671130 load_wait=48040 mul=188824 div=1258 branch_flush=333784 trap_flush=0 committed=3605185
+[RAW-STATS] id_ex=321056 id_ex_load=288526 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=562984 ex1_ex2_load=350078
+[MEM-BASE-POT-STATS] immediate_ex2=66639 projected_ipc_drop=1.128931%
+[LOAD-POT-STATS] total=646751 dram=646751 mmio=0 consecutive=495681 repeat_addr=5887 stride4=22120 stride8=3290 stride16=8247 same_stride=37608 store_same_prev_load_word=103530
+[DCACHE-STATS] load_hit=641947 load_miss=4804 load_hit_rate=99.257210% store_hit=172925 store_miss=2210 refill_wait_cycles=43236 mmio_bypass=463
+
+---------------- Last Progress Lines ---------------
+
+---------------- Final 100 Lines --------------------
+=> CoreMark log: coremark/reports/coremark_20260718_191158.log
+=> Building CoreMark bare-metal image...
+[COREMARK] ELF      : /mnt/d/3.Electronic_Information/core/mycpu--/coremark/build/mycpu/coremark.elf
+[COREMARK] IROM HEX : /mnt/d/3.Electronic_Information/core/mycpu--/coremark/build/mycpu/coremark.irom.hex
+[COREMARK] DRAM HEX : /mnt/d/3.Electronic_Information/core/mycpu--/coremark/build/mycpu/coremark.dram.hex
+[COREMARK] ITER     : 10
+[COREMARK] IROM     : 1875/4096 words
+[COREMARK] DRAM     : 477/65536 words
+=> CoreMark self-test image:
+   ELF      : coremark/build/mycpu/coremark.elf
+   IROM HEX : coremark/build/mycpu/coremark.irom.hex
+   DRAM HEX : coremark/build/mycpu/coremark.dram.hex
+=> Running CoreMark on RTL...
+[IMAGE] IROM hex: coremark/build/mycpu/coremark.irom.hex (1875 words)
+[IMAGE] DRAM hex: coremark/build/mycpu/coremark.dram.hex (477 words)
+[Difftest] Disabled by +no_difftest
+[VCD] Disabled by +no_wave
+[V2-MMIO] Flat shadow disabled, using real board MMIO
+[RTL] DRAM Loaded from: coremark/build/mycpu/coremark.dram.hex
+[RTL] IROM Loaded from: coremark/build/mycpu/coremark.irom.hex
+[RTL] IROM Loaded from: coremark/build/mycpu/coremark.irom.hex
+RTL-only simulation started...
+
+======================================
+[ECALL DETECTED!] PC = 0x8000003c
+[TEST PASSED] gp=1
+[SIM-STATS] cycles=5836204 commits=3605186 ipc=0.617728 cpi=1.618836
+[BP-STATS] total=890208 correct=556424 mispredict=333784 accuracy=62.504943% taken=616503
+[BP-STATS-COND] total=646691 correct=349562 mispredict=297129 accuracy=54.053945%
+[BP-STATS-JUMP] total=243517 correct=206862 mispredict=36655 accuracy=84.947663%
+[STALL-STATS] raw=671130 load_wait=48040 mul=188824 div=1258 branch_flush=333784 trap_flush=0 committed=3605185
+[RAW-STATS] id_ex=321056 id_ex_load=288526 id_ex_mul=32410 id_ex_div=120 id_ex_csr=0 id_ex_forwardable=562984 ex1_ex2_load=350078
+[MEM-BASE-POT-STATS] immediate_ex2=66639 projected_ipc_drop=1.128931%
+[LOAD-POT-STATS] total=646751 dram=646751 mmio=0 consecutive=495681 repeat_addr=5887 stride4=22120 stride8=3290 stride16=8247 same_stride=37608 store_same_prev_load_word=103530
+[DCACHE-STATS] load_hit=641947 load_miss=4804 load_hit_rate=99.257210% store_hit=172925 store_miss=2210 refill_wait_cycles=43236 mmio_bypass=463
+====================================================

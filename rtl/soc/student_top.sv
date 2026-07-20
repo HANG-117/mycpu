@@ -46,6 +46,7 @@ module student_top#(
     logic [31:0] bridge_virtual_led;
     logic [31:0] pc_curr;
     logic [31:0] inst;
+    logic [11:0] inst_irom_addr;
 
     // ============================================================
     // 上板诊断信号
@@ -130,8 +131,15 @@ module student_top#(
         .irq_ext_o          (irq_ext)
     );
 
+    always_comb begin
+        unique case (pc_curr[31:14])
+            18'h20000: inst_irom_addr = pc_curr[13:2];
+            default:   inst_irom_addr = 12'd0;
+        endcase
+    end
+
     IROM u_irom(
-            .a({4'b0000, pc_curr[13:2]}),
+            .a(inst_irom_addr),
             .spo(inst)
         );
 `ifdef BOARD_DIAG_LED

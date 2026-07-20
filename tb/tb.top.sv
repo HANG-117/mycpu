@@ -32,7 +32,7 @@ module tb_top();
                  $time,
                  uut.student_top_inst.cpu_inst.pc_curr);
 
-        #100000;
+        #10000000;
         $display("[TB] Simulation Timeout. Finishing...");
         $finish;
     end

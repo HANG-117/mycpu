@@ -1,5 +1,5 @@
 module IROM (
-    input  logic [15:0] a,
+    input  logic [11:0] a,
     output logic [31:0] spo
 );
     logic [31:0] mem [0:4095];

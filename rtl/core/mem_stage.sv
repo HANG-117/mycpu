@@ -49,8 +49,19 @@ module mem_stage (
     localparam logic [31:0] IROM_ADDR_START = 32'h8000_0000;
     localparam logic [31:0] IROM_ADDR_END   = 32'h8000_4000;
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
+    localparam logic [17:0] IROM_ADDR_TAG   = IROM_ADDR_START[31:14];
+    localparam logic [13:0] DRAM_ADDR_TAG   = DRAM_ADDR_START[31:18];
+    localparam logic [19:0] MMIO_ADDR_TAG   = 20'h80200;
+    localparam logic [31:0] CLINT_MSIP_ADDR       = 32'h0200_0000;
+    localparam logic [31:0] CLINT_MTIMECMP_LO_ADDR = 32'h0200_4000;
+    localparam logic [31:0] CLINT_MTIMECMP_HI_ADDR = 32'h0200_4004;
+    localparam logic [31:0] CLINT_MTIME_LO_ADDR    = 32'h0200_BFF8;
+    localparam logic [31:0] CLINT_MTIME_HI_ADDR    = 32'h0200_BFFC;
     logic dram_hit;
     logic irom_hit;
+    logic mmio_hit;
+    logic clint_hit;
+    logic decoded_addr_hit;
     logic dcache_req_valid;
     logic dcache_req_ready;
     logic dcache_rsp_valid;
@@ -66,18 +77,74 @@ module mem_stage (
     logic slow_irom_load;
     logic slow_irom_load_stall;
     logic irom_wait_q;
+    logic mem_addr_active;
+    logic [31:0] raw_mem_addr;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
+    function automatic logic is_one(input logic value);
+        begin
+            unique case (value)
+                1'b1:   is_one = 1'b1;
+                default: is_one = 1'b0;
+            endcase
+        end
+    endfunction
 
-    assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
-    // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
-    // Keeping this as an equality avoids two 32-bit comparators on the hit path.
-    assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
-    assign irom_hit = (perip_addr_o >= IROM_ADDR_START) &&
-                      (perip_addr_o <  IROM_ADDR_END);
-    assign early_lookup_dram_hit =
-        (early_lookup_addr_i[31:18] == DRAM_ADDR_START[31:18]);
+    function automatic logic is_zero(input logic value);
+        begin
+            unique case (value)
+                1'b0:   is_zero = 1'b1;
+                default: is_zero = 1'b0;
+            endcase
+        end
+    endfunction
+
+    assign mem_addr_active = is_one(ex_mem_valid_i) &&
+                             is_zero(ctrl_i.exc_valid) &&
+                             (is_one(ctrl_i.load) || is_one(ctrl_i.store));
+    assign raw_mem_addr = data_i.alu_result & 32'hffff_fffc;
+    assign perip_addr_o = mem_addr_active
+                          ? (decoded_addr_hit ? raw_mem_addr : 32'd0)
+                          : 32'd0;
+    // X-safe address decode: unknown address bits must not become an X hit.
+    always_comb begin
+        dram_hit = 1'b0;
+        unique case (raw_mem_addr[31:18])
+            DRAM_ADDR_TAG: dram_hit = 1'b1;
+            default:       dram_hit = 1'b0;
+        endcase
+
+        irom_hit = 1'b0;
+        unique case (raw_mem_addr[31:14])
+            IROM_ADDR_TAG: irom_hit = 1'b1;
+            default:       irom_hit = 1'b0;
+        endcase
+
+        mmio_hit = 1'b0;
+        unique case (raw_mem_addr[31:12])
+            MMIO_ADDR_TAG: mmio_hit = 1'b1;
+            default:       mmio_hit = 1'b0;
+        endcase
+
+        clint_hit = 1'b0;
+        unique case (raw_mem_addr)
+            CLINT_MSIP_ADDR,
+            CLINT_MTIMECMP_LO_ADDR,
+            CLINT_MTIMECMP_HI_ADDR,
+            CLINT_MTIME_LO_ADDR,
+            CLINT_MTIME_HI_ADDR: clint_hit = 1'b1;
+            default:             clint_hit = 1'b0;
+        endcase
+
+        decoded_addr_hit = dram_hit || irom_hit || mmio_hit || clint_hit;
+
+        early_lookup_dram_hit = 1'b0;
+        unique case (early_lookup_addr_i[31:18])
+            DRAM_ADDR_TAG: early_lookup_dram_hit = 1'b1;
+            default:       early_lookup_dram_hit = 1'b0;
+        endcase
+    end
     assign early_lookup_hit_o = early_lookup_valid_i &&
                                 early_lookup_dram_hit &&
                                 dcache_lookup_hit;
@@ -171,11 +238,12 @@ module mem_stage (
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.
-    assign perip_wen_o = ctrl_i.store &&
-                         ex_mem_valid_i &&
-                         store_enable_i &&
-                         !ctrl_i.exc_valid &&
-                         !dram_hit;
+    assign perip_wen_o = is_one(ctrl_i.store) &&
+                         is_one(ex_mem_valid_i) &&
+                         is_one(store_enable_i) &&
+                         is_zero(ctrl_i.exc_valid) &&
+                         !dram_hit &&
+                         (mmio_hit || clint_hit);
 
     always_comb begin
         perip_wea_o = 4'b0000;

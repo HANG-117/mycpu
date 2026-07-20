@@ -152,10 +152,19 @@ module myCPU(
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
 
+    function automatic logic is_one(input logic value);
+        begin
+            unique case (value)
+                1'b1:   is_one = 1'b1;
+                default: is_one = 1'b0;
+            endcase
+        end
+    endfunction
+
     // A valid EX/MEM branch/jump cannot itself be waiting on the LSU.  Keeping
     // lsu_stall_w out of this redirect qualifier avoids feeding the DCache
     // address/stall path into branch recovery control.
-    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict;
+    assign mem_mispredict  = ex_mem_valid && is_one(ex_mem_data.mispredict);
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -185,7 +194,7 @@ module myCPU(
         redirect_target = 32'b0;
 
         // 陷入和 mret 仍然最高优先级
-        if (trap_redirect_valid) begin
+        if (is_one(trap_redirect_valid)) begin
             redirect_valid  = 1'b1;
             redirect_target = trap_redirect_pc;
         end else if (mem_mispredict) begin
@@ -258,7 +267,7 @@ module myCPU(
     // held during global stalls, so remember when the currently held branch has
     // already updated the predictor and only fire once for that payload.
     assign bp_update_can = ex_mem_valid &&
-                           (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
+                           (is_one(ex_mem_ctrl.branch) || is_one(ex_mem_ctrl.jump)) &&
                            !mul_stall &&
                            !div_stall &&
                            !trap_kill_younger;

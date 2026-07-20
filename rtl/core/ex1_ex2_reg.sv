@@ -15,20 +15,26 @@ module ex1_ex2_reg
     output ex1_ex2_ctrl_t  ctrl_o
 );
 
+    function automatic ex1_ex2_data_t bubble_data();
+        begin
+            bubble_data = '0;
+            bubble_data.instr = 32'h0000_0013;
+        end
+    endfunction
+
     always_ff @(posedge clk) begin
         if (rst) begin
+            data_o  <= bubble_data();
+            ctrl_o  <= '0;
             valid_o <= 1'b0;
-        end else begin
-            if (!stall_i) begin
-                data_o <= data_i;
-                ctrl_o <= ctrl_i;
-            end
-
-            if (flush_i) begin
-                valid_o <= 1'b0;
-            end else if (!stall_i) begin
-                valid_o <= valid_i;
-            end
+        end else if (flush_i) begin
+            data_o  <= bubble_data();
+            ctrl_o  <= '0;
+            valid_o <= 1'b0;
+        end else if (!stall_i) begin
+            data_o  <= data_i;
+            ctrl_o  <= ctrl_i;
+            valid_o <= valid_i;
         end
     end
 
