@@ -12,12 +12,30 @@ module dram_backend (
     output logic        rsp_valid_o,
     output logic [31:0] rsp_rdata_o
 );
+    logic        bram_valid_q;
+    logic        bram_write_q;
+    logic [31:0] bram_addr_q;
+    logic [31:0] bram_wdata_q;
+    logic [3:0]  bram_be_q;
+
+    // The board BRAM has a two-clock read latency after its address/enable
+    // pins are presented.  Keep a matching response-valid pipe here instead
+    // of making the cache depend on the BRAM implementation detail.
+    logic        read_valid_q;
+    logic        read_data_valid_q;
+
+    // rtl/ram/BRAM.sv has an output register.  A final read therefore needs
+    // one additional enable-only cycle to move its last douta_reg value to
+    // douta.  On the FPGA this is harmless (read-only) and keeps both models
+    // on the same two-cycle external response contract.
+    logic        bram_read_tail_q;
+    logic        bram_enable;
     logic [31:0] bram_rdata;
 
-    // The direct scratchpad accepts one access per cycle.  Loads present their
-    // address from EX2 and the synchronous BRAM result is visible while that
-    // packet is in MEM on the following cycle.  Stores are issued from MEM so
-    // an older exception/interrupt can still kill them before the write edge.
+    // This backend is fully pipelined: it accepts one request per cycle.  A
+    // request is first captured locally so the BRAM control pins are not driven
+    // through the CPU/cache combinational path.  Consecutive refill reads still
+    // produce consecutive responses.
     assign req_ready_o = 1'b1;
 
     // In Verilator/Icarus this resolves to rtl/ram/BRAM.sv.  In the FPGA
@@ -25,21 +43,43 @@ module dram_backend (
     // the official dram.coe initialization and byte write enables.
     BRAM u_bram (
         .clka  (clk),
-        .ena   (req_valid_i && req_ready_o),
-        .wea   ((req_valid_i && req_ready_o && req_write_i)
-                ? req_be_i : 4'b0000),
-        .addra (req_addr_i[17:2]),
-        .dina  (req_wdata_i),
+        .ena   (bram_enable),
+        // The tail cycle must never repeat a write.
+        .wea   ((bram_valid_q && bram_write_q) ? bram_be_q : 4'b0000),
+        .addra (bram_addr_q[17:2]),
+        .dina  (bram_wdata_q),
         .douta (bram_rdata)
     );
 
-    assign rsp_rdata_o = bram_rdata;
+    assign bram_enable = bram_valid_q || bram_read_tail_q;
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            rsp_valid_o <= 1'b0;
+            bram_valid_q <= 1'b0;
+            bram_write_q <= 1'b0;
+            read_valid_q <= 1'b0;
+            read_data_valid_q <= 1'b0;
+            bram_read_tail_q <= 1'b0;
+            rsp_valid_o  <= 1'b0;
+            rsp_rdata_o  <= 32'd0;
         end else begin
-            rsp_valid_o <= req_valid_i && req_ready_o && !req_write_i;
+            bram_valid_q <= req_valid_i && req_ready_o;
+            bram_write_q <= req_write_i;
+            bram_addr_q  <= req_addr_i;
+            bram_wdata_q <= req_wdata_i;
+            bram_be_q    <= req_be_i;
+
+            // Stage 0 is the BRAM enable cycle; stage 1 is when douta is
+            // stable.  rsp_valid_o is driven from the second stage so it
+            // accompanies the sampled BRAM output on the following edge.
+            read_valid_q <= bram_valid_q && !bram_write_q;
+            read_data_valid_q <= read_valid_q;
+            rsp_valid_o  <= read_data_valid_q;
+            rsp_rdata_o  <= bram_rdata;
+
+            // Keep EN high for one read-only drain cycle.  This is essential
+            // for the behavioural BRAM and does not alter any board memory.
+            bram_read_tail_q <= bram_valid_q && !bram_write_q;
         end
     end
 
