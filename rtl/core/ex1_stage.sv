@@ -16,6 +16,9 @@ module ex1_stage(
     input  logic         fwd_mem_wb_rd_valid_i,
     input  logic         fwd_mem_wb_valid_i,
     input  logic [31:0]  wb_wdata_i,
+    input  logic         mem_load_fwd_valid_i,
+    input  logic [4:0]   mem_load_fwd_rd_i,
+    input  logic [31:0]  mem_load_fwd_data_i,
 
     // EX1 没有内部多周期资源，能否接收新指令完全由 EX2 的握手决定。
     input  logic         ex2_allowin_i,
@@ -29,11 +32,20 @@ module ex1_stage(
     logic [31:0] ex_rs2_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
-    logic [31:0] ex_mem_load_forward_val;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
+    logic [31:0] load_forward_addr;
     integer mul_debug_fd;
+
+    localparam logic [2:0] FWD_NONE     = 3'b000;
+    localparam logic [2:0] FWD_MEM_WB   = 3'b001;
+    localparam logic [2:0] FWD_EX_MEM   = 3'b010;
+    localparam logic [2:0] FWD_EX2      = 3'b011;
+    localparam logic [2:0] FWD_MEM_LOAD = 3'b100;
+    localparam logic [13:0] DRAM_REGION = 14'h2004;
+    logic [2:0] rs1_fwd_sel;
+    logic [2:0] rs2_fwd_sel;
 
     initial begin
         mul_debug_fd = $fopen("mul_debug.log", "w");
@@ -67,82 +79,72 @@ module ex1_stage(
 
     // cache hit 的 load 数据已在 EX/MEM 中寄存；这里做与 WBU 相同的
     // byte/half 选择和符号扩展，不再穿越 DCache 的组合读路径。
-    always_comb begin
-        logic [31:0] selected_word;
-        logic [7:0]  selected_byte;
-        logic [15:0] selected_half;
-
-        selected_word = fwd_ex_mem_data_i.load_rdata_early;
-        unique case (fwd_ex_mem_data_i.alu_result[1:0])
-            2'd0: selected_byte = selected_word[7:0];
-            2'd1: selected_byte = selected_word[15:8];
-            2'd2: selected_byte = selected_word[23:16];
-            default: selected_byte = selected_word[31:24];
-        endcase
-        selected_half = fwd_ex_mem_data_i.alu_result[1]
-                      ? selected_word[31:16] : selected_word[15:0];
-
-        unique case (fwd_ex_mem_ctrl_i.mem_size)
-            2'b00: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
-                                             ? {24'b0, selected_byte}
-                                             : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
-                                             ? {16'b0, selected_half}
-                                             : {{16{selected_half[15]}}, selected_half};
-            default: ex_mem_load_forward_val = selected_word;
-        endcase
-    end
-
     // ============================================================
     // 距离最近的可用生产者优先。Load/MUL/DIV/CSR 在结果尚未可用的
     // 阶段不参与前递；ID 阶段会为这种 RAW 关系插入 bubble。
     // ============================================================
 
     always_comb begin
-        ex_rs1_val = data_i.rs1_val;
-        ex_rs2_val = data_i.rs2_val;
+        rs1_fwd_sel = FWD_NONE;
 
         if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
             !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
             !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs1))
-            ex_rs1_val = ex2_forward_val;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs1))
-            ex_rs1_val = ex_mem_load_forward_val;
+            rs1_fwd_sel = FWD_EX2;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
                  !fwd_ex_mem_ctrl_i.load &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs1))
-            ex_rs1_val = ex_mem_forward_val;
+            rs1_fwd_sel = FWD_EX_MEM;
+        else if (mem_load_fwd_valid_i &&
+                 (mem_load_fwd_rd_i != 5'd0) &&
+                 (mem_load_fwd_rd_i == data_i.rs1))
+            rs1_fwd_sel = FWD_MEM_LOAD;
         else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
                  (fwd_mem_wb_rd_i != 5'd0) &&
                  (fwd_mem_wb_rd_i == data_i.rs1))
-            ex_rs1_val = wb_wdata_i;
+            rs1_fwd_sel = FWD_MEM_WB;
 
+        rs2_fwd_sel = FWD_NONE;
         if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
             !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
             !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs2))
-            ex_rs2_val = ex2_forward_val;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs2))
-            ex_rs2_val = ex_mem_load_forward_val;
+            rs2_fwd_sel = FWD_EX2;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
                  !fwd_ex_mem_ctrl_i.load &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs2))
-            ex_rs2_val = ex_mem_forward_val;
+            rs2_fwd_sel = FWD_EX_MEM;
+        else if (mem_load_fwd_valid_i &&
+                 (mem_load_fwd_rd_i != 5'd0) &&
+                 (mem_load_fwd_rd_i == data_i.rs2))
+            rs2_fwd_sel = FWD_MEM_LOAD;
         else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
                  (fwd_mem_wb_rd_i != 5'd0) &&
                  (fwd_mem_wb_rd_i == data_i.rs2))
-            ex_rs2_val = wb_wdata_i;
+            rs2_fwd_sel = FWD_MEM_WB;
+    end
+
+    always_comb begin
+        unique case (rs1_fwd_sel)
+            FWD_EX2:      ex_rs1_val = ex2_forward_val;
+            FWD_EX_MEM:   ex_rs1_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: ex_rs1_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   ex_rs1_val = wb_wdata_i;
+            default:      ex_rs1_val = data_i.rs1_val;
+        endcase
+
+        unique case (rs2_fwd_sel)
+            FWD_EX2:      ex_rs2_val = ex2_forward_val;
+            FWD_EX_MEM:   ex_rs2_val = ex_mem_forward_val;
+            FWD_MEM_LOAD: ex_rs2_val = mem_load_fwd_data_i;
+            FWD_MEM_WB:   ex_rs2_val = wb_wdata_i;
+            default:      ex_rs2_val = data_i.rs2_val;
+        endcase
     end
 
     // Simulation-only observability for the failing CoreMark MUL path.
@@ -178,6 +180,8 @@ module ex1_stage(
             default: alu_b = 32'b0;
         endcase
     end
+
+    assign load_forward_addr = alu_a + alu_b;
 
 `ifndef SYNTHESIS
     // EX1 has no local ALU result; fwd_ex2_data_i.alu_result is the
@@ -251,6 +255,10 @@ module ex1_stage(
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
     assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
     assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
+    assign ctrl_o.load_forwardable_hint =
+        ctrl_i.load &&
+        !ctrl_i.exc_valid &&
+        (load_forward_addr[31:18] == DRAM_REGION);
 
     assign ctrl_o.mul           = ctrl_i.mul;
     assign ctrl_o.mul_rs1_sign  = ctrl_i.mul_rs1_sign;

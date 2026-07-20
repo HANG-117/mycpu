@@ -42,6 +42,7 @@ package cpu_ex_pkg;
         logic [3:0]  alu_op;
         logic [2:0]  wb_sel;
         logic        pred_taken;
+        logic        load_forwardable_hint;
 
         logic        mul;
         logic        mul_rs1_sign;
@@ -75,8 +76,6 @@ package cpu_ex_pkg;
         logic [31:0] rs1_val;
         // EX2 周期 DCache 的只读提前探测结果。命中时随 EX/MEM 寄存，
         // 供下一条指令前递；miss 保持为 0，仍走正常 MEM/refill 流程。
-        logic        load_hit_early;
-        logic [31:0] load_rdata_early;
         logic [31:0] pc_plus4;
 
         logic        actual_taken;

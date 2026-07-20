@@ -27,6 +27,7 @@ module ex_mem_reg(
     output logic         shadow_ex_mem_rd_valid_o,
     output logic [4:0]   shadow_ex_mem_rd_o
 );
+    (* keep = "true", max_fanout = "32" *) logic ex_mem_update_en;
     (* keep = "true", max_fanout = "32" *) logic metadata_update_en;
     (* keep = "true", max_fanout = "32" *) logic payload_update_en;
     (* keep = "true", max_fanout = "32" *) logic control_update_en;
@@ -36,15 +37,26 @@ module ex_mem_reg(
     (* keep = "true", max_fanout = "4"  *) logic       shadow_ex_mem_rd_valid;
     logic ex_mem_flush;
 
-    // Keep the CE conditions equivalent to the original EX/MEM update path.
     always_comb begin
-        metadata_update_en = ex2_allowin_i || redirect_i || trap_flush_i;
-        payload_update_en  = ex2_allowin_i || redirect_i || trap_flush_i;
-        control_update_en  = ex2_allowin_i || redirect_i || trap_flush_i;
-        shadow_update_en   = ex2_allowin_i || redirect_i || trap_flush_i;
-        valid_update_en    = ex2_allowin_i || redirect_i || trap_flush_i;
-        ex_mem_flush       = redirect_i || trap_flush_i;
+        ex_mem_update_en = ex2_allowin_i;
+        ex_mem_flush     = 1'b0;
+
+        if (redirect_i) begin
+            ex_mem_update_en = 1'b1;
+            ex_mem_flush     = 1'b1;
+        end
+
+        if (trap_flush_i) begin
+            ex_mem_update_en = 1'b1;
+            ex_mem_flush     = 1'b1;
+        end
     end
+
+    assign metadata_update_en = ex_mem_update_en;
+    assign payload_update_en  = ex_mem_update_en;
+    assign control_update_en  = ex_mem_update_en;
+    assign shadow_update_en   = ex_mem_update_en;
+    assign valid_update_en    = ex_mem_update_en;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -59,29 +71,21 @@ module ex_mem_reg(
                 data_o.rd               <= data_i.rd;
                 data_o.imm              <= data_i.imm;
                 data_o.pc_plus4         <= data_i.pc_plus4;
-                data_o.local_pht_state  <= data_i.local_pht_state;
-                data_o.global_pht_state <= data_i.global_pht_state;
-                data_o.chooser_state    <= data_i.chooser_state;
-                data_o.local_pht_idx    <= data_i.local_pht_idx;
-                data_o.global_pht_idx   <= data_i.global_pht_idx;
-                data_o.chooser_idx      <= data_i.chooser_idx;
-                data_o.csr_addr         <= data_i.csr_addr;
+                data_o.actual_taken     <= data_i.actual_taken;
+                data_o.actual_target    <= data_i.actual_target;
+                data_o.mispredict       <= data_i.mispredict;
+                data_o.recovery_pc      <= data_i.recovery_pc;
             end
 
             if (payload_update_en) begin
                 data_o.alu_result       <= data_i.alu_result;
                 data_o.rs2_val          <= data_i.rs2_val;
                 data_o.rs1_val          <= data_i.rs1_val;
-                data_o.load_hit_early   <= data_i.load_hit_early;
-                data_o.load_rdata_early <= data_i.load_rdata_early;
-                data_o.actual_taken     <= data_i.actual_taken;
-                data_o.actual_target    <= data_i.actual_target;
-                data_o.mispredict       <= data_i.mispredict;
-                data_o.recovery_pc      <= data_i.recovery_pc;
                 data_o.mul_result       <= data_i.mul_result;
                 data_o.div_result       <= data_i.div_result;
                 data_o.mul_valid        <= data_i.mul_valid;
                 data_o.div_valid        <= data_i.div_valid;
+                data_o.csr_addr         <= data_i.csr_addr;
                 data_o.csr_rdata        <= data_i.csr_rdata;
                 data_o.csr_wdata        <= data_i.csr_wdata;
             end
@@ -91,6 +95,12 @@ module ex_mem_reg(
             end
 
             if (shadow_update_en) begin
+                data_o.local_pht_state  <= data_i.local_pht_state;
+                data_o.global_pht_state <= data_i.global_pht_state;
+                data_o.chooser_state    <= data_i.chooser_state;
+                data_o.local_pht_idx    <= data_i.local_pht_idx;
+                data_o.global_pht_idx   <= data_i.global_pht_idx;
+                data_o.chooser_idx      <= data_i.chooser_idx;
                 shadow_ex_mem_rd <= data_i.rd;
                 shadow_ex_mem_rd_valid <= ctrl_i.rd_valid; // 只有当要写
             end
