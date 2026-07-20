@@ -13,8 +13,8 @@ module dcache (
     output logic [31:0] cpu_rsp_rdata_o,
     output logic        busy_o,
 
-    // EX2 prelookup address.  The synchronous result is consumed internally
-    // when the same packet reaches MEM on the following cycle.
+    // EX1/EX2 prelookup address.  The synchronous result is consumed
+    // internally when the matching EX/MEM packet reaches MEM.
     input  logic        probe_valid_i,
     input  logic [31:0] probe_addr_i,
     output logic        probe_hit_o,
@@ -195,7 +195,7 @@ module dcache (
     assign resp_request_finishes = (state_q == S_RESP) &&
                                    active_request_matches && cpu_rsp_ready_i;
 
-    // Normal traffic reads the next EX2 address while the current MEM request
+    // Normal traffic reads the next EX1/EX2 address while the current MEM request
     // completes.  A missing/overwritten prelookup falls back to the current
     // CPU address and pays one lookup cycle, preserving correctness.
     always_comb begin
@@ -219,8 +219,9 @@ module dcache (
         end
     end
 
-    // Synchronous BRAM read ports.  The EX2 prelookup is captured on the same
-    // edge that moves the packet into EX/MEM, so MEM sees registered tag/data.
+    // Synchronous BRAM read ports.  The EX1/EX2 prelookup is captured on the
+    // same edge that moves the packet into EX/MEM, so MEM sees registered
+    // tag/data.
     always_ff @(posedge clk) begin
         if (rst) begin
             lookup_tag_valid_q <= 7'd0;
@@ -389,7 +390,7 @@ module dcache (
 
     assign busy_o = cache_init_busy_q || (state_q != S_IDLE);
 
-    // The probe is a prefetch address port; its result is consumed internally
+    // The probe is a prelookup address port; its result is consumed internally
     // by the following MEM request rather than combinationally in EX2.
     assign probe_hit_o   = 1'b0;
     assign probe_rdata_o = 32'd0;

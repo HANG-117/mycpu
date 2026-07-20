@@ -205,17 +205,19 @@ module myCPU(
     assign ex1_ex2_update_allowin   = ex2_allowin;
     assign ex_mem_update_allowin    = ex2_allowin;
     assign mem_wb_update_allowin    = ex2_allowin;
-    // EX2 has the final effective address.  Feed it to the synchronous BRAM
-    // on the edge that transfers the packet to MEM.  During a downstream
-    // stall the read may repeat, but no cache state or memory side effect does.
+    // EX1 has already registered the forwarded base + immediate result in
+    // EX1/EX2.  The DCache synchronous lookup therefore starts at a register
+    // and runs in parallel with EX2, without the general ALU on this path.
     assign dcache_probe_valid = ex1_ex2_valid &&
-                                !ex_ctrl.exc_valid &&
-                                (ex_ctrl.load || ex_ctrl.store) &&
-                                (ex_data.alu_result[31:18] == 14'h2004);
-    assign dcache_probe_addr = ex_data.alu_result & 32'hffff_fffc;
-    assign ex2_load_dram_forwardable = ex1_ex2_valid && ex_ctrl.load &&
-                                        !ex_ctrl.exc_valid &&
-                                        (ex_data.alu_result[31:18] == 14'h2004);
+                                !ex1_ex2_ctrl.exc_valid &&
+                                (ex1_ex2_ctrl.load || ex1_ex2_ctrl.store) &&
+                                ex1_ex2_data.dram_hit;
+    assign dcache_probe_addr = {ex1_ex2_data.lsu_addr[31:2], 2'b00};
+
+    assign ex2_load_dram_forwardable = ex1_ex2_valid &&
+                                        ex1_ex2_ctrl.load &&
+                                        !ex1_ex2_ctrl.exc_valid &&
+                                        ex1_ex2_data.dram_hit;
     
     // ============================================================
     // 中断返回 PC
@@ -572,8 +574,8 @@ module myCPU(
 
     assign perip_wen = mem_perip_wen;
 
-    // load/store 的有效地址在 EX2 使用 add 生成。同步 BRAM 在该级读，
-    // MEM 使用寄存后的命中数据，并可安全地向下一条 EX1 指令前递。
+    // EX1 使用前递后的操作数提前生成 LSU 地址，EX2 期间完成同步
+    // BRAM 读取，MEM 直接消费与 EX/MEM 数据包对齐的命中数据。
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),

@@ -8,7 +8,7 @@ module mem_stage (
     input  logic       ex_mem_valid_i,
     input  logic       request_enable_i,
     input  logic       store_enable_i,
-    // EX2 supplies the address one cycle before the packet reaches MEM.
+    // EX1/EX2 supplies the registered address while EX2 executes the packet.
     input  logic       dcache_probe_valid_i,
     input  logic [31:0] dcache_probe_addr_i,
 
@@ -47,7 +47,6 @@ module mem_stage (
     // MEM 自己拥有对 EX/MEM 的反压：未收到 DCache 响应时不接收新包。
     output logic       allowin_o
 );
-    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
     logic dram_hit;
     logic dcache_req_valid;
     logic dcache_req_ready;
@@ -60,9 +59,10 @@ module mem_stage (
 
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
-    // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
-    // Keeping this as an equality avoids two 32-bit comparators on the hit path.
-    assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
+    // Region decode was performed beside the dedicated LSU address adder in EX1 and
+    // is now a registered EX/MEM bit.  This keeps the address comparator out
+    // of the DCache -> mem_stall -> upstream allowin combinational path.
+    assign dram_hit = data_i.dram_hit;
     assign dram_access_valid = ex_mem_valid_i &&
                                !ctrl_i.exc_valid &&
                                ((ctrl_i.load && request_enable_i) ||

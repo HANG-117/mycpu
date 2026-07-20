@@ -79,6 +79,7 @@ module ex_mem_reg(
 
             if (payload_update_en) begin
                 data_o.alu_result       <= data_i.alu_result;
+                data_o.dram_hit         <= data_i.dram_hit;
                 data_o.rs2_val          <= data_i.rs2_val;
                 data_o.rs1_val          <= data_i.rs1_val;
                 data_o.mul_result       <= data_i.mul_result;

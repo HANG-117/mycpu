@@ -21,8 +21,9 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [4:0]  ex1_ex2_rd_i,
     input  logic        ex1_ex2_rd_valid_i,
     input  logic        ex1_ex2_load_i,
-    // EX2 has already computed the producer load address.  DRAM loads can
-    // forward registered BRAM data from MEM; uncached loads still wait for WB.
+    // The early AGU lets a DRAM load in EX1/EX2 start the synchronous cache
+    // lookup now and forward its registered result from MEM next cycle.
+    // Uncached loads still have to wait for WB.
     input  logic        ex1_ex2_load_forwardable_i,
 
     output id_ex_data_t id_data_o,

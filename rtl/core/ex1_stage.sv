@@ -31,6 +31,7 @@ module ex1_stage(
     logic [31:0] ex_rs2_val;
     logic [31:0] ex2_forward_val;
     logic [31:0] ex_mem_forward_val;
+    logic [31:0] lsu_addr;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
@@ -162,6 +163,11 @@ module ex1_stage(
         endcase
     end
 
+    // The early AGU uses the already-forwarded base operand.  Its result is
+    // captured by EX1/EX2, so the following cache-read cycle starts at a
+    // register rather than at the forwarding network or general ALU.
+    assign lsu_addr = ex_rs1_val + data_i.imm;
+
     // ============================================================
     // Data package to EX1/EX2 reg
     // ============================================================
@@ -184,6 +190,9 @@ module ex1_stage(
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
     assign data_o.alu_b         = alu_b;
+    assign data_o.lsu_addr      = lsu_addr;
+    assign data_o.dram_hit      = (ctrl_i.load || ctrl_i.store) &&
+                                  (lsu_addr[31:18] == 14'h2004);
 
     assign data_o.pc_plus4      = data_i.pc_plus4;
     assign data_o.branch_target = data_i.branch_target;

@@ -54,7 +54,6 @@ module ex2_stage(
         .alu_result (alu_result)
     );
 
-
     // ============================================================
     // MUL
     //
@@ -192,7 +191,9 @@ module ex2_stage(
     assign data_o.rd            = data_i.rd;
     assign data_o.imm           = data_i.imm;
 
-    assign data_o.alu_result    = alu_result;
+    assign data_o.alu_result    = (ctrl_i.load || ctrl_i.store)
+                                  ? data_i.lsu_addr : alu_result;
+    assign data_o.dram_hit      = data_i.dram_hit;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.pc_plus4      = data_i.pc_plus4;

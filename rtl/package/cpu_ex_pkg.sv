@@ -10,6 +10,11 @@ package cpu_ex_pkg;
         logic [31:0] rs2_val;      // forwarded rs2 / store data
         logic [31:0] alu_a;
         logic [31:0] alu_b;
+        // EX1 computes the LSU address after operand forwarding.  Registering
+        // it here lets EX2 drive the synchronous DCache without a general-ALU
+        // or forwarding-mux path in the same cache-read cycle.
+        logic [31:0] lsu_addr;
+        logic        dram_hit;
 
         logic [31:0] pc_plus4;
         logic [31:0] branch_target;
@@ -71,6 +76,9 @@ package cpu_ex_pkg;
         logic [4:0]  rd;
         logic [31:0] imm;
         logic [31:0] alu_result;
+        // EX1 resolves this once and the later stages carry it.  MEM must not
+        // rebuild the DRAM region decoder on its backpressure path.
+        logic        dram_hit;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
         logic [31:0] pc_plus4;
