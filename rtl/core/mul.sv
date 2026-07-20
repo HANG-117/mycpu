@@ -18,13 +18,9 @@ module mul(
 );
 
     localparam [2:0] S_IDLE     = 3'd0;
-    localparam [2:0] S_PP01     = 3'd1;
-    localparam [2:0] S_PP23     = 3'd2;
-    localparam [2:0] S_CROSS12  = 3'd3;
-    localparam [2:0] S_CROSSP0  = 3'd4;
-    localparam [2:0] S_HIGH     = 3'd5;
-    localparam [2:0] S_SIGN     = 3'd6;
-    localparam [2:0] S_OUT      = 3'd7;
+    localparam [2:0] S_PP       = 3'd1;
+    localparam [2:0] S_COMBINE  = 3'd2;
+    localparam [2:0] S_OUT      = 3'd3;
 
     reg [2:0] state;
 
@@ -61,6 +57,8 @@ module mul(
     wire [31:0] low_unsigned_w =
         {cross_q[15:0], p0_q[15:0]};
 
+    wire low_zero_w = (low_unsigned_w == 32'd0);
+
     wire [32:0] high_unsigned_ext_w =
         {1'b0, p3_q} + {15'd0, cross_q[33:16]};
 
@@ -71,7 +69,7 @@ module mul(
         ~low_unsigned_q + 32'd1;
 
     wire [31:0] neg_high_w =
-        ~high_unsigned_q + {31'd0, low_zero_q};
+        ~high_unsigned_w + {31'd0, low_zero_w};
 
     assign ready_o  = (state == S_IDLE);
     assign valid_o  = (state == S_OUT);
@@ -104,44 +102,28 @@ module mul(
                         rs2_abs_q    <= abs_rs2_w;
                         result_neg_q <= result_neg_w;
                         sel_high_q   <= sel_high_i;
-                        state        <= S_PP01;
+                        state        <= S_PP;
                     end
                 end
 
-                S_PP01: begin
+                S_PP: begin
                     p0_q  <= rs1_abs_q[15:0]  * rs2_abs_q[15:0];
                     p1_q  <= rs1_abs_q[15:0]  * rs2_abs_q[31:16];
-                    state <= S_PP23;
-                end
-
-                S_PP23: begin
                     p2_q  <= rs1_abs_q[31:16] * rs2_abs_q[15:0];
                     p3_q  <= rs1_abs_q[31:16] * rs2_abs_q[31:16];
-                    state <= S_CROSS12;
+                    state <= S_COMBINE;
                 end
 
-                S_CROSS12: begin
-                    cross12_q <= cross12_w;
-                    state     <= S_CROSSP0;
-                end
-
-                S_CROSSP0: begin
-                    cross_q <= cross_w;
-                    state   <= S_HIGH;
-                end
-
-                S_HIGH: begin
+                S_COMBINE: begin
+                    cross12_q       <= cross12_w;
+                    cross_q         <= cross_w;
                     low_unsigned_q  <= low_unsigned_w;
                     high_unsigned_q <= high_unsigned_w;
-                    low_zero_q      <= (low_unsigned_w == 32'd0);
-                    state           <= S_SIGN;
-                end
-
-                S_SIGN: begin
+                    low_zero_q      <= low_zero_w;
                     if (result_neg_q) begin
                         result_q <= sel_high_q ? neg_high_w : neg_low_w;
                     end else begin
-                        result_q <= sel_high_q ? high_unsigned_q : low_unsigned_q;
+                        result_q <= sel_high_q ? high_unsigned_w : low_unsigned_w;
                     end
                     state <= S_OUT;
                 end
