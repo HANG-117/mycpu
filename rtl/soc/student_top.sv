@@ -39,8 +39,6 @@ module student_top#(
     logic        dram_req_ready;
     logic        dram_rsp_valid;
     logic [31:0] dram_rsp_rdata;
-    logic        dram_rsp_valid_bridge;
-    logic [31:0] dram_rsp_rdata_bridge;
 
     logic        irq_soft;
     logic        irq_timer;
@@ -77,26 +75,6 @@ module student_top#(
         rst_sync_d1  <= w_clk_rst;
         safe_cpu_rst <= rst_sync_d1;
     end
-
-    // The BRAM backend and CPU are placed far apart on the target device.
-    // Pipeline the read response once at their common boundary so the router
-    // can place this register between them instead of spanning roughly one
-    // hundred slice rows in a single 4 ns cycle.
-    (* keep = "true", max_fanout = "4" *) logic dram_rsp_pipe_valid_q;
-    (* keep = "true", max_fanout = "4" *) logic [31:0] dram_rsp_pipe_data_q;
-    always_ff @(posedge w_cpu_clk) begin
-        if (w_clk_rst) begin
-            dram_rsp_pipe_valid_q <= 1'b0;
-            dram_rsp_pipe_data_q  <= 32'd0;
-        end else begin
-            dram_rsp_pipe_valid_q <= dram_rsp_valid_bridge;
-            if (dram_rsp_valid_bridge)
-                dram_rsp_pipe_data_q <= dram_rsp_rdata_bridge;
-        end
-    end
-
-    assign dram_rsp_valid = dram_rsp_pipe_valid_q;
-    assign dram_rsp_rdata = dram_rsp_pipe_data_q;
 
     // ============================================================
     // 模块例化
@@ -141,8 +119,8 @@ module student_top#(
         .dram_req_wdata     (dram_req_wdata),
         .dram_req_be        (dram_req_be),
         .dram_req_ready     (dram_req_ready),
-        .dram_rsp_valid     (dram_rsp_valid_bridge),
-        .dram_rsp_rdata     (dram_rsp_rdata_bridge),
+        .dram_rsp_valid     (dram_rsp_valid),
+        .dram_rsp_rdata     (dram_rsp_rdata),
         .virtual_sw_input   (virtual_sw),
         .virtual_key_input  (virtual_key),
         .virtual_seg_output (virtual_seg),

@@ -8,9 +8,10 @@ module mem_stage (
     input  logic       ex_mem_valid_i,
     input  logic       request_enable_i,
     input  logic       store_enable_i,
-    // EX2 supplies the address one cycle before the packet reaches MEM.
-    input  logic       dcache_probe_valid_i,
-    input  logic [31:0] dcache_probe_addr_i,
+    // EX2 supplies speculative load addresses one cycle before MEM.  Reads
+    // have no architectural side effect, while stores remain precise in MEM.
+    input  logic       dram_probe_valid_i,
+    input  logic [31:0] dram_probe_addr_i,
 
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
@@ -44,17 +45,20 @@ module mem_stage (
     output logic [31:0] load_fwd_data_o,
 
     output wire        mem_stall_o,
-    // MEM 自己拥有对 EX/MEM 的反压：未收到 DCache 响应时不接收新包。
+    // MEM owns backpressure for an unavailable BRAM response or port conflict.
     output logic       allowin_o
 );
     localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
     logic dram_hit;
-    logic dcache_req_valid;
-    logic dcache_req_ready;
-    logic dcache_rsp_valid;
-    logic [31:0] dcache_rsp_rdata;
-    logic        dram_access_valid;
-    logic [31:0] dcache_load_result;
+    logic dram_load_active;
+    logic dram_store_active;
+    logic dram_load_wait;
+    logic dram_store_pending;
+    logic store_done_q;
+    logic store_req_fire;
+    logic probe_req_fire;
+    logic [31:0] load_source_data;
+    logic [31:0] mem_load_result;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -63,23 +67,61 @@ module mem_stage (
     // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
     // Keeping this as an equality avoids two 32-bit comparators on the hit path.
     assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
-    assign dram_access_valid = ex_mem_valid_i &&
-                               !ctrl_i.exc_valid &&
-                               ((ctrl_i.load && request_enable_i) ||
-                                (ctrl_i.store && store_enable_i)) &&
+    assign dram_load_active = ex_mem_valid_i && ctrl_i.load &&
+                              request_enable_i && !ctrl_i.exc_valid &&
+                              dram_hit;
+    assign dram_store_active = ex_mem_valid_i && ctrl_i.store &&
+                               store_enable_i && !ctrl_i.exc_valid &&
                                dram_hit;
+    assign dram_load_wait    = dram_load_active && !dram_rsp_valid_i;
+    assign dram_store_pending = dram_store_active && !store_done_q;
 
-    // DCache now performs a synchronous BRAM lookup.  Its response and hit
-    // decision originate from local registers, so they can safely control the
-    // MEM handshake without the old asynchronous LUTRAM path.
-    assign dcache_req_valid = dram_access_valid;
-    assign mem_stall_o = dram_access_valid &&
-                         (ctrl_i.store ? !dcache_req_ready
-                                       : !dcache_rsp_valid);
+    // A single BRAM port normally accepts the next EX2 load every cycle.
+    // A precise MEM store has priority.  If a younger load is present, hold
+    // both stages for one cycle, remember that the store completed, then use
+    // the port for the held load on the next edge without repeating the store.
+    always_comb begin
+        dram_req_valid_o = 1'b0;
+        dram_req_addr_o  = 32'd0;
+        dram_req_write_o = 1'b0;
+        dram_req_wdata_o = 32'd0;
+        dram_req_be_o    = 4'd0;
+
+        if (dram_store_pending) begin
+            dram_req_valid_o = 1'b1;
+            dram_req_addr_o  = perip_addr_o;
+            dram_req_write_o = 1'b1;
+            dram_req_wdata_o = perip_wdata_o;
+            dram_req_be_o    = perip_wea_o;
+        end else if (!dram_load_wait && dram_probe_valid_i) begin
+            dram_req_valid_o = 1'b1;
+            dram_req_addr_o  = dram_probe_addr_i;
+        end
+    end
+
+    assign store_req_fire = dram_req_valid_o && dram_req_ready_i &&
+                            dram_req_write_o;
+    assign probe_req_fire = dram_req_valid_o && dram_req_ready_i &&
+                            !dram_req_write_o;
+
+    assign mem_stall_o = dram_load_wait ||
+                         (dram_store_pending && !dram_req_ready_i) ||
+                         (dram_probe_valid_i && !probe_req_fire);
     assign allowin_o = !mem_stall_o;
 
-    // DRAM writes are consumed by DCache.  The legacy peripheral bus only
-    // carries uncached IROM/CLINT/board-MMIO accesses.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            store_done_q <= 1'b0;
+        end else if (!dram_store_active) begin
+            store_done_q <= 1'b0;
+        end else if (store_req_fire && mem_stall_o) begin
+            store_done_q <= 1'b1;
+        end else if (allowin_o) begin
+            store_done_q <= 1'b0;
+        end
+    end
+
+    // Board MMIO and CLINT remain on the uncached peripheral path.
     assign perip_wen_o = ctrl_i.store &&
                          ex_mem_valid_i &&
                          store_enable_i &&
@@ -106,38 +148,40 @@ module mem_stage (
         endcase
     end
 
+    assign load_source_data = dram_hit ? dram_rsp_rdata_i : perip_rdata_i;
+
     always_comb begin
         logic [7:0]  selected_byte;
         logic [15:0] selected_half;
 
         unique case (addr_offset)
-            2'b00:   selected_byte = dcache_rsp_rdata[7:0];
-            2'b01:   selected_byte = dcache_rsp_rdata[15:8];
-            2'b10:   selected_byte = dcache_rsp_rdata[23:16];
-            default: selected_byte = dcache_rsp_rdata[31:24];
+            2'b00:   selected_byte = load_source_data[7:0];
+            2'b01:   selected_byte = load_source_data[15:8];
+            2'b10:   selected_byte = load_source_data[23:16];
+            default: selected_byte = load_source_data[31:24];
         endcase
 
-        selected_half = addr_offset[1] ? dcache_rsp_rdata[31:16]
-                                       : dcache_rsp_rdata[15:0];
+        selected_half = addr_offset[1] ? load_source_data[31:16]
+                                       : load_source_data[15:0];
 
         unique case (ctrl_i.mem_size)
-            2'b00: dcache_load_result = ctrl_i.mem_unsigned
-                                       ? {24'b0, selected_byte}
-                                       : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: dcache_load_result = ctrl_i.mem_unsigned
-                                       ? {16'b0, selected_half}
-                                       : {{16{selected_half[15]}}, selected_half};
-            default: dcache_load_result = dcache_rsp_rdata;
+            2'b00: mem_load_result = ctrl_i.mem_unsigned
+                                     ? {24'b0, selected_byte}
+                                     : {{24{selected_byte[7]}}, selected_byte};
+            2'b01: mem_load_result = ctrl_i.mem_unsigned
+                                     ? {16'b0, selected_half}
+                                     : {{16{selected_half[15]}}, selected_half};
+            default: mem_load_result = load_source_data;
         endcase
     end
 
-    // Registered BRAM data may feed the immediately following EX1 consumer.
-    // A miss naturally holds EX1 until dcache_rsp_valid becomes true.
+    // The one-clock BRAM result and combinational MMIO data are both available
+    // in MEM, so an immediately following EX1 consumer can use this forwarding.
     assign load_fwd_valid_o = ex_mem_valid_i && request_enable_i &&
                               ctrl_i.load && !ctrl_i.exc_valid &&
-                              dram_hit && dcache_rsp_valid;
+                              (!dram_hit || dram_rsp_valid_i);
     assign load_fwd_rd_o    = data_i.rd;
-    assign load_fwd_data_o  = dcache_load_result;
+    assign load_fwd_data_o  = mem_load_result;
 
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
@@ -147,7 +191,7 @@ module mem_stage (
     assign data_o.div_result = data_i.div_result;
     assign data_o.mul_valid  = data_i.mul_valid;
     assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.dram_rdata  = dcache_rsp_rdata;
+    assign data_o.dram_rdata  = dram_rsp_rdata_i;
     assign data_o.perip_rdata  = perip_rdata_i;
     assign data_o.pc_plus4   = data_i.pc_plus4;
     assign data_o.next_pc =
@@ -178,37 +222,23 @@ module mem_stage (
     assign ctrl_o.exc_cause  = ctrl_i.exc_cause;
     assign ctrl_o.exc_tval   = ctrl_i.exc_tval;
 
-    dcache u_dcache (
-        .clk                (clk),
-        .rst                (rst),
-        .cpu_req_valid_i    (dcache_req_valid),
-        .cpu_req_addr_i     (perip_addr_o),
-        .cpu_req_write_i    (ctrl_i.store),
-        .cpu_req_wdata_i    (perip_wdata_o),
-        .cpu_req_be_i       (perip_wea_o),
-        .cpu_rsp_ready_i    (store_enable_i),
-        .cpu_req_ready_o    (dcache_req_ready),
-        .cpu_rsp_valid_o    (dcache_rsp_valid),
-        .cpu_rsp_rdata_o    (dcache_rsp_rdata),
-        .busy_o             (),
-        .probe_valid_i      (dcache_probe_valid_i),
-        .probe_addr_i       (dcache_probe_addr_i),
-        .probe_hit_o        (),
-        .probe_rdata_o      (),
-        .mem_req_valid_o    (dram_req_valid_o),
-        .mem_req_addr_o     (dram_req_addr_o),
-        .mem_req_write_o    (dram_req_write_o),
-        .mem_req_wdata_o    (dram_req_wdata_o),
-        .mem_req_be_o       (dram_req_be_o),
-        .mem_req_ready_i    (dram_req_ready_i),
-        .mem_rsp_valid_i    (dram_rsp_valid_i),
-        .mem_rsp_rdata_i    (dram_rsp_rdata_i),
-        .stat_load_hit_o    (dcache_load_hit_o),
-        .stat_load_miss_o   (dcache_load_miss_o),
-        .stat_store_hit_o   (dcache_store_hit_o),
-        .stat_store_miss_o  (dcache_store_miss_o),
-        .stat_refill_wait_o (dcache_refill_wait_o)
-    );
+    // Keep the legacy statistics ports stable for the existing simulator DPI
+    // interface.  Zero activity explicitly means that no DCache is present.
+    assign dcache_load_hit_o   = 1'b0;
+    assign dcache_load_miss_o  = 1'b0;
+    assign dcache_store_hit_o  = 1'b0;
+    assign dcache_store_miss_o = 1'b0;
+    assign dcache_refill_wait_o = 1'b0;
+
+    `ifdef VERILATOR
+    always_ff @(posedge clk) begin
+        if (!rst) begin
+            assert (!(dram_req_valid_o && dram_req_write_o &&
+                      (!dram_store_active || !store_enable_i)))
+                else $fatal(1, "Imprecise direct-BRAM store escaped MEM gating");
+        end
+    end
+    `endif
 
     `ifdef VERILATOR
     logic        mmio_load_pending;
