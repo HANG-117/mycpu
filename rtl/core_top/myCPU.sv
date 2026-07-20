@@ -120,6 +120,9 @@ module myCPU(
     logic dcache_store_hit;
     logic dcache_store_miss;
     logic dcache_refill_wait;
+    logic        dcache_probe_valid;
+    logic [31:0] dcache_probe_addr;
+    logic        ex2_load_dram_forwardable;
     logic        mem_load_fwd_valid;
     logic [4:0]  mem_load_fwd_rd;
     logic [31:0] mem_load_fwd_data;
@@ -202,6 +205,17 @@ module myCPU(
     assign ex1_ex2_update_allowin   = ex2_allowin;
     assign ex_mem_update_allowin    = ex2_allowin;
     assign mem_wb_update_allowin    = ex2_allowin;
+    // EX2 has the final effective address.  Feed it to the synchronous BRAM
+    // on the edge that transfers the packet to MEM.  During a downstream
+    // stall the read may repeat, but no cache state or memory side effect does.
+    assign dcache_probe_valid = ex1_ex2_valid &&
+                                !ex_ctrl.exc_valid &&
+                                (ex_ctrl.load || ex_ctrl.store) &&
+                                (ex_data.alu_result[31:18] == 14'h2004);
+    assign dcache_probe_addr = ex_data.alu_result & 32'hffff_fffc;
+    assign ex2_load_dram_forwardable = ex1_ex2_valid && ex_ctrl.load &&
+                                        !ex_ctrl.exc_valid &&
+                                        (ex_data.alu_result[31:18] == 14'h2004);
     
     // ============================================================
     // 中断返回 PC
@@ -408,7 +422,7 @@ module myCPU(
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
         .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
-        .ex1_ex2_load_forwardable_i (ex1_ex2_ctrl.load_forwardable_hint),
+        .ex1_ex2_load_forwardable_i (ex2_load_dram_forwardable),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -525,6 +539,8 @@ module myCPU(
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
         .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
+        .dcache_probe_valid_i (dcache_probe_valid),
+        .dcache_probe_addr_i  (dcache_probe_addr),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
@@ -556,8 +572,8 @@ module myCPU(
 
     assign perip_wen = mem_perip_wen;
 
-    // load/store 的有效地址在 EX2 使用 add 生成。提前探测只服务于可缓存
-    // DRAM load，且没有副作用；真正 miss 仍由 MEM 阶段 DCache 请求处理。
+    // load/store 的有效地址在 EX2 使用 add 生成。同步 BRAM 在该级读，
+    // MEM 使用寄存后的命中数据，并可安全地向下一条 EX1 指令前递。
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),

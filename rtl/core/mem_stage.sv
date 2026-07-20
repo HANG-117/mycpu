@@ -8,8 +8,10 @@ module mem_stage (
     input  logic       ex_mem_valid_i,
     input  logic       request_enable_i,
     input  logic       store_enable_i,
+    // EX2 supplies the address one cycle before the packet reaches MEM.
+    input  logic       dcache_probe_valid_i,
+    input  logic [31:0] dcache_probe_addr_i,
 
-    // 当前 EX2 指令的只读提前探测。命中时结果将在 EX/MEM 锁存。
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
  
@@ -51,6 +53,7 @@ module mem_stage (
     logic dcache_req_ready;
     logic dcache_rsp_valid;
     logic [31:0] dcache_rsp_rdata;
+    logic        dram_access_valid;
     logic [31:0] dcache_load_result;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
@@ -60,14 +63,19 @@ module mem_stage (
     // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
     // Keeping this as an equality avoids two 32-bit comparators on the hit path.
     assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
-    assign dcache_req_valid = ex_mem_valid_i &&
-                              !ctrl_i.exc_valid &&
-                              ((ctrl_i.load && request_enable_i) ||
-                               (ctrl_i.store && store_enable_i)) &&
-                              dram_hit;
+    assign dram_access_valid = ex_mem_valid_i &&
+                               !ctrl_i.exc_valid &&
+                               ((ctrl_i.load && request_enable_i) ||
+                                (ctrl_i.store && store_enable_i)) &&
+                               dram_hit;
 
-    assign mem_stall_o = dcache_req_valid &&
-                         (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
+    // DCache now performs a synchronous BRAM lookup.  Its response and hit
+    // decision originate from local registers, so they can safely control the
+    // MEM handshake without the old asynchronous LUTRAM path.
+    assign dcache_req_valid = dram_access_valid;
+    assign mem_stall_o = dram_access_valid &&
+                         (ctrl_i.store ? !dcache_req_ready
+                                       : !dcache_rsp_valid);
     assign allowin_o = !mem_stall_o;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
@@ -123,11 +131,11 @@ module mem_stage (
         endcase
     end
 
-    assign load_fwd_valid_o = ex_mem_valid_i &&
-                              ctrl_i.load &&
-                              !ctrl_i.exc_valid &&
-                              dram_hit &&
-                              dcache_rsp_valid;
+    // Registered BRAM data may feed the immediately following EX1 consumer.
+    // A miss naturally holds EX1 until dcache_rsp_valid becomes true.
+    assign load_fwd_valid_o = ex_mem_valid_i && request_enable_i &&
+                              ctrl_i.load && !ctrl_i.exc_valid &&
+                              dram_hit && dcache_rsp_valid;
     assign load_fwd_rd_o    = data_i.rd;
     assign load_fwd_data_o  = dcache_load_result;
 
@@ -183,8 +191,8 @@ module mem_stage (
         .cpu_rsp_valid_o    (dcache_rsp_valid),
         .cpu_rsp_rdata_o    (dcache_rsp_rdata),
         .busy_o             (),
-        .probe_valid_i      (1'b0),
-        .probe_addr_i       (32'b0),
+        .probe_valid_i      (dcache_probe_valid_i),
+        .probe_addr_i       (dcache_probe_addr_i),
         .probe_hit_o        (),
         .probe_rdata_o      (),
         .mem_req_valid_o    (dram_req_valid_o),

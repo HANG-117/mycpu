@@ -19,7 +19,6 @@ module ex1_stage(
     input  logic         mem_load_fwd_valid_i,
     input  logic [4:0]   mem_load_fwd_rd_i,
     input  logic [31:0]  mem_load_fwd_data_i,
-
     // EX1 没有内部多周期资源，能否接收新指令完全由 EX2 的握手决定。
     input  logic         ex2_allowin_i,
     output logic         allowin_o,
@@ -35,7 +34,6 @@ module ex1_stage(
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
-    logic [31:0] load_forward_addr;
     integer mul_debug_fd;
 
     localparam logic [2:0] FWD_NONE     = 3'b000;
@@ -43,7 +41,6 @@ module ex1_stage(
     localparam logic [2:0] FWD_EX_MEM   = 3'b010;
     localparam logic [2:0] FWD_EX2      = 3'b011;
     localparam logic [2:0] FWD_MEM_LOAD = 3'b100;
-    localparam logic [13:0] DRAM_REGION = 14'h2004;
     logic [2:0] rs1_fwd_sel;
     logic [2:0] rs2_fwd_sel;
 
@@ -77,11 +74,8 @@ module ex1_stage(
         endcase
     end
 
-    // cache hit 的 load 数据已在 EX/MEM 中寄存；这里做与 WBU 相同的
-    // byte/half 选择和符号扩展，不再穿越 DCache 的组合读路径。
-    // ============================================================
-    // 距离最近的可用生产者优先。Load/MUL/DIV/CSR 在结果尚未可用的
-    // 阶段不参与前递；ID 阶段会为这种 RAW 关系插入 bubble。
+    // 距离最近的可用生产者优先。DCache 的同步 BRAM 输出已经寄存，
+    // 因此 MEM load 可以前递到 EX1；这里不再产生任何二次 cache probe。
     // ============================================================
 
     always_comb begin
@@ -168,9 +162,6 @@ module ex1_stage(
         endcase
     end
 
-    assign load_forward_addr = alu_a + alu_b;
-
-
     // ============================================================
     // Data package to EX1/EX2 reg
     // ============================================================
@@ -226,11 +217,6 @@ module ex1_stage(
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
     assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
     assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
-    assign ctrl_o.load_forwardable_hint =
-        ctrl_i.load &&
-        !ctrl_i.exc_valid &&
-        (load_forward_addr[31:18] == DRAM_REGION);
-
     assign ctrl_o.mul           = ctrl_i.mul;
     assign ctrl_o.mul_rs1_sign  = ctrl_i.mul_rs1_sign;
     assign ctrl_o.mul_rs2_sign  = ctrl_i.mul_rs2_sign;

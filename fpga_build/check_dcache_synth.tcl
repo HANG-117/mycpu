@@ -19,6 +19,18 @@ if {![string match "*Complete*" $synth_status]} {
 }
 
 open_run synth_1
+set dcache_bram_cells [get_cells -hier -quiet -filter {
+    (NAME =~ *u_dcache*) &&
+    ((REF_NAME =~ RAMB18*) || (REF_NAME =~ RAMB36*))
+}]
+puts "DCACHE_BRAM_COUNT=[llength $dcache_bram_cells]"
+foreach cell $dcache_bram_cells {
+    puts "DCACHE_BRAM_CELL=$cell REF_NAME=[get_property REF_NAME $cell]"
+}
+if {[llength $dcache_bram_cells] == 0} {
+    error "No block RAM primitive was found below u_dcache"
+}
+
 report_utilization -hierarchical -file [file join $report_dir dcache_utilization_hier.rpt]
 check_timing -verbose -file [file join $report_dir dcache_check_timing.rpt]
 report_timing_summary -file [file join $report_dir dcache_timing_summary.rpt]

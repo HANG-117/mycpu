@@ -13,6 +13,8 @@ module tb_mem_stage_dcache;
     logic ex_valid;
     logic request_enable;
     logic store_enable;
+    logic probe_valid;
+    logic [31:0] probe_addr;
     ex_mem_data_t data_i;
     ex_mem_ctrl_t ctrl_i;
     mem_wb_data_t data_o;
@@ -33,12 +35,17 @@ module tb_mem_stage_dcache;
     logic dram_rsp_valid;
     logic [31:0] dram_rsp_rdata;
     wire mem_stall;
+    logic load_fwd_valid;
+    logic [4:0] load_fwd_rd;
+    logic [31:0] load_fwd_data;
 
     mem_stage dut (
         .clk(clk), .rst(rst),
         .ex_mem_valid_i(ex_valid),
         .request_enable_i(request_enable),
         .store_enable_i(store_enable),
+        .dcache_probe_valid_i(probe_valid),
+        .dcache_probe_addr_i(probe_addr),
         .data_i(data_i), .ctrl_i(ctrl_i),
         .data_o(data_o), .ctrl_o(ctrl_o),
         .perip_addr_o(perip_addr),
@@ -57,7 +64,10 @@ module tb_mem_stage_dcache;
         .dcache_load_hit_o(), .dcache_load_miss_o(),
         .dcache_store_hit_o(), .dcache_store_miss_o(),
         .dcache_refill_wait_o(),
-        .mem_stall_o(mem_stall)
+        .load_fwd_valid_o(load_fwd_valid),
+        .load_fwd_rd_o(load_fwd_rd),
+        .load_fwd_data_o(load_fwd_data),
+        .mem_stall_o(mem_stall), .allowin_o()
     );
 
     dram_backend mem (
@@ -85,10 +95,23 @@ module tb_mem_stage_dcache;
         end
     endtask
 
+    task automatic prelookup(input logic [31:0] addr);
+        begin
+            @(negedge clk);
+            probe_addr  = addr;
+            probe_valid = 1'b1;
+            @(posedge clk);
+            #1;
+            probe_valid = 1'b0;
+        end
+    endtask
+
     initial begin
         ex_valid = 1'b0;
         request_enable = 1'b1;
         store_enable = 1'b1;
+        probe_valid = 1'b0;
+        probe_addr = 32'd0;
         data_i = '0;
         ctrl_i = '0;
         perip_rdata = 32'h1357_2468;
@@ -132,11 +155,15 @@ module tb_mem_stage_dcache;
         @(posedge clk); #1 ex_valid = 1'b0;
         store_enable = 1'b1;
 
-        @(negedge clk);
+        prelookup(BASE);
         start_load(BASE);
         #1;
-        if (mem_stall || data_o.dram_rdata !== 32'h1234_5678)
-            $fatal(1, "cache hit was not zero-stall");
+        if (mem_stall)
+            $fatal(1, "prelooked cache hit inserted a MEM bubble");
+        if (data_o.dram_rdata !== 32'h1234_5678)
+            $fatal(1, "synchronous cache hit returned %08x", data_o.dram_rdata);
+        if (!load_fwd_valid || load_fwd_data !== 32'h1234_5678)
+            $fatal(1, "registered hit data was not forwardable");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -146,7 +173,7 @@ module tb_mem_stage_dcache;
             $fatal(1, "MMIO load entered DCache or stalled");
         @(posedge clk); #1 ex_valid = 1'b0;
 
-        @(negedge clk);
+        prelookup(BASE);
         data_i = '0;
         ctrl_i = '0;
         data_i.alu_result = BASE;
@@ -162,14 +189,18 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         store_enable = 1'b1;
         #1;
-        if (mem_stall || !dram_req_valid || !dram_req_write)
-            $fatal(1, "write-through store was not accepted");
+        if (mem_stall)
+            $fatal(1, "prelooked store inserted a MEM bubble");
+        if (!dram_req_valid || !dram_req_write)
+            $fatal(1, "write-through store was not accepted after lookup");
         @(posedge clk); #1 ex_valid = 1'b0;
 
-        @(negedge clk);
+        prelookup(BASE);
         start_load(BASE);
         #1;
-        if (mem_stall || data_o.dram_rdata !== 32'ha5a5_5a5a)
+        if (mem_stall)
+            $fatal(1, "store-hit prelookup inserted a MEM bubble");
+        if (data_o.dram_rdata !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit data was not visible to next load");
 
         $display("[MEM-DCACHE-TB] PASS");

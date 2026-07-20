@@ -13,7 +13,6 @@ module ex2_stage(
     input  logic [31:0] csr_rdata_i,
     input  logic        csr_illegal_i,
 
-    // 来自 DCache 的只读提前探测，仅对当前 load 的 cache hit 有效。
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
