@@ -54,6 +54,11 @@ module perip_bridge(
     localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
     localparam DATASET_MMIO_ADDR_END   = 32'h8020_1000;   // 半开区间 [80200000, 80201000)
 
+    always @(posedge clk) begin
+        if(perip_addr == SEG_ADDR && perip_wen) begin
+            $display("[SEG] %08h", perip_wdata);
+        end
+    end
     logic [31:0] LED;
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
     logic [31:0] clint_rdata;
