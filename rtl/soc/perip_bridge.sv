@@ -124,10 +124,7 @@ module perip_bridge(
     // 普通板级 MMIO 写逻辑
     // ============================================================
     logic cnt_enable_cpu;
-    logic irom_hit;
 
-    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
-                      (perip_addr <  IROM_ADDR_END);
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -189,10 +186,6 @@ module perip_bridge(
         .rsp_rdata_o  (dram_rsp_rdata)
     );
 
-    IROM data_irom_inst (
-        .a   ({4'b0000, perip_addr[13:2]}),
-        .spo (irom_rdata)
-    );
 
     counter counter_inst (
         .cpu_clk            (clk),
@@ -224,8 +217,6 @@ module perip_bridge(
             perip_rdata = dataset_flat_mmio_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
-        end else if (irom_hit) begin
-            perip_rdata = irom_rdata;
         end else if (perip_addr == CNT_ADDR) begin
             perip_rdata = cnt_rdata;
         end else begin
