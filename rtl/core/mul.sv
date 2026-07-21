@@ -1,6 +1,7 @@
 module mul(
     input         clk,
     input         rst,
+    
     input         valid_i,
     input         ready_i,
 
@@ -17,138 +18,83 @@ module mul(
     output [31:0] result_o
 );
 
-    localparam [2:0] S_IDLE     = 3'd0;
-    localparam [2:0] S_PP01     = 3'd1;
-    localparam [2:0] S_PP23     = 3'd2;
-    localparam [2:0] S_CROSS12  = 3'd3;
-    localparam [2:0] S_CROSSP0  = 3'd4;
-    localparam [2:0] S_HIGH     = 3'd5;
-    localparam [2:0] S_SIGN     = 3'd6;
-    localparam [2:0] S_OUT      = 3'd7;
+    // =========================================================================
+    // 状态机定义：大幅简化，只需 3 个计算周期
+    // =========================================================================
+    localparam [1:0] S_IDLE  = 2'd0;
+    localparam [1:0] S_CALC1 = 2'd1;
+    localparam [1:0] S_CALC2 = 2'd2;
+    localparam [1:0] S_OUT   = 2'd3;
 
-    reg [2:0] state;
+    reg [1:0] state;
 
-    wire rs1_neg_w = rs1_signed_i && rs1_val_i[31];
-    wire rs2_neg_w = rs2_signed_i && rs2_val_i[31];
-    wire result_neg_w = rs1_neg_w ^ rs2_neg_w;
+    // =========================================================================
+    // 组合逻辑：输入符号扩展
+    // 通过补一位符号位，将有符号/无符号统一转化为 33 位有符号数
+    // =========================================================================
+    wire signed [32:0] a_ext = {(rs1_signed_i & rs1_val_i[31]), rs1_val_i};
+    wire signed [32:0] b_ext = {(rs2_signed_i & rs2_val_i[31]), rs2_val_i};
 
-    wire [31:0] abs_rs1_w = rs1_neg_w ? (~rs1_val_i + 32'd1) : rs1_val_i;
-    wire [31:0] abs_rs2_w = rs2_neg_w ? (~rs2_val_i + 32'd1) : rs2_val_i;
-
-    reg [31:0] rs1_abs_q;
-    reg [31:0] rs2_abs_q;
-    reg        result_neg_q;
-    reg        sel_high_q;
-
-    (* use_dsp = "yes" *) reg [31:0] p0_q;
-    (* use_dsp = "yes" *) reg [31:0] p1_q;
-    (* use_dsp = "yes" *) reg [31:0] p2_q;
-    (* use_dsp = "yes" *) reg [31:0] p3_q;
-
-    reg [32:0] cross12_q;
-    reg [33:0] cross_q;
-    reg [31:0] low_unsigned_q;
-    reg [31:0] high_unsigned_q;
-    reg        low_zero_q;
+    // =========================================================================
+    // 寄存器定义：完美映射 Vivado DSP48 的三级寄存器
+    // =========================================================================
+    reg signed [32:0] a_reg;
+    reg signed [32:0] b_reg;
+    reg               sel_high_q;
+    
+    (* use_dsp = "yes" *) reg signed [65:0] mult_res_q;
     reg [31:0] result_q;
 
-    wire [32:0] cross12_w =
-        {1'b0, p1_q} + {1'b0, p2_q};
-
-    wire [33:0] cross_w =
-        {1'b0, cross12_q} + {18'd0, p0_q[31:16]};
-
-    wire [31:0] low_unsigned_w =
-        {cross_q[15:0], p0_q[15:0]};
-
-    wire [32:0] high_unsigned_ext_w =
-        {1'b0, p3_q} + {15'd0, cross_q[33:16]};
-
-    wire [31:0] high_unsigned_w =
-        high_unsigned_ext_w[31:0];
-
-    wire [31:0] neg_low_w =
-        ~low_unsigned_q + 32'd1;
-
-    wire [31:0] neg_high_w =
-        ~high_unsigned_q + {31'd0, low_zero_q};
-
+    // 输出信号直接由状态机和结果寄存器决定
     assign ready_o  = (state == S_IDLE);
     assign valid_o  = (state == S_OUT);
     assign busy_o   = (state != S_IDLE);
     assign result_o = result_q;
 
-
-          
-
+    // =========================================================================
+    // 时序逻辑：状态机与数据打拍
+    // =========================================================================
     always @(posedge clk) begin
         if (rst) begin
-            state           <= S_IDLE;
-            rs1_abs_q       <= 32'd0;
-            rs2_abs_q       <= 32'd0;
-            result_neg_q    <= 1'b0;
-            sel_high_q      <= 1'b0;
-            p0_q            <= 32'd0;
-            p1_q            <= 32'd0;
-            p2_q            <= 32'd0;
-            p3_q            <= 32'd0;
-            cross12_q       <= 33'd0;
-            cross_q         <= 34'd0;
-            low_unsigned_q  <= 32'd0;
-            high_unsigned_q <= 32'd0;
-            low_zero_q      <= 1'b0;
-            result_q        <= 32'd0;
+            state      <= S_IDLE;
+            a_reg      <= 33'd0;
+            b_reg      <= 33'd0;
+            sel_high_q <= 1'b0;
+            mult_res_q <= 66'd0;
+            result_q   <= 32'd0;
         end else begin
+            // -----------------------------------------------------------------
+            // 数据路径 (Data Path)：自由流动，Vivado 会自动映射到 DSP 内部
+            // -----------------------------------------------------------------
+            mult_res_q <= a_reg * b_reg;
+            result_q   <= sel_high_q ? mult_res_q[63:32] : mult_res_q[31:0];
+
+            // -----------------------------------------------------------------
+            // 控制路径 (Control Path)：状态机
+            // -----------------------------------------------------------------
             case (state)
                 S_IDLE: begin
                     if (valid_i) begin
-                        rs1_abs_q    <= abs_rs1_w;
-                        rs2_abs_q    <= abs_rs2_w;
-                        result_neg_q <= result_neg_w;
-                        sel_high_q   <= sel_high_i;
-                        state        <= S_PP01;
+                        // 周期 0：捕获输入并符号扩展，打入第 1 级寄存器
+                        a_reg      <= a_ext;
+                        b_reg      <= b_ext;
+                        sel_high_q <= sel_high_i;
+                        state      <= S_CALC1;
                     end
                 end
 
-                S_PP01: begin
-                    p0_q  <= rs1_abs_q[15:0]  * rs2_abs_q[15:0];
-                    p1_q  <= rs1_abs_q[15:0]  * rs2_abs_q[31:16];
-                    state <= S_PP23;
+                S_CALC1: begin
+                    // 周期 1：乘法运算执行中，结果正在写入 mult_res_q
+                    state <= S_CALC2;
                 end
 
-                S_PP23: begin
-                    p2_q  <= rs1_abs_q[31:16] * rs2_abs_q[15:0];
-                    p3_q  <= rs1_abs_q[31:16] * rs2_abs_q[31:16];
-                    state <= S_CROSS12;
-                end
-
-                S_CROSS12: begin
-                    cross12_q <= cross12_w;
-                    state     <= S_CROSSP0;
-                end
-
-                S_CROSSP0: begin
-                    cross_q <= cross_w;
-                    state   <= S_HIGH;
-                end
-
-                S_HIGH: begin
-                    low_unsigned_q  <= low_unsigned_w;
-                    high_unsigned_q <= high_unsigned_w;
-                    low_zero_q      <= (low_unsigned_w == 32'd0);
-                    state           <= S_SIGN;
-                end
-
-                S_SIGN: begin
-                    if (result_neg_q) begin
-                        result_q <= sel_high_q ? neg_high_w : neg_low_w;
-                    end else begin
-                        result_q <= sel_high_q ? high_unsigned_q : low_unsigned_q;
-                    end
+                S_CALC2: begin
+                    // 周期 2：结果截断与选择中，结果正在写入 result_q
                     state <= S_OUT;
                 end
 
                 S_OUT: begin
+                    // 周期 3：计算完成，输出有效。等待外部读取完毕 (ready_i) 后回落
                     if (ready_i) begin
                         state <= S_IDLE;
                     end
