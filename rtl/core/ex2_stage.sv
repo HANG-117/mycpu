@@ -17,6 +17,12 @@ module ex2_stage(
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
+    // Minimal adjacent-stage path.  Long-latency M/CSR results enter EX1 only
+    // after EX/MEM has registered the general bypass packet, so they do not
+    // need to enlarge this zero-bubble ALU/load-use mux.
+    output logic        fast_bypass_valid_o,
+    output logic [31:0] fast_bypass_value_o,
+
     // EX2 的结果由 EX/MEM 接收；该 ready 同时是 MUL/DIV DONE 状态的
     // 消费握手，避免结果尚未被寄存就离开 DONE。
     input  logic downstream_allowin_i,
@@ -41,6 +47,37 @@ module ex2_stage(
     logic [31:0] csr_src;
     logic [31:0] csr_wdata;
     logic        csr_write;
+    logic [31:0] formatted_early_load;
+    logic [31:0] lsu_addr_fast;
+
+    function automatic logic [31:0] format_load(
+        input logic [31:0] raw_word,
+        input logic [1:0]  addr_offset,
+        input logic [1:0]  mem_size,
+        input logic        mem_unsigned
+    );
+        logic [7:0]  selected_byte;
+        logic [15:0] selected_half;
+        begin
+            unique case (addr_offset)
+                2'd0: selected_byte = raw_word[7:0];
+                2'd1: selected_byte = raw_word[15:8];
+                2'd2: selected_byte = raw_word[23:16];
+                default: selected_byte = raw_word[31:24];
+            endcase
+            selected_half = addr_offset[1] ? raw_word[31:16]
+                                           : raw_word[15:0];
+            unique case (mem_size)
+                2'b00: format_load = mem_unsigned
+                                      ? {24'b0, selected_byte}
+                                      : {{24{selected_byte[7]}}, selected_byte};
+                2'b01: format_load = mem_unsigned
+                                      ? {16'b0, selected_half}
+                                      : {{16{selected_half[15]}}, selected_half};
+                default: format_load = raw_word;
+            endcase
+        end
+    endfunction
 
     // ============================================================
     // ALU
@@ -55,6 +92,16 @@ module ex2_stage(
         .alu_b      (data_i.alu_b),
         .alu_result (alu_result)
     );
+
+    // Expose the ADD result before the generic ALU operation-select mux.  This
+    // is the only legal address operation for LOAD/STORE and gives both load
+    // formatting and the registered region bit a short, dedicated cone.
+    assign lsu_addr_fast = data_i.alu_a + data_i.alu_b;
+    assign formatted_early_load =
+        format_load(data_i.load_rdata_early,
+                    lsu_addr_fast[1:0],
+                    ctrl_i.mem_size,
+                    ctrl_i.mem_unsigned);
 
 
     // ============================================================
@@ -210,7 +257,48 @@ module ex2_stage(
     assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
+    assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
     assign data_o.pc_plus4      = data_i.pc_plus4;
+
+    always_comb begin
+        fast_bypass_valid_o = 1'b0;
+        fast_bypass_value_o = alu_result;
+
+        if (valid_i && ctrl_i.rd_valid &&
+            !ctrl_i.exc_valid && !ctrl_i.mul &&
+            !ctrl_i.div && !ctrl_i.csr) begin
+            if (ctrl_i.load) begin
+                fast_bypass_valid_o = data_i.load_hit_early;
+                fast_bypass_value_o = formatted_early_load;
+            end else begin
+                fast_bypass_valid_o = 1'b1;
+                fast_bypass_value_o = ctrl_i.jump
+                                    ? data_i.pc_plus4
+                                    : alu_result;
+            end
+        end
+    end
+
+    // Produce a single, architecturally final value for every result that is
+    // available in EX2.  The same packet is used directly by the adjacent EX1
+    // consumer and is then registered for the following cycle.
+    always_comb begin
+        data_o.bypass_valid = fast_bypass_valid_o;
+        data_o.bypass_value = fast_bypass_value_o;
+
+        if (valid_i && ctrl_i.rd_valid && !ctrl_i.exc_valid) begin
+            if (ctrl_i.mul) begin
+                data_o.bypass_valid = mul_valid_out;
+                data_o.bypass_value = mul_result;
+            end else if (ctrl_i.div) begin
+                data_o.bypass_valid = div_valid_out;
+                data_o.bypass_value = div_result;
+            end else if (ctrl_i.csr) begin
+                data_o.bypass_valid = !csr_illegal_i;
+                data_o.bypass_value = csr_rdata_i;
+            end
+        end
+    end
 
     assign data_o.actual_taken  = ex_actual_taken;
     assign data_o.actual_target = ex_actual_target;

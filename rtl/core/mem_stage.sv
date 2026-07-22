@@ -48,7 +48,6 @@ module mem_stage (
     // MEM 自己拥有对 EX/MEM 的反压：未收到 DCache 响应时不接收新包。
     output logic       allowin_o
 );
-    localparam logic [31:0] DRAM_ADDR_START = 32'h8010_0000;
     logic dram_hit;
     logic dcache_req_valid;
     logic dcache_req_ready;
@@ -67,9 +66,10 @@ module mem_stage (
 
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
-    // 0x8010_0000..0x8013_ffff share the same upper 14 address bits.
-    // Keeping this as an equality avoids two 32-bit comparators on the hit path.
-    assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
+    // EX2 performs this region decode beside the address ALU and EX/MEM
+    // registers the result.  Reusing that bit here keeps address high bits out
+    // of the late response and forwarding data muxes.
+    assign dram_hit = data_i.is_dram;
     assign early_load_hit = ex_mem_valid_i && ctrl_i.load &&
                             data_i.load_hit_early;
     assign cached_load  = ctrl_i.load  && dram_hit;

@@ -73,6 +73,9 @@ module myCPU(
     ex_mem_data_t  ex_data;
     ex_mem_ctrl_t  ex_ctrl;
 
+    logic          ex2_fast_bypass_valid;
+    logic [31:0]   ex2_fast_bypass_value;
+
     ex_mem_data_t  ex_mem_data;
     ex_mem_ctrl_t  ex_mem_ctrl;
 
@@ -471,6 +474,8 @@ module myCPU(
         .fwd_ex2_data_i    (ex_data),
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex2_valid_i   (ex1_ex2_valid),
+        .fwd_ex2_bypass_valid_i(ex2_fast_bypass_valid),
+        .fwd_ex2_bypass_value_i(ex2_fast_bypass_value),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
@@ -478,7 +483,7 @@ module myCPU(
         // Cached DRAM and uncached MMIO loads share the EX/MEM dependency
         // machinery, but their raw words come from different response muxes.
         .fwd_ex_mem_load_rdata_i
-                              ((ex_mem_data.alu_result[31:18] == 14'h2004)
+                              (ex_mem_data.is_dram
                                ? mem_data.dram_rdata
                                : mem_data.perip_rdata),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
@@ -489,6 +494,8 @@ module myCPU(
         .early_load_rdata_i(early_dcache_probe_rdata),
         .early_load_addr_i (id_ex_early_load_addr),
         .early_load_probe_safe_i(early_dcache_probe_safe),
+        .fwd_ex2_lsu_base_i(ex1_ex2_data.alu_a),
+        .fwd_ex2_lsu_offset_i(ex1_ex2_data.alu_b),
         .early_store_valid_i(early_store_valid_q),
         .early_store_addr_i (early_store_addr_q),
         .early_store_wdata_i(early_store_wdata_q),
@@ -528,6 +535,9 @@ module myCPU(
 
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
+
+        .fast_bypass_valid_o(ex2_fast_bypass_valid),
+        .fast_bypass_value_o(ex2_fast_bypass_value),
 
         .downstream_allowin_i (mem_allowin),
         .allowin_o     (ex2_allowin),

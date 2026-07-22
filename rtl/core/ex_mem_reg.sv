@@ -55,6 +55,7 @@ module ex_mem_reg(
                 data_o.rs2_val          <= data_i.rs2_val;
                 data_o.rs1_val          <= data_i.rs1_val;
                 data_o.load_rdata_early <= data_i.load_rdata_early;
+                data_o.bypass_value     <= data_i.bypass_value;
                 data_o.mul_result       <= data_i.mul_result;
                 data_o.div_result       <= data_i.div_result;
                 data_o.mul_valid        <= data_i.mul_valid;
@@ -70,6 +71,8 @@ module ex_mem_reg(
 
             if (shadow_update_en) begin
                 data_o.load_hit_early   <= data_i.load_hit_early;
+                data_o.bypass_valid     <= data_i.bypass_valid;
+                data_o.is_dram          <= data_i.is_dram;
                 data_o.local_pht_state  <= data_i.local_pht_state;
                 data_o.global_pht_state <= data_i.global_pht_state;
                 data_o.chooser_state    <= data_i.chooser_state;

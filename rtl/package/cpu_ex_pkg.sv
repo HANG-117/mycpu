@@ -79,6 +79,16 @@ package cpu_ex_pkg;
         logic [31:0] alu_result;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
+
+        // EX2 selects and formats the producer value once.  EX1 consumes this
+        // compact packet directly rather than rebuilding wb_sel/load-format
+        // muxes for every forwarded operand.
+        logic        bypass_valid;
+        logic [31:0] bypass_value;
+
+        // Address-region decode is registered beside the EX2 result so a late
+        // load response does not use alu_result[31:18] as a wide data selector.
+        logic        is_dram;
         // EX2 周期 DCache 的只读提前探测结果。命中时随 EX/MEM 寄存，
         // 供下一条指令前递；miss 保持为 0，仍走正常 MEM/refill 流程。
         logic        load_hit_early;
