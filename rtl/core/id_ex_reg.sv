@@ -14,7 +14,8 @@ module id_ex_reg import cpu_id_pkg::*;(
 
     output logic valid_o,
     output id_ex_data_t id_ex_data_o,
-    output id_ex_ctrl_t id_ex_ctrl_o
+    output id_ex_ctrl_t id_ex_ctrl_o,
+    output logic [31:0] early_load_addr_o
 );
     always_ff @(posedge clk) begin
         if(rst) begin
@@ -36,12 +37,15 @@ module id_ex_reg import cpu_id_pkg::*;(
             if (ex1_allowin_i) begin
                 id_ex_data_o <= id_data_i;
                 id_ex_ctrl_o <= id_ctrl_i;
+                early_load_addr_o <= id_data_i.rs1_val + id_data_i.imm;
 
                 // The register file writes on this same edge, so its
                 // asynchronous ID read may still contain the old value.
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
-                    (wb_rd_i == id_data_i.rs1))
+                    (wb_rd_i == id_data_i.rs1)) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
+                    early_load_addr_o <= wb_wdata_i + id_data_i.imm;
+                end
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs2))
                     id_ex_data_o.rs2_val <= wb_wdata_i;
@@ -50,8 +54,10 @@ module id_ex_reg import cpu_id_pkg::*;(
                 // Elastic buffering can keep this token resident after its
                 // producer has left all forwarding stages.  Refresh captured
                 // operands from architectural writeback while it waits.
-                if (wb_rd_i == id_ex_data_o.rs1)
+                if (wb_rd_i == id_ex_data_o.rs1) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
+                    early_load_addr_o <= wb_wdata_i + id_ex_data_o.imm;
+                end
                 if (wb_rd_i == id_ex_data_o.rs2)
                     id_ex_data_o.rs2_val <= wb_wdata_i;
             end

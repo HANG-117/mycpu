@@ -125,6 +125,7 @@ module myCPU(
     logic early_dcache_probe_hit;
     logic [31:0] early_dcache_probe_rdata;
     logic [31:0] early_dcache_probe_addr;
+    (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
     logic early_dcache_probe_valid;
     logic early_dcache_probe_dependency;
     logic early_dcache_probe_safe;
@@ -455,7 +456,8 @@ module myCPU(
         .id_ctrl_i            (id_ctrl),
         .valid_o              (id_ex_valid),
         .id_ex_data_o         (id_ex_data),
-        .id_ex_ctrl_o         (id_ex_ctrl)
+        .id_ex_ctrl_o         (id_ex_ctrl),
+        .early_load_addr_o    (id_ex_early_load_addr)
     );
 
     // ============================================================
@@ -485,6 +487,7 @@ module myCPU(
         .wb_wdata_i        (wb_rd_wdata),
         .early_load_hit_i  (early_dcache_probe_hit),
         .early_load_rdata_i(early_dcache_probe_rdata),
+        .early_load_addr_i (id_ex_early_load_addr),
         .early_load_probe_safe_i(early_dcache_probe_safe),
         .early_store_valid_i(early_store_valid_q),
         .early_store_addr_i (early_store_addr_q),
@@ -635,12 +638,12 @@ module myCPU(
         end
     end
 
-    // Probe only from operands already resident in ID/EX.  If rs1 still needs
-    // either of the next two forwarding stages, skip the optimization and let
+    // Probe only from the address already resident beside ID/EX.  If rs1 still
+    // needs a downstream forwarding stage, skip the optimization and let
     // MEM perform the authoritative cache access.  Stores in EX2/EX-MEM are
     // overlaid locally inside EX1, avoiding both stale L0 data and the former
     // forwarded-address-to-L0 critical path.
-    assign early_dcache_probe_addr = id_ex_data.rs1_val + id_ex_data.imm;
+    assign early_dcache_probe_addr = id_ex_early_load_addr;
     assign early_dcache_probe_dependency =
                          (ex1_ex2_valid && ex1_ex2_ctrl.rd_valid &&
                           (ex1_ex2_data.rd != 5'd0) &&

@@ -22,6 +22,7 @@ module ex1_stage(
 
     input  logic         early_load_hit_i,
     input  logic [31:0]  early_load_rdata_i,
+    input  logic [31:0]  early_load_addr_i,
     input  logic         early_load_probe_safe_i,
     input  logic         early_store_valid_i,
     input  logic [31:0]  early_store_addr_i,
@@ -161,11 +162,11 @@ module ex1_stage(
     // updated L0 yet.  Overlay their bytes locally, oldest first.  A full-word
     // store is itself a complete forwarding source even on an L0 miss; a
     // partial store requires the untouched bytes from an earlier hit/source.
-    // This address intentionally uses only ID/EX-resident operands.  The top
-    // level deasserts early_load_probe_safe_i whenever rs1 still needs EX2 or
-    // EX/MEM forwarding.  Keeping the forwarded alu_a out of this expression
-    // breaks the former 19-level EX/MEM -> L0 -> EX1/EX2 timing path.
-    assign early_load_effective_addr = data_i.rs1_val + data_i.imm;
+    // The address is prepared while ID enters ID/EX, rather than after EX1
+    // forwarding.  The top level suppresses the probe while rs1 still has an
+    // outstanding producer.  This removes both the forwarding mux and address
+    // carry chain from the L0 -> EX1/EX2 setup path.
+    assign early_load_effective_addr = early_load_addr_i;
     always_comb begin
         unique case (fwd_ex2_ctrl_i.mem_size)
             2'b00: begin
