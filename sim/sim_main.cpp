@@ -815,9 +815,9 @@ int main(int argc, char** argv)
         } else if (arg.rfind("+difftest_context=", 0) == 0) {
             std::string value = arg.substr(std::string("+difftest_context=").size());
             difftest_context_count = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
-        } else if (arg == "+dataset_mode") {
+        } else if (arg == "+dataset_mode" || arg == "+v2_mode") {
             dataset_mode = true;
-        } else if (arg == "+dataset_flat_mmio") {
+        } else if (arg == "+dataset_flat_mmio" || arg == "+v2_flat_mmio") {
             dataset_flat_mmio = true;
         } else if (arg == "+no_wave") {
             no_wave = true;
@@ -853,7 +853,8 @@ int main(int argc, char** argv)
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
-                  << "[+no_difftest] [+ecall_exit] [+difftest_context=N] [+dataset_mode] [+dataset_flat_mmio] "
+                  << "[+no_difftest] [+ecall_exit] [+difftest_context=N] "
+                  << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;

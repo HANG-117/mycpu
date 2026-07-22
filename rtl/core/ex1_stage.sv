@@ -2,6 +2,7 @@ import cpu_id_pkg::*;
 import cpu_ex_pkg::*;
 
 module ex1_stage(
+    input  logic valid_i,
     input  id_ex_data_t data_i,
     input  id_ex_ctrl_t ctrl_i,
 
@@ -11,15 +12,21 @@ module ex1_stage(
     input  ex_mem_data_t fwd_ex_mem_data_i,
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
     input  logic         fwd_ex_mem_valid_i,
+    input  logic         fwd_ex_mem_result_valid_i,
+    input  logic [31:0]  fwd_ex_mem_load_rdata_i,
 
     input  logic [4:0]   fwd_mem_wb_rd_i,
     input  logic         fwd_mem_wb_rd_valid_i,
     input  logic         fwd_mem_wb_valid_i,
     input  logic [31:0]  wb_wdata_i,
 
+    input  logic         early_load_hit_i,
+    input  logic [31:0]  early_load_rdata_i,
+
     // EX1 没有内部多周期资源，能否接收新指令完全由 EX2 的握手决定。
     input  logic         ex2_allowin_i,
     output logic         allowin_o,
+    output logic         result_valid_o,
 
     output ex1_ex2_data_t data_o,
     output ex1_ex2_ctrl_t ctrl_o
@@ -28,8 +35,20 @@ module ex1_stage(
     logic [31:0] ex_rs1_val;
     logic [31:0] ex_rs2_val;
     logic [31:0] ex2_forward_val;
+    logic [31:0] ex2_load_forward_val;
     logic [31:0] ex_mem_forward_val;
     logic [31:0] ex_mem_load_forward_val;
+    logic        ex2_load_dependency;
+    logic        ex2_load_wait;
+    logic        ex_mem_load_dependency;
+    logic        ex_mem_load_result_available;
+    logic        ex_mem_load_wait;
+    logic [31:0] early_load_effective_addr;
+    logic [31:0] early_load_forward_data;
+    logic        early_load_forward_hit;
+    logic [31:0] ex2_store_wdata;
+    logic [3:0]  ex2_store_be;
+    logic        ex2_store_same_word;
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
@@ -39,7 +58,36 @@ module ex1_stage(
         mul_debug_fd = $fopen("mul_debug.log", "w");
     end
 
-    assign allowin_o = ex2_allowin_i;
+    // A consumer may enter ID/EX speculatively behind an EX2 load.  Once the
+    // load's hit bit is registered in EX/MEM, a hit forwards immediately; a
+    // miss holds only this local bank until the load reaches WB.  No DCache
+    // combinational signal feeds the front-end ready chain.
+    assign ex2_load_dependency = valid_i && fwd_ex2_valid_i &&
+                                 fwd_ex2_ctrl_i.load &&
+                                 fwd_ex2_ctrl_i.rd_valid &&
+                                 (fwd_ex2_data_i.rd != 5'd0) &&
+                                 ((ctrl_i.uses_rs1 &&
+                                   fwd_ex2_data_i.rd == data_i.rs1) ||
+                                  (ctrl_i.uses_rs2 &&
+                                   fwd_ex2_data_i.rd == data_i.rs2));
+    assign ex2_load_wait = ex2_load_dependency &&
+                           !fwd_ex2_data_i.load_hit_early;
+    assign ex_mem_load_dependency = valid_i && fwd_ex_mem_valid_i &&
+                                    fwd_ex_mem_ctrl_i.load &&
+                                    fwd_ex_mem_ctrl_i.rd_valid &&
+                                    (fwd_ex_mem_data_i.rd != 5'd0) &&
+                                    ((ctrl_i.uses_rs1 &&
+                                      fwd_ex_mem_data_i.rd == data_i.rs1) ||
+                                     (ctrl_i.uses_rs2 &&
+                                      fwd_ex_mem_data_i.rd == data_i.rs2));
+    assign ex_mem_load_result_available =
+                              fwd_ex_mem_data_i.load_hit_early ||
+                              fwd_ex_mem_result_valid_i;
+    assign ex_mem_load_wait = ex_mem_load_dependency &&
+                              !ex_mem_load_result_available;
+    assign result_valid_o = valid_i && !ex2_load_wait && !ex_mem_load_wait;
+    assign allowin_o = !valid_i ||
+                       (ex2_allowin_i && !ex2_load_wait && !ex_mem_load_wait);
 
     // ============================================================
     // EX1 直接观察其后面的 EX2、EX/MEM、MEM/WB 寄存器。
@@ -52,6 +100,92 @@ module ex1_stage(
             3'b010:  ex2_forward_val = fwd_ex2_data_i.pc_plus4;
             default: ex2_forward_val = fwd_ex2_data_i.alu_result;
         endcase
+    end
+
+    function automatic logic [31:0] format_load(
+        input logic [31:0] raw_word,
+        input logic [1:0]  addr_offset,
+        input logic [1:0]  mem_size,
+        input logic        mem_unsigned
+    );
+        logic [7:0]  selected_byte;
+        logic [15:0] selected_half;
+        begin
+            unique case (addr_offset)
+                2'd0: selected_byte = raw_word[7:0];
+                2'd1: selected_byte = raw_word[15:8];
+                2'd2: selected_byte = raw_word[23:16];
+                default: selected_byte = raw_word[31:24];
+            endcase
+            selected_half = addr_offset[1] ? raw_word[31:16] : raw_word[15:0];
+            unique case (mem_size)
+                2'b00: format_load = mem_unsigned
+                                      ? {24'b0, selected_byte}
+                                      : {{24{selected_byte[7]}}, selected_byte};
+                2'b01: format_load = mem_unsigned
+                                      ? {16'b0, selected_half}
+                                      : {{16{selected_half[15]}}, selected_half};
+                default: format_load = raw_word;
+            endcase
+        end
+    endfunction
+
+    function automatic logic [31:0] apply_be(
+        input logic [31:0] base,
+        input logic [31:0] overlay,
+        input logic [3:0]  be
+    );
+        logic [31:0] result;
+        begin
+            result = base;
+            if (be[0]) result[7:0]   = overlay[7:0];
+            if (be[1]) result[15:8]  = overlay[15:8];
+            if (be[2]) result[23:16] = overlay[23:16];
+            if (be[3]) result[31:24] = overlay[31:24];
+            return result;
+        end
+    endfunction
+
+    assign ex2_load_forward_val = format_load(fwd_ex2_data_i.load_rdata_early,
+                                               fwd_ex2_data_i.alu_result[1:0],
+                                               fwd_ex2_ctrl_i.mem_size,
+                                               fwd_ex2_ctrl_i.mem_unsigned);
+
+    // With the L0 lookup moved into EX1, the immediately preceding store is
+    // still in EX2 and has not updated L0 yet.  Overlay its bytes locally.  A
+    // full-word store is itself a complete forwarding source even on an L0
+    // miss; a partial store requires the untouched bytes from an L0 hit.
+    assign early_load_effective_addr = alu_a + alu_b;
+    always_comb begin
+        unique case (fwd_ex2_ctrl_i.mem_size)
+            2'b00: begin
+                ex2_store_be = 4'b0001 << fwd_ex2_data_i.alu_result[1:0];
+                ex2_store_wdata = {4{fwd_ex2_data_i.rs2_val[7:0]}};
+            end
+            2'b01: begin
+                ex2_store_be = 4'b0011 << {fwd_ex2_data_i.alu_result[1], 1'b0};
+                ex2_store_wdata = {2{fwd_ex2_data_i.rs2_val[15:0]}};
+            end
+            default: begin
+                ex2_store_be = 4'b1111;
+                ex2_store_wdata = fwd_ex2_data_i.rs2_val;
+            end
+        endcase
+
+        ex2_store_same_word = valid_i && ctrl_i.load &&
+                              fwd_ex2_valid_i && fwd_ex2_ctrl_i.store &&
+                              !fwd_ex2_ctrl_i.exc_valid &&
+                              (fwd_ex2_data_i.alu_result[31:2] ==
+                               early_load_effective_addr[31:2]);
+        early_load_forward_hit = early_load_hit_i;
+        early_load_forward_data = early_load_rdata_i;
+        if (ex2_store_same_word &&
+            (early_load_hit_i || ex2_store_be == 4'b1111)) begin
+            early_load_forward_hit = 1'b1;
+            early_load_forward_data = apply_be(early_load_rdata_i,
+                                                ex2_store_wdata,
+                                                ex2_store_be);
+        end
     end
 
     always_comb begin
@@ -69,28 +203,13 @@ module ex1_stage(
     // byte/half 选择和符号扩展，不再穿越 DCache 的组合读路径。
     always_comb begin
         logic [31:0] selected_word;
-        logic [7:0]  selected_byte;
-        logic [15:0] selected_half;
-
-        selected_word = fwd_ex_mem_data_i.load_rdata_early;
-        unique case (fwd_ex_mem_data_i.alu_result[1:0])
-            2'd0: selected_byte = selected_word[7:0];
-            2'd1: selected_byte = selected_word[15:8];
-            2'd2: selected_byte = selected_word[23:16];
-            default: selected_byte = selected_word[31:24];
-        endcase
-        selected_half = fwd_ex_mem_data_i.alu_result[1]
-                      ? selected_word[31:16] : selected_word[15:0];
-
-        unique case (fwd_ex_mem_ctrl_i.mem_size)
-            2'b00: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
-                                             ? {24'b0, selected_byte}
-                                             : {{24{selected_byte[7]}}, selected_byte};
-            2'b01: ex_mem_load_forward_val = fwd_ex_mem_ctrl_i.mem_unsigned
-                                             ? {16'b0, selected_half}
-                                             : {{16{selected_half[15]}}, selected_half};
-            default: ex_mem_load_forward_val = selected_word;
-        endcase
+        selected_word = fwd_ex_mem_data_i.load_hit_early
+                      ? fwd_ex_mem_data_i.load_rdata_early
+                      : fwd_ex_mem_load_rdata_i;
+        ex_mem_load_forward_val = format_load(selected_word,
+                                              fwd_ex_mem_data_i.alu_result[1:0],
+                                              fwd_ex_mem_ctrl_i.mem_size,
+                                              fwd_ex_mem_ctrl_i.mem_unsigned);
     end
 
     // ============================================================
@@ -103,13 +222,18 @@ module ex1_stage(
         ex_rs2_val = data_i.rs2_val;
 
         if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
+            fwd_ex2_ctrl_i.load && fwd_ex2_data_i.load_hit_early &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs1))
+            ex_rs1_val = ex2_load_forward_val;
+        else if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
             !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
             !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs1))
             ex_rs1_val = ex2_forward_val;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
+                 fwd_ex_mem_ctrl_i.load && ex_mem_load_result_available &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs1))
             ex_rs1_val = ex_mem_load_forward_val;
@@ -124,13 +248,18 @@ module ex1_stage(
             ex_rs1_val = wb_wdata_i;
 
         if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
+            fwd_ex2_ctrl_i.load && fwd_ex2_data_i.load_hit_early &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs2))
+            ex_rs2_val = ex2_load_forward_val;
+        else if (fwd_ex2_valid_i && fwd_ex2_ctrl_i.rd_valid &&
             !fwd_ex2_ctrl_i.load && !fwd_ex2_ctrl_i.mul &&
             !fwd_ex2_ctrl_i.div && !fwd_ex2_ctrl_i.csr &&
             (fwd_ex2_data_i.rd != 5'd0) &&
             (fwd_ex2_data_i.rd == data_i.rs2))
             ex_rs2_val = ex2_forward_val;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.load_hit_early &&
+                 fwd_ex_mem_ctrl_i.load && ex_mem_load_result_available &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs2))
             ex_rs2_val = ex_mem_load_forward_val;
@@ -218,6 +347,8 @@ module ex1_stage(
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
     assign data_o.alu_b         = alu_b;
+    assign data_o.load_hit_early = valid_i && ctrl_i.load && early_load_forward_hit;
+    assign data_o.load_rdata_early = early_load_forward_data;
 
     assign data_o.pc_plus4      = data_i.pc_plus4;
     assign data_o.branch_target = data_i.branch_target;

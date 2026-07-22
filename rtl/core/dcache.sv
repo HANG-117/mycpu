@@ -54,6 +54,18 @@ module dcache (
     logic [7:0] cache_init_index_q;
     (* ram_style = "distributed" *) logic [5:0]  tag_mem   [0:255];
 
+    // A small word-granular L0 supplies the EX2 load-use bypass.  The former
+    // early port addressed every bank of the 4 KiB cache and created a 600+
+    // fanout address net.  This 16-entry value cache is coherent with all CPU
+    // stores and is filled by both main-cache hits and refills.
+    // 64 entries map directly to RAM64 primitives: one LUTRAM level, while
+    // retaining far less address fanout than the 4 KiB main-cache early port.
+    // XOR indexing avoids the common conflict between similarly aligned stack
+    // and array regions.  The full word address is retained as the tag.
+    logic [63:0] l0_valid_q;
+    (* ram_style = "distributed" *) logic [15:0] l0_tag  [0:63];
+    (* ram_style = "distributed" *) logic [31:0] l0_data [0:63];
+
     // Keep every byte lane as an independent 256x8 asynchronous-read RAM.
     // Xilinx distributed RAM has no reset port, so all RAMs, including the
     // valid table, are written only from the reset-free block below.
@@ -74,32 +86,34 @@ module dcache (
     (* ram_style = "distributed" *) logic [7:0] data_w3_b2 [0:255];
     (* ram_style = "distributed" *) logic [7:0] data_w3_b3 [0:255];
 
-    wire [7:0] cpu_index = cpu_req_addr_i[11:4];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_meta_index = cpu_req_addr_i[11:4];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w0_index   = cpu_req_addr_i[11:4];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w1_index   = cpu_req_addr_i[11:4];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w2_index   = cpu_req_addr_i[11:4];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w3_index   = cpu_req_addr_i[11:4];
     wire [5:0] cpu_tag   = cpu_req_addr_i[17:12];
     wire [1:0] cpu_word  = cpu_req_addr_i[3:2];
-    wire       cpu_hit   = !cache_init_busy_q && valid_mem[cpu_index] &&
-                            (tag_mem[cpu_index] == cpu_tag);
+    wire       cpu_hit   = !cache_init_busy_q && valid_mem[cpu_meta_index] &&
+                            (tag_mem[cpu_meta_index] == cpu_tag);
 
-    wire [7:0] probe_index = probe_addr_i[11:4];
-    wire [5:0] probe_tag   = probe_addr_i[17:12];
-    wire [1:0] probe_word  = probe_addr_i[3:2];
-    wire       cpu_probe_same_word_addr = (cpu_req_addr_i[31:2] == probe_addr_i[31:2]);
-
-    wire [31:0] data_word0 = {data_w0_b3[cpu_index], data_w0_b2[cpu_index],
-                              data_w0_b1[cpu_index], data_w0_b0[cpu_index]};
-    wire [31:0] data_word1 = {data_w1_b3[cpu_index], data_w1_b2[cpu_index],
-                              data_w1_b1[cpu_index], data_w1_b0[cpu_index]};
-    wire [31:0] data_word2 = {data_w2_b3[cpu_index], data_w2_b2[cpu_index],
-                              data_w2_b1[cpu_index], data_w2_b0[cpu_index]};
-    wire [31:0] data_word3 = {data_w3_b3[cpu_index], data_w3_b2[cpu_index],
-                              data_w3_b1[cpu_index], data_w3_b0[cpu_index]};
+    (* keep = "true", max_fanout = "24" *) wire [5:0] probe_l0_tag_index  =
+                                                   probe_addr_i[7:2] ^ probe_addr_i[13:8];
+    (* keep = "true", max_fanout = "24" *) wire [5:0] probe_l0_data_index =
+                                                   probe_addr_i[7:2] ^ probe_addr_i[13:8];
+    wire [15:0] probe_l0_tag   = probe_addr_i[17:2];
+    wire        probe_l0_hit   = l0_valid_q[probe_l0_tag_index] &&
+                                 (l0_tag[probe_l0_tag_index] == probe_l0_tag);
+    wire [31:0] data_word0 = {data_w0_b3[cpu_w0_index], data_w0_b2[cpu_w0_index],
+                              data_w0_b1[cpu_w0_index], data_w0_b0[cpu_w0_index]};
+    wire [31:0] data_word1 = {data_w1_b3[cpu_w1_index], data_w1_b2[cpu_w1_index],
+                              data_w1_b1[cpu_w1_index], data_w1_b0[cpu_w1_index]};
+    wire [31:0] data_word2 = {data_w2_b3[cpu_w2_index], data_w2_b2[cpu_w2_index],
+                              data_w2_b1[cpu_w2_index], data_w2_b0[cpu_w2_index]};
+    wire [31:0] data_word3 = {data_w3_b3[cpu_w3_index], data_w3_b2[cpu_w3_index],
+                              data_w3_b1[cpu_w3_index], data_w3_b0[cpu_w3_index]};
 
     logic [31:0] cpu_hit_data;
     logic [31:0] cpu_hit_data_raw;
-    logic [31:0] probe_data_word0;
-    logic [31:0] probe_data_word1;
-    logic [31:0] probe_data_word2;
-    logic [31:0] probe_data_word3;
 
     function automatic logic [31:0] apply_be(
         input logic [31:0] base,
@@ -127,54 +141,31 @@ module dcache (
 
         cpu_hit_data = cpu_hit_data_raw;
         if (wr_cmd_valid_q &&
-            (wr_cmd_index_q == cpu_index) &&
+            (wr_cmd_index_q == cpu_meta_index) &&
             (wr_cmd_word_q == cpu_word)) begin
             cpu_hit_data = apply_be(cpu_hit_data_raw, wr_cmd_data_q, wr_cmd_be_q);
         end
     end
 
-    // 不复用 cpu_rsp_valid_o / FSM 条件，命中判断和数据 mux 只依赖
-    // tag/data LUTRAM，缩短 EX2→EX/MEM 的提前读路径。
+    // The early path reads only the tiny L0.  Main-cache lookup is deliberately
+    // kept off all pipeline ready/CE signals and returns through S_RESP.
     always_comb begin
-        probe_data_word0 = {data_w0_b3[probe_index], data_w0_b2[probe_index],
-                            data_w0_b1[probe_index], data_w0_b0[probe_index]};
-        probe_data_word1 = {data_w1_b3[probe_index], data_w1_b2[probe_index],
-                            data_w1_b1[probe_index], data_w1_b0[probe_index]};
-        probe_data_word2 = {data_w2_b3[probe_index], data_w2_b2[probe_index],
-                            data_w2_b1[probe_index], data_w2_b0[probe_index]};
-        probe_data_word3 = {data_w3_b3[probe_index], data_w3_b2[probe_index],
-                            data_w3_b1[probe_index], data_w3_b0[probe_index]};
+        // Never consume an L0 value in the same cycle as an older store.
+        // The store updates L0 on this edge; the held load then observes the
+        // new value, or falls back to the registered main-cache response.
+        // Avoiding a cross-stage address comparator also keeps this path to
+        // one tiny RAM read plus its local tag compare.
+        probe_hit_o   = probe_valid_i && probe_l0_hit;
+        probe_rdata_o = l0_data[probe_l0_data_index];
 
-        // store 的数据阵列写入由 wr_cmd_valid_q 延后一拍完成；在当前
-        // store 请求或待写入期间不能提前读，否则可能捕获旧 cache line。
-        probe_hit_o   = probe_valid_i && !cache_init_busy_q &&
-                        (state_q == S_IDLE) && valid_mem[probe_index] &&
-                        (tag_mem[probe_index] == probe_tag);
-        unique case (probe_word)
-            2'd0: probe_rdata_o = probe_data_word0;
-            2'd1: probe_rdata_o = probe_data_word1;
-            2'd2: probe_rdata_o = probe_data_word2;
-            default: probe_rdata_o = probe_data_word3;
-        endcase
-
-        // store 的实际 LUTRAM 写入可能尚未发生。对同一 cache word 做
-        // byte-enable 覆盖，保证 store→load 紧邻时仍读到新值，无需回退。
-        if (wr_cmd_valid_q && (wr_cmd_index_q == probe_index) &&
-            (wr_cmd_word_q == probe_word)) begin
-            probe_rdata_o = apply_be(probe_rdata_o, wr_cmd_data_q, wr_cmd_be_q);
-        end
-        // Do not gate this same-cycle store overlay with cpu_hit: probe_hit_o
-        // already carries the tag/valid decision, while probe_rdata_o should
-        // stay on the shorter address/data path for early load bypass timing.
-        if (cpu_req_valid_i && cpu_req_write_i && cpu_probe_same_word_addr) begin
-            probe_rdata_o = apply_be(probe_rdata_o, cpu_req_wdata_i, cpu_req_be_i);
-        end
-
-        // Never expose uninitialized LUTRAM contents while the reset sweep
-        // is in progress.  The core will hold a DCache request until ready.
-        if (cache_init_busy_q) begin
-            probe_hit_o   = 1'b0;
-            probe_rdata_o = 32'd0;
+        // Store-to-load forwarding is confined to the EX2 -> EX/MEM payload
+        // path.  It cannot affect any ready/valid decision, so the exact-word
+        // overlay recovers the common stack/store-load case without restoring
+        // the old DCache -> front-end CE timing arc.
+        if (cpu_req_valid_i && cpu_req_write_i &&
+            (cpu_req_addr_i[17:2] == probe_addr_i[17:2])) begin
+            probe_rdata_o = apply_be(probe_rdata_o,
+                                     cpu_req_wdata_i, cpu_req_be_i);
         end
     end
 
@@ -192,7 +183,7 @@ module dcache (
                          cpu_req_valid_i && !cpu_req_write_i && !cpu_hit;
     wire store_req     = !cache_init_busy_q && (state_q == S_IDLE) &&
                          cpu_req_valid_i && cpu_req_write_i;
-    wire store_fire    = store_req && mem_req_ready_i;
+    wire store_fire    = store_req && mem_req_ready_i && cpu_rsp_ready_i;
 
     always_comb begin
         cpu_req_ready_o = 1'b0;
@@ -210,16 +201,17 @@ module dcache (
                 S_IDLE: begin
                     if (cpu_req_valid_i) begin
                         if (cpu_req_write_i) begin
-                            mem_req_valid_o = 1'b1;
+                            mem_req_valid_o = cpu_rsp_ready_i;
                             mem_req_addr_o  = cpu_req_addr_i;
                             mem_req_write_o = 1'b1;
                             mem_req_wdata_o = cpu_req_wdata_i;
                             mem_req_be_o    = cpu_req_be_i;
-                            cpu_req_ready_o = mem_req_ready_i;
-                        end else if (cpu_hit) begin
+                            cpu_req_ready_o = mem_req_ready_i && cpu_rsp_ready_i;
+                        end else begin
+                            // Lookup is accepted here, but both hit data and
+                            // refill data are returned from the registered
+                            // S_RESP state on a later cycle.
                             cpu_req_ready_o = 1'b1;
-                            cpu_rsp_valid_o = 1'b1;
-                            cpu_rsp_rdata_o = cpu_hit_data;
                         end
                     end
                 end
@@ -250,7 +242,7 @@ module dcache (
 
     assign busy_o = cache_init_busy_q || (state_q != S_IDLE);
 
-    assign stat_load_hit_o  = load_hit_req && cpu_rsp_ready_i;
+    assign stat_load_hit_o  = load_hit_req;
     assign stat_load_miss_o = load_miss_req;
     assign stat_store_hit_o = store_fire && cpu_hit;
     assign stat_store_miss_o = store_fire && !cpu_hit;
@@ -271,7 +263,7 @@ module dcache (
         if (cache_init_busy_q) begin
             valid_mem[cache_init_index_q] <= 1'b0;
         end else if ((state_q == S_IDLE) && load_miss_req) begin
-            valid_mem[cpu_index] <= 1'b0;
+            valid_mem[cpu_meta_index] <= 1'b0;
         end else if (state_q == S_REFILL_COMMIT) begin
             valid_mem[miss_index_q] <= 1'b1;
         end
@@ -345,15 +337,19 @@ module dcache (
                     S_IDLE: begin
                         if (store_fire && cpu_hit) begin
                             wr_cmd_valid_q <= 1'b1;
-                            wr_cmd_index_q <= cpu_index;
+                            wr_cmd_index_q <= cpu_meta_index;
                             wr_cmd_word_q  <= cpu_word;
                             wr_cmd_data_q  <= cpu_req_wdata_i;
                             wr_cmd_be_q    <= cpu_req_be_i;
                         end
 
-                        if (load_miss_req) begin
+                        if (load_hit_req) begin
                             miss_addr_q      <= cpu_req_addr_i;
-                            miss_index_q     <= cpu_index;
+                            miss_word_data_q <= cpu_hit_data;
+                            state_q          <= S_RESP;
+                        end else if (load_miss_req) begin
+                            miss_addr_q      <= cpu_req_addr_i;
+                            miss_index_q     <= cpu_meta_index;
                             miss_tag_q       <= cpu_tag;
                             miss_word_q      <= cpu_word;
                             issue_count_q    <= 3'd0;
@@ -401,6 +397,39 @@ module dcache (
                     default: state_q <= S_IDLE;
                 endcase
             end
+        end
+    end
+
+    // L0 coherence.  Only the valid vector is reset; tag/data retain the
+    // reset-free distributed-RAM inference pattern and are ignored when invalid.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            l0_valid_q <= 64'b0;
+        end else if (store_fire) begin
+            if (l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] &&
+                (l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] ==
+                 cpu_req_addr_i[17:2])) begin
+                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
+                    apply_be(l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]],
+                             cpu_req_wdata_i, cpu_req_be_i);
+            end else if (cpu_req_be_i == 4'b1111) begin
+                l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
+                    cpu_req_addr_i[17:2];
+                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
+                    cpu_req_wdata_i;
+                l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
+            end else begin
+                l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b0;
+            end
+        end else if (load_hit_req) begin
+            l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
+                cpu_req_addr_i[17:2];
+            l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_hit_data;
+            l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
+        end else if (state_q == S_REFILL_COMMIT) begin
+            l0_tag[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_addr_q[17:2];
+            l0_data[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_word_data_q;
+            l0_valid_q[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= 1'b1;
         end
     end
 

@@ -31,5 +31,8 @@ cpu_tests/
 csr_test/out/
 csr_test/logs/
 
+# unified regression generated reports
+regression/reports/
+
 # editor temp
 *.swp

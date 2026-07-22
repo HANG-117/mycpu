@@ -16,6 +16,17 @@ module if_id_reg import cpu_if_pkg::*;(
     output logic        if_pred_taken_o
 );
 
+    // These aliases intentionally remain separate.  The fetch bank is wider
+    // than a single convenient CE region on FPGA; local copies let placement
+    // keep the PC/instruction and predictor metadata near their consumers.
+    (* keep = "true", max_fanout = "32" *) logic fetch_payload_update_en;
+    (* keep = "true", max_fanout = "32" *) logic predictor_update_en;
+    (* keep = "true", max_fanout = "16" *) logic prediction_update_en;
+
+    assign fetch_payload_update_en = !stall_i;
+    assign predictor_update_en     = !stall_i;
+    assign prediction_update_en    = !stall_i;
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             // 物理复位，全部初始化
@@ -28,8 +39,22 @@ module if_id_reg import cpu_if_pkg::*;(
             // ------------------------------------------------
             // 路径 A：数据流，仅受 stall 门控，彻底摆脱 flush
             // ------------------------------------------------
-            if (!stall_i) begin
-                if_id_data_o    <= if_data_i;
+            if (fetch_payload_update_en) begin
+                if_id_data_o.pc          <= if_data_i.pc;
+                if_id_data_o.instr       <= if_data_i.instr;
+                if_id_data_o.pred_target <= if_data_i.pred_target;
+            end
+
+            if (predictor_update_en) begin
+                if_id_data_o.local_pht_state  <= if_data_i.local_pht_state;
+                if_id_data_o.global_pht_state <= if_data_i.global_pht_state;
+                if_id_data_o.chooser_state    <= if_data_i.chooser_state;
+                if_id_data_o.local_pht_idx    <= if_data_i.local_pht_idx;
+                if_id_data_o.global_pht_idx   <= if_data_i.global_pht_idx;
+                if_id_data_o.chooser_idx      <= if_data_i.chooser_idx;
+            end
+
+            if (prediction_update_en) begin
                 if_pred_taken_o <= if_pred_taken_i;
             end
 

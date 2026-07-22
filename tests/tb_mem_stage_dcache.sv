@@ -33,14 +33,21 @@ module tb_mem_stage_dcache;
     logic dram_rsp_valid;
     logic [31:0] dram_rsp_rdata;
     wire mem_stall;
+    logic downstream_ready;
 
     mem_stage dut (
         .clk(clk), .rst(rst),
         .ex_mem_valid_i(ex_valid),
         .request_enable_i(request_enable),
         .store_enable_i(store_enable),
+        .downstream_ready_i(downstream_ready),
+        .early_probe_valid_i(1'b0),
+        .early_probe_addr_i(32'b0),
+        .early_probe_hit_o(),
+        .early_probe_rdata_o(),
         .data_i(data_i), .ctrl_i(ctrl_i),
         .data_o(data_o), .ctrl_o(ctrl_o),
+        .result_valid_o(),
         .perip_addr_o(perip_addr),
         .perip_wdata_o(perip_wdata),
         .perip_wen_o(perip_wen),
@@ -89,6 +96,7 @@ module tb_mem_stage_dcache;
         ex_valid = 1'b0;
         request_enable = 1'b1;
         store_enable = 1'b1;
+        downstream_ready = 1'b1;
         data_i = '0;
         ctrl_i = '0;
         perip_rdata = 32'h1357_2468;
@@ -135,8 +143,15 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         start_load(BASE);
         #1;
-        if (mem_stall || data_o.dram_rdata !== 32'h1234_5678)
-            $fatal(1, "cache hit was not zero-stall");
+        // The large main cache deliberately returns through its registered
+        // response state.  The EX2 L0 probe supplies the zero-stall common
+        // case in the integrated core; this standalone MEM request exercises
+        // the safe one-cycle fallback.
+        if (!mem_stall)
+            $fatal(1, "registered cache-hit response did not hold MEM");
+        while (mem_stall) @(negedge clk);
+        if (data_o.dram_rdata !== 32'h1234_5678)
+            $fatal(1, "cache hit returned %08x", data_o.dram_rdata);
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
@@ -169,7 +184,8 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         start_load(BASE);
         #1;
-        if (mem_stall || data_o.dram_rdata !== 32'ha5a5_5a5a)
+        while (mem_stall) @(negedge clk);
+        if (data_o.dram_rdata !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit data was not visible to next load");
 
         $display("[MEM-DCACHE-TB] PASS");

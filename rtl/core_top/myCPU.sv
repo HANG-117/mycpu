@@ -90,16 +90,18 @@ module myCPU(
     // ============================================================
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
-    logic pc_hold;
-    logic if_id_hold;
+    (* keep = "true", max_fanout = "32" *) logic pc_hold;
+    (* keep = "true", max_fanout = "32" *) logic if_id_hold;
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
     logic ex1_allowin;
-    (* keep = "true", max_fanout = "8" *) logic ex2_allowin_to_ex1;
-    (* keep = "true", max_fanout = "8" *) logic ex1_ex2_update_allowin;
-    (* keep = "true", max_fanout = "8" *) logic ex_mem_update_allowin;
-    (* keep = "true", max_fanout = "8" *) logic mem_wb_update_allowin;
+    logic if_id_allowin;
+    logic ex2_result_valid;
+    logic ex1_result_valid;
+    logic mem_result_valid;
+    logic mem_result_fire;
+    logic mem_wb_ready;
     logic id_allowin;
     logic id_issue_valid;
 
@@ -159,7 +161,10 @@ module myCPU(
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
 
-    assign mem_mispredict  = ex_mem_valid && ex_mem_data.mispredict && !lsu_stall_w;
+    assign mem_result_fire = mem_result_valid && mem_wb_ready;
+    assign mem_mispredict  = mem_result_fire &&
+                             (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
+                             ex_mem_data.mispredict && !trap_flush;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -194,15 +199,11 @@ module myCPU(
     // ============================================================
     logic commit_en;
     logic mem_wb_commit_pending;
-    // MEM/WB 现在是可消费 token：较老的 WB 指令不必等待较年轻的
-    // DCache miss / MUL / DIV。mem_wb_reg 在 consume 后清 valid，
-    // 因此不会重复提交。
+    // WB has no architectural downstream stall.  It retires its resident
+    // token every cycle and may accept an independent MEM result in parallel.
     assign commit_en    = mem_wb_commit_pending;
+    assign mem_wb_ready = 1'b1;
     assign lsu_stall_w  = mem_stall_w;
-    assign ex2_allowin_to_ex1       = ex2_allowin;
-    assign ex1_ex2_update_allowin   = ex2_allowin;
-    assign ex_mem_update_allowin    = ex2_allowin;
-    assign mem_wb_update_allowin    = ex2_allowin;
     
     // ============================================================
     // 中断返回 PC
@@ -409,7 +410,17 @@ module myCPU(
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
         .ex1_ex2_load_i      (ex1_ex2_ctrl.load),
-        .ex1_ex2_load_bypassable_i (early_dcache_probe_hit),
+        .ex1_ex2_mul_i       (ex1_ex2_ctrl.mul),
+        .ex1_ex2_div_i       (ex1_ex2_ctrl.div),
+        .ex1_ex2_csr_i       (ex1_ex2_ctrl.csr),
+        .ex1_ex2_load_bypassable_i
+                              (ex2_allowin && ex2_result_valid),
+        .ex_mem_valid_i      (ex_mem_valid),
+        .ex_mem_rd_i         (ex_mem_data.rd),
+        .ex_mem_rd_valid_i   (ex_mem_ctrl.rd_valid),
+        .ex_mem_load_i       (ex_mem_ctrl.load),
+        .ex_mem_load_bypassable_i
+                              (ex_mem_data.load_hit_early || mem_result_valid),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -429,6 +440,9 @@ module myCPU(
         .redirect_i           (redirect_valid),
         .trap_flush_i         (trap_flush),
         .valid_i              (id_issue_valid),
+        .wb_wen_i             (wb_rd_wen),
+        .wb_rd_i              (wb_rd_addr),
+        .wb_wdata_i           (wb_rd_wdata),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
         .valid_o              (id_ex_valid),
@@ -440,6 +454,7 @@ module myCPU(
     // 执行（EX）
     // ============================================================
     ex1_stage u_ex1_stage (
+        .valid_i           (id_ex_valid),
         .data_i            (id_ex_data),
         .ctrl_i            (id_ex_ctrl),
 
@@ -449,12 +464,22 @@ module myCPU(
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
+        .fwd_ex_mem_result_valid_i(mem_result_valid),
+        // Cached DRAM and uncached MMIO loads share the EX/MEM dependency
+        // machinery, but their raw words come from different response muxes.
+        .fwd_ex_mem_load_rdata_i
+                              ((ex_mem_data.alu_result[31:18] == 14'h2004)
+                               ? mem_data.dram_rdata
+                               : mem_data.perip_rdata),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
-        .ex2_allowin_i     (ex2_allowin_to_ex1),
+        .early_load_hit_i  (early_dcache_probe_hit),
+        .early_load_rdata_i(early_dcache_probe_rdata),
+        .ex2_allowin_i     (ex2_allowin),
         .allowin_o         (ex1_allowin),
+        .result_valid_o    (ex1_result_valid),
 
         .data_o            (ex1_data),
         .ctrl_o            (ex1_ctrl)
@@ -463,10 +488,10 @@ module myCPU(
     ex1_ex2_reg u_ex1_ex2_reg (
         .clk           (cpu_clk),
         .rst           (cpu_rst),
-        .ex2_allowin_i (ex1_ex2_update_allowin),
+        .ex2_allowin_i (ex2_allowin),
         .redirect_i    (redirect_valid),
         .trap_flush_i  (trap_flush),
-        .valid_i       (id_ex_valid),
+        .valid_i       (ex1_result_valid),
 
         .data_i  (ex1_data),
         .ctrl_i  (ex1_ctrl),
@@ -479,6 +504,7 @@ module myCPU(
     ex2_stage u_ex2_stage (
         .clk           (cpu_clk),
         .rst           (cpu_rst),
+        .flush_i       (redirect_valid),
 
         .data_i        (ex1_ex2_data),
         .ctrl_i        (ex1_ex2_ctrl),
@@ -486,11 +512,10 @@ module myCPU(
 
         .csr_rdata_i   (csr_rdata_bypass),
         .csr_illegal_i (csr_illegal_raw),
-        .early_load_hit_i   (early_dcache_probe_hit),
-        .early_load_rdata_i (early_dcache_probe_rdata),
 
         .downstream_allowin_i (mem_allowin),
         .allowin_o     (ex2_allowin),
+        .result_valid_o(ex2_result_valid),
         .mul_stall_o   (mul_stall),
         .div_stall_o   (div_stall),
 
@@ -501,11 +526,11 @@ module myCPU(
     ex_mem_reg u_ex_mem_reg (
         .clk           (cpu_clk),
         .rst           (cpu_rst),
-        .ex2_allowin_i (ex_mem_update_allowin),
+        .ex2_allowin_i (mem_allowin),
         .redirect_i    (redirect_valid),
         .trap_flush_i  (trap_flush),
 
-        .valid_i   (ex1_ex2_valid),
+        .valid_i   (ex2_result_valid),
         .data_i    (ex_data),
         .ctrl_i    (ex_ctrl),
 
@@ -525,7 +550,8 @@ module myCPU(
         .rst             (cpu_rst),
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
-        .store_enable_i   (!mul_stall && !div_stall && !trap_kill_younger),
+        .store_enable_i   (!trap_kill_younger),
+        .downstream_ready_i(mem_wb_ready),
         .early_probe_valid_i (early_dcache_probe_valid),
         .early_probe_addr_i  (early_dcache_probe_addr),
         .early_probe_hit_o   (early_dcache_probe_hit),
@@ -534,6 +560,7 @@ module myCPU(
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
         .ctrl_o          (mem_ctrl),
+        .result_valid_o  (mem_result_valid),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
         .perip_wen_o     (mem_perip_wen),
@@ -558,21 +585,22 @@ module myCPU(
 
     assign perip_wen = mem_perip_wen;
 
-    // load/store 的有效地址在 EX2 使用 add 生成。提前探测只服务于可缓存
-    // DRAM load，且没有副作用；真正 miss 仍由 MEM 阶段 DCache 请求处理。
-    assign early_dcache_probe_addr = ex1_ex2_data.alu_a + ex1_ex2_data.alu_b;
-    assign early_dcache_probe_valid = ex1_ex2_valid && ex1_ex2_ctrl.load &&
+    // EX1 performs the tiny L0 lookup and registers the hit/data into EX1/EX2.
+    // The lookup never controls allowin, so it cannot recreate the old
+    // DCache-to-PC clock-enable path.  A miss is handled normally in MEM.
+    assign early_dcache_probe_addr = ex1_data.alu_a + ex1_data.alu_b;
+    assign early_dcache_probe_valid = ex1_result_valid && ex1_ctrl.load &&
                                       (early_dcache_probe_addr >= 32'h8010_0000) &&
                                       (early_dcache_probe_addr <  32'h8014_0000);
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
         .rst                         (cpu_rst),
-        .ex2_allowin_i               (mem_wb_update_allowin),
+        .ex2_allowin_i               (mem_wb_ready),
         .redirect_i                  (redirect_valid),
         .trap_flush_i                (trap_flush),
         .consume_i                   (commit_en),
-        .valid_i                     (ex_mem_valid),
+        .valid_i                     (mem_result_valid),
         .valid_o                     (mem_wb_valid),
         .commit_pending_o            (mem_wb_commit_pending),
         .data_i                      (mem_data),
@@ -636,11 +664,8 @@ module myCPU(
         .pred_target_o      (if_pred_target),
 
         .mem_pc_i           (ex_mem_data.pc),
-        .mem_is_branch_i    (ex_mem_valid &&
+        .mem_is_branch_i    (mem_result_fire &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                              !lsu_stall_w &&
-                              !mul_stall &&
-                              !div_stall &&
                               !trap_flush),
         .mem_is_jump_i      (ex_mem_ctrl.jump),
 
@@ -663,8 +688,9 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    assign pc_hold      = !id_allowin && !redirect_valid && !trap_flush;
-    assign if_id_hold   = !id_allowin && !redirect_valid && !trap_flush;
+    assign if_id_allowin = !if_id_valid || id_allowin;
+    assign pc_hold      = !if_id_allowin && !redirect_valid;
+    assign if_id_hold   = !if_id_allowin && !redirect_valid;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
@@ -757,10 +783,10 @@ module myCPU(
     logic [31:0] stat_prev_stride;
     logic        stat_prev_mem_was_load;
 
-    wire        stat_mem_event   = ex_mem_valid &&
+    wire        stat_mem_event   = mem_result_fire &&
                                    (ex_mem_ctrl.load || ex_mem_ctrl.store) &&
                                    !ex_mem_ctrl.exc_valid &&
-                                   !mem_stall_w;
+                                   !trap_flush;
     wire        stat_load_event  = stat_mem_event && ex_mem_ctrl.load;
     wire        stat_store_event = stat_mem_event && ex_mem_ctrl.store;
     wire [31:0] stat_mem_addr    = ex_mem_data.alu_result & 32'hffff_fffc;
@@ -859,7 +885,7 @@ module myCPU(
             );
 
             dcache_stat_step(
-                {7'b0, dcache_load_hit && !mul_stall && !div_stall},
+                {7'b0, dcache_load_hit},
                 {7'b0, dcache_load_miss},
                 {7'b0, dcache_store_hit},
                 {7'b0, dcache_store_miss},
@@ -870,11 +896,8 @@ module myCPU(
     end
 
     always_ff @(posedge cpu_clk) begin
-        if (ex_mem_valid &&
+        if (mem_result_fire &&
             (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-            !lsu_stall_w &&
-            !mul_stall &&
-            !div_stall &&
             !trap_flush) begin
             branch_stat_step(
                 ex_mem_data.pc,

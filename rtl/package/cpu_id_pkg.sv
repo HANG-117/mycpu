@@ -30,6 +30,8 @@ package cpu_id_pkg;
         logic        store;
         logic        branch;
         logic        rd_valid;
+        logic        uses_rs1;
+        logic        uses_rs2;
         logic        jump;
         logic        jump_base_rs1;
         logic        mem_unsigned;

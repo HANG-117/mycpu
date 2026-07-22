@@ -39,6 +39,11 @@ CFLAGS := \
 RUN_TIMEOUT ?= 30s
 CSR_MAX_CYCLES ?= 20000
 T08_MAX_CYCLES ?= 8000
+# GNU timeout is present on most Linux hosts but not on macOS.  Every test
+# already has a simulator cycle limit, so falling back to a direct invocation
+# remains bounded and makes the same regression target portable.
+TIMEOUT_BIN ?= $(shell command -v timeout 2>/dev/null)
+RUN_PREFIX = $(if $(TIMEOUT_BIN),$(TIMEOUT_BIN) $(RUN_TIMEOUT),)
 
 all: $(ELFS) $(DUMPS) $(BINS) $(HEXS)
 
@@ -98,7 +103,7 @@ run_all: all
 		echo "LOG: $${LOG}"; \
 		echo "MAX_CYCLES: $${MAX_CYCLES}"; \
 		echo "----------------------------------------"; \
-		timeout $(RUN_TIMEOUT) $(SIM) "$${ELF}" +hex_file="$${HEX}" +no_difftest +no_wave +max_cycles="$${MAX_CYCLES}" > "$${LOG}" 2>&1 || true; \
+		$(RUN_PREFIX) $(SIM) "$${ELF}" +hex_file="$${HEX}" +no_difftest +no_wave +trace +max_cycles="$${MAX_CYCLES}" > "$${LOG}" 2>&1 || true; \
 		if [ "$${T}" = "t08_forward_mux" ]; then \
 			VALUE=$$(grep -E "Write x10 = 0x[0-9a-fA-F]+" "$${LOG}" | tail -1 | sed -E 's/.*Write x10 = (0x[0-9a-fA-F]+).*/\1/'); \
 			PASS_VALUE="0x00000000"; \
@@ -142,7 +147,7 @@ run_t08:
 	@$(MAKE) one TEST=t08_forward_mux ARCH=$(ARCH) ABI=$(ABI) CROSS=$(CROSS)
 	@$(MAKE) -C .. sim
 	@mkdir -p $(LOG_DIR)
-	@timeout 10s $(SIM) out/t08_forward_mux.elf +hex_file=out/t08_forward_mux.hex +no_difftest +max_cycles=5000 > $(LOG_DIR)/t08_forward_mux.log 2>&1 || true
+	@$(RUN_PREFIX) $(SIM) out/t08_forward_mux.elf +hex_file=out/t08_forward_mux.hex +no_difftest +trace +max_cycles=5000 > $(LOG_DIR)/t08_forward_mux.log 2>&1 || true
 	@A0=$$(grep -m1 -E "Write x10 = 0x[0-9a-fA-F]+" $(LOG_DIR)/t08_forward_mux.log | sed -E 's/.*Write x10 = (0x[0-9a-fA-F]+).*/\1/'); \
 	{ \
 		echo "# t08_forward_mux Report"; \

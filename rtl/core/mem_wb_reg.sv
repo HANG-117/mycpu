@@ -6,8 +6,8 @@ module mem_wb_reg (
     input  wire        ex2_allowin_i,
     input  wire        redirect_i,
     input  wire        trap_flush_i,
-    // WB 已在本拍退休当前 token。即使上游 MEM 因 miss 停住，也必须
-    // 清除 valid，防止 CSR/寄存器堆在后续周期重复提交同一条指令。
+    // Kept for source compatibility.  In the elastic pipeline consume_i is
+    // also the downstream-ready indication for this one-entry WB buffer.
     input  wire        consume_i,
     
     // ==========================================
@@ -36,52 +36,57 @@ module mem_wb_reg (
     
     (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
     (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
-    logic consumed_q;
-    (* max_fanout = "32" *) logic mem_wb_update_en;
-    logic mem_wb_flush;
+    (* keep = "true", max_fanout = "32" *) logic metadata_update_en;
+    (* keep = "true", max_fanout = "32" *) logic result_update_en;
+    (* keep = "true", max_fanout = "32" *) logic control_update_en;
+    (* keep = "true", max_fanout = "16" *) logic shadow_update_en;
 
-    assign commit_pending_o = valid_o && !consumed_q;
-
-    // MEM/WB has a private CE. A branch redirect opens this bank, matching
-    // the old hold behavior, but only a trap flushes the older WB token.
-    always_comb begin
-        mem_wb_update_en = ex2_allowin_i;
-        mem_wb_flush     = trap_flush_i;
-
-        if (redirect_i)
-            mem_wb_update_en = 1'b1;
-        if (trap_flush_i)
-            mem_wb_update_en = 1'b1;
-    end
+    assign commit_pending_o = valid_o;
+    assign metadata_update_en = ex2_allowin_i;
+    assign result_update_en   = ex2_allowin_i;
+    assign control_update_en  = ex2_allowin_i;
+    assign shadow_update_en   = ex2_allowin_i;
 
     always_ff @(posedge clk) begin 
         if (rst) begin
             valid_o <= 1'b0;
-            consumed_q <= 1'b0;
         end else begin
-            // ------------------------------------------------
-            // 路径 A：数据包和控制包，只受本级 update enable 管控
-            // ------------------------------------------------
-            if (mem_wb_update_en) begin
-                data_o  <= data_i;
-                ctrl_o  <= ctrl_i;
-                shadow_mem_wb_rd <= data_i.rd;
-                shadow_mem_wb_rd_valid <= ctrl_i.rd_valid; // 只有当要写回寄存器时才有效
+            if (metadata_update_en) begin
+                data_o.pc       <= data_i.pc;
+                data_o.instr    <= data_i.instr;
+                data_o.rd       <= data_i.rd;
+                data_o.pc_plus4 <= data_i.pc_plus4;
+                data_o.next_pc  <= data_i.next_pc;
+                data_o.csr_addr <= data_i.csr_addr;
             end
-            
-            // ------------------------------------------------
-            // 路径 B：Valid 标签，flush 一票否决撕掉标签
-            // ------------------------------------------------
-            if (mem_wb_flush) begin
+
+            if (result_update_en) begin
+                data_o.alu_result  <= data_i.alu_result;
+                data_o.dram_rdata  <= data_i.dram_rdata;
+                data_o.perip_rdata <= data_i.perip_rdata;
+                data_o.mul_result  <= data_i.mul_result;
+                data_o.div_result  <= data_i.div_result;
+                data_o.mul_valid   <= data_i.mul_valid;
+                data_o.div_valid   <= data_i.div_valid;
+                data_o.csr_rdata   <= data_i.csr_rdata;
+                data_o.csr_wdata   <= data_i.csr_wdata;
+            end
+
+            if (control_update_en) begin
+                ctrl_o <= ctrl_i;
+            end
+
+            if (shadow_update_en) begin
+                shadow_mem_wb_rd <= data_i.rd;
+                shadow_mem_wb_rd_valid <= ctrl_i.rd_valid;
+            end
+
+            // Branch redirect keeps the resolving branch; a WB trap consumes
+            // the old token and kills the younger MEM result in this cycle.
+            if (trap_flush_i) begin
                 valid_o <= 1'b0;
-                consumed_q <= 1'b0;
-            end else if (mem_wb_update_en) begin
+            end else if (ex2_allowin_i) begin
                 valid_o <= valid_i;
-                consumed_q <= 1'b0;
-            end else if (consume_i) begin
-                // 保留 data/ctrl/valid，直到上游能送来下一包；EX1 仍可
-                // 从该已提交结果前递，但 WBU/CSR 不会再次写入。
-                consumed_q <= 1'b1;
             end
         end
     end

@@ -1,6 +1,7 @@
 module mul(
     input         clk,
     input         rst,
+    input         cancel_i,
     
     input         valid_i,
     input         ready_i,
@@ -55,7 +56,7 @@ module mul(
     // 时序逻辑：状态机与数据打拍
     // =========================================================================
     always @(posedge clk) begin
-        if (rst) begin
+        if (rst || cancel_i) begin
             state      <= S_IDLE;
             a_reg      <= 33'd0;
             b_reg      <= 33'd0;

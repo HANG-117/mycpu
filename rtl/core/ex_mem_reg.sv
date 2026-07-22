@@ -20,33 +20,19 @@ module ex_mem_reg(
 );
     (* max_fanout = "4" *) logic [4:0] shadow_ex_mem_rd;
     (* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
-    (* max_fanout = "32" *) logic      ex_mem_update_en;
     (* keep = "true", max_fanout = "16" *) logic metadata_update_en;
     (* keep = "true", max_fanout = "16" *) logic payload_update_en;
     (* keep = "true", max_fanout = "16" *) logic control_update_en;
     (* keep = "true", max_fanout = "16" *) logic shadow_update_en;
     (* keep = "true", max_fanout = "16" *) logic valid_update_en;
-    logic ex_mem_flush;
-
-    always_comb begin
-        ex_mem_update_en = ex2_allowin_i;
-        ex_mem_flush     = 1'b0;
-
-        if (redirect_i) begin
-            ex_mem_update_en = 1'b1;
-            ex_mem_flush     = 1'b1;
-        end
-        if (trap_flush_i) begin
-            ex_mem_update_en = 1'b1;
-            ex_mem_flush     = 1'b1;
-        end
-    end
-
-    assign metadata_update_en = ex_mem_update_en;
-    assign payload_update_en  = ex_mem_update_en;
-    assign control_update_en  = ex_mem_update_en;
-    assign shadow_update_en   = ex_mem_update_en;
-    assign valid_update_en    = ex_mem_update_en;
+    // Replicate the local ready into small register groups.  Keeping the
+    // aliases separate prevents a single several-hundred-load CE net after
+    // placement while preserving identical ready/valid semantics.
+    assign metadata_update_en = ex2_allowin_i;
+    assign payload_update_en  = ex2_allowin_i;
+    assign control_update_en  = ex2_allowin_i;
+    assign shadow_update_en   = ex2_allowin_i;
+    assign valid_update_en    = ex2_allowin_i;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -94,7 +80,7 @@ module ex_mem_reg(
                 shadow_ex_mem_rd_valid  <= ctrl_i.rd_valid;
             end
 
-            if (ex_mem_flush) begin
+            if (redirect_i || trap_flush_i) begin
                 valid_o <= 1'b0;
             end else if (valid_update_en) begin
                 valid_o <= valid_i;

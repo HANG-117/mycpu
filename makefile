@@ -103,7 +103,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
-        regression_coremark_difftest
+        regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -206,6 +206,8 @@ run_core_diff: sim prepare_dataset
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
 		+dataset_flat_mmio \
+		+v2_mode \
+		+v2_flat_mmio \
 		+quiet_commit \
 		+no_wave \
 		+max_cycles=$(DATASET_MAX_CYCLES) \
@@ -293,6 +295,7 @@ run_dataset: sim prepare_dataset
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
+		+v2_mode \
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
@@ -379,3 +382,13 @@ clean_dataset:
 	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
 	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
 	rm -rf $(DATASET_REPORT_DIR)
+
+# Official-v2 compatibility names.  Keep the established dataset targets as
+# the implementation so existing scripts and reports continue to work.
+run_v2: run_v2_core_diff
+
+run_v2_core_diff: run_core_diff
+
+run_v2_board_trace: run_dataset
+
+clean_v2: clean_dataset

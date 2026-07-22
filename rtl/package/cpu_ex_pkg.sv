@@ -11,6 +11,12 @@ package cpu_ex_pkg;
         logic [31:0] alu_a;
         logic [31:0] alu_b;
 
+        // The small L0 is looked up in EX1 and its result is registered here.
+        // EX2 may therefore forward a hit without putting a cache signal on the
+        // pipeline ready chain.
+        logic        load_hit_early;
+        logic [31:0] load_rdata_early;
+
         logic [31:0] pc_plus4;
         logic [31:0] branch_target;
         logic [31:0] pred_target;

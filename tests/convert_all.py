@@ -76,7 +76,9 @@ def main():
         # ---------------------------------------------------------
         irom_objcopy_cmd = [
             "riscv64-unknown-elf-objcopy",
+            "--only-section=.text.init",
             "--only-section=.text",
+            "--only-section=.text.*",
             "-O", "binary",
             str(elf_file),
             str(irom_bin_file)

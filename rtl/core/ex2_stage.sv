@@ -4,6 +4,7 @@ import cpu_csr_pkg::*;
 module ex2_stage(
     input  logic clk,
     input  logic rst,
+    input  logic flush_i,
 
     input  ex1_ex2_data_t data_i,
     input  ex1_ex2_ctrl_t ctrl_i,
@@ -13,10 +14,6 @@ module ex2_stage(
     input  logic [31:0] csr_rdata_i,
     input  logic        csr_illegal_i,
 
-    // 来自 DCache 的只读提前探测，仅对当前 load 的 cache hit 有效。
-    input  logic        early_load_hit_i,
-    input  logic [31:0] early_load_rdata_i,
-
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
@@ -24,6 +21,7 @@ module ex2_stage(
     // 消费握手，避免结果尚未被寄存就离开 DONE。
     input  logic downstream_allowin_i,
     output logic allowin_o,
+    output logic result_valid_o,
     output logic mul_stall_o,
     output logic div_stall_o
 );
@@ -74,6 +72,7 @@ module ex2_stage(
     mul u_mul(
         .clk         (clk),
         .rst         (rst),
+        .cancel_i    (flush_i),
         .valid_i     (mul_valid_in),
         .ready_i     (downstream_allowin_i),
         .rs1_val_i   (data_i.rs1_val),
@@ -108,6 +107,7 @@ module ex2_stage(
     div u_div(
         .clk        (clk),
         .rst        (rst),
+        .cancel_i   (flush_i),
         .valid_i    (div_valid_in),
         .ready_i    (downstream_allowin_i),
         .dividend_i (data_i.rs1_val),
@@ -122,7 +122,12 @@ module ex2_stage(
 
     assign div_stall_o = !div_valid_out &&
                          (div_valid_in || div_busy);
-    assign allowin_o   = downstream_allowin_i && !mul_stall_o && !div_stall_o;
+    assign result_valid_o = valid_i &&
+                            (!ctrl_i.mul || mul_valid_out) &&
+                            (!ctrl_i.div || div_valid_out);
+    // The EX1/EX2 token can be replaced when it is empty, or when its result
+    // is accepted by the independent EX/MEM buffer.
+    assign allowin_o = !valid_i || (result_valid_o && downstream_allowin_i);
 
 
     // ============================================================
@@ -203,8 +208,8 @@ module ex2_stage(
     assign data_o.alu_result    = alu_result;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
-    assign data_o.load_hit_early   = valid_i && ctrl_i.load && early_load_hit_i;
-    assign data_o.load_rdata_early = early_load_rdata_i;
+    assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
+    assign data_o.load_rdata_early = data_i.load_rdata_early;
     assign data_o.pc_plus4      = data_i.pc_plus4;
 
     assign data_o.actual_taken  = ex_actual_taken;

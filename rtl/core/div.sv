@@ -3,6 +3,7 @@
 module div(
     input         clk,
     input         rst,
+    input         cancel_i,
     input         valid_i,
     input         ready_i,
     input  [31:0] dividend_i,   // 被除数 rs1
@@ -66,7 +67,7 @@ module div(
     assign trial_rem = acc_shift[63:32];
 
     always_ff @(posedge clk) begin
-        if (rst) begin
+        if (rst || cancel_i) begin
             state          <= IDLE;
             iter_cnt       <= 5'h0;
             acc            <= 64'h0;

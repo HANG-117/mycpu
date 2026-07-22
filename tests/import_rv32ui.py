@@ -239,9 +239,16 @@ def main():
         directory.mkdir(parents=True, exist_ok=True)
 
     out_dirs = (elf_dir, hex_dir, dram_hex_dir, dump_dir)
-    imported = import_prebuilt(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs)
-    if imported == 0:
+    # Prefer rebuilding from source with this project's linker map.  The
+    # upstream prebuilt ELFs place writable data at 0x8000_2000, while myCPU's
+    # DRAM window starts at 0x8010_0000; importing those binaries produces
+    # apparently valid tests whose loads silently read the peripheral bus.
+    # Keep prebuilt import only as a fallback for source-less installations.
+    rv32ui_sources = isa_dir / "rv32ui"
+    if rv32ui_sources.exists() and any(rv32ui_sources.glob("*.S")):
         imported = compile_sources(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs)
+    else:
+        imported = import_prebuilt(repo_root, isa_dir, tool_prefix, bin2hex_script, out_dirs)
 
     print(f"Imported {imported} rv32ui-p tests into tests/elf, tests/hex, tests/hex_ram, and tests/dump.")
     return 0

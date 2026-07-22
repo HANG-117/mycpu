@@ -80,7 +80,10 @@ module perip_bridge(
     integer dataset_init_i;
 
     initial begin
-        dataset_flat_mmio_en = $test$plusargs("dataset_flat_mmio");
+        // v2_flat_mmio is the canonical switch.  dataset_flat_mmio remains an
+        // input-compatible alias for reports/scripts created on this branch.
+        dataset_flat_mmio_en = $test$plusargs("v2_flat_mmio") ||
+                               $test$plusargs("dataset_flat_mmio");
 
         for (dataset_init_i = 0; dataset_init_i < 1024; dataset_init_i = dataset_init_i + 1) begin
             dataset_flat_mmio_mem[dataset_init_i] = 32'd0;

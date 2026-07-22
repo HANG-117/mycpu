@@ -5,6 +5,9 @@ module id_ex_reg import cpu_id_pkg::*;(
     input logic redirect_i,
     input logic trap_flush_i,
     input logic valid_i,
+    input logic wb_wen_i,
+    input logic [4:0] wb_rd_i,
+    input logic [31:0] wb_wdata_i,
 
     input id_ex_data_t id_data_i,
     input id_ex_ctrl_t id_ctrl_i,
@@ -13,44 +16,44 @@ module id_ex_reg import cpu_id_pkg::*;(
     output id_ex_data_t id_ex_data_o,
     output id_ex_ctrl_t id_ex_ctrl_o
 );
-    (* max_fanout = "32" *) logic id_ex_update_en;
-    logic id_ex_flush;
-
-    // ID/EX owns this enable. Only raw handshake/redirect causes cross the
-    // module boundary; the high-fanout register CE stays local to this bank.
-    always_comb begin
-        id_ex_update_en = ex1_allowin_i;
-        id_ex_flush     = 1'b0;
-
-        if (redirect_i) begin
-            id_ex_update_en = 1'b1;
-            id_ex_flush     = 1'b1;
-        end
-        if (trap_flush_i) begin
-            id_ex_update_en = 1'b1;
-            id_ex_flush     = 1'b1;
-        end
-    end
-
     always_ff @(posedge clk) begin
         if(rst) begin
             valid_o <= 1'b0;
         end else begin
-            // ------------------------------------------------
-            // 路径 A：数据包和控制包，只受本级 update enable 管控
-            // ------------------------------------------------
-            if(id_ex_update_en) begin
+            // Standard one-entry ready/valid buffer.  A redirect kills the
+            // younger token already resident in this bank; otherwise the bank
+            // changes only when its downstream is ready to consume it.
+            if (redirect_i || trap_flush_i) begin
+                valid_o <= 1'b0;
+            end else if (ex1_allowin_i) begin
+                valid_o <= valid_i;
+            end
+
+            // The payload may be overwritten whenever the bank is ready;
+            // valid_o alone says whether that payload is architectural.  Do
+            // not fold valid_i into the wide register CE, otherwise the ID
+            // hazard cone becomes a high-fanout clock-enable path again.
+            if (ex1_allowin_i) begin
                 id_ex_data_o <= id_data_i;
                 id_ex_ctrl_o <= id_ctrl_i;
-            end
-            
-            // ------------------------------------------------
-            // 路径 B：Valid 标签，flush 一票否决撕掉标签
-            // ------------------------------------------------
-            if(id_ex_flush) begin
-                valid_o <= 1'b0;
-            end else if(id_ex_update_en) begin
-                valid_o <= valid_i;
+
+                // The register file writes on this same edge, so its
+                // asynchronous ID read may still contain the old value.
+                if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
+                    (wb_rd_i == id_data_i.rs1))
+                    id_ex_data_o.rs1_val <= wb_wdata_i;
+                if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
+                    (wb_rd_i == id_data_i.rs2))
+                    id_ex_data_o.rs2_val <= wb_wdata_i;
+            end else if (!ex1_allowin_i && valid_o && wb_wen_i &&
+                         (wb_rd_i != 5'd0)) begin
+                // Elastic buffering can keep this token resident after its
+                // producer has left all forwarding stages.  Refresh captured
+                // operands from architectural writeback while it waits.
+                if (wb_rd_i == id_ex_data_o.rs1)
+                    id_ex_data_o.rs1_val <= wb_wdata_i;
+                if (wb_rd_i == id_ex_data_o.rs2)
+                    id_ex_data_o.rs2_val <= wb_wdata_i;
             end
         end
     end

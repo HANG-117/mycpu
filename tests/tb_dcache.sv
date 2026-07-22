@@ -175,6 +175,9 @@ module tb_dcache;
         backend_write_count = 0;
         @(negedge clk);
         rst = 1'b0;
+        // Reset restarts the 256-entry valid-bit sweep.  Do not charge that
+        // deterministic initialization latency to an individual cache request.
+        while (busy) @(negedge clk);
 
         do_load(BASE,          32'h1122_3344); // cold miss
         do_load(BASE + 32'd4,  32'h5566_7788); // same-line hit

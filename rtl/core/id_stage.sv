@@ -21,9 +21,17 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [4:0]  ex1_ex2_rd_i,
     input  logic        ex1_ex2_rd_valid_i,
     input  logic        ex1_ex2_load_i,
-    // 当前 EX2 load 的 DCache 提前探测命中。命中数据会在本拍锁存到
-    // EX/MEM，允许消费者下一拍进入 EX1 并从寄存结果前递。
+    input  logic        ex1_ex2_mul_i,
+    input  logic        ex1_ex2_div_i,
+    input  logic        ex1_ex2_csr_i,
+    // 当前 EX2 的长延迟结果能否随握手进入 EX/MEM。Load 命中也先在
+    // EX/MEM 锁存，避免 DCache probe 组合反馈到前端 ready/CE。
     input  logic        ex1_ex2_load_bypassable_i,
+    input  logic        ex_mem_valid_i,
+    input  logic [4:0]  ex_mem_rd_i,
+    input  logic        ex_mem_rd_valid_i,
+    input  logic        ex_mem_load_i,
+    input  logic        ex_mem_load_bypassable_i,
 
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o,
@@ -80,7 +88,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_uses_rs1;
     logic        dec_uses_rs2;
     logic        dep_id_ex;
-    logic        dep_ex1_ex2_load;
+    logic        dep_ex1_ex2_late;
+    logic        dep_ex_mem_load;
     logic [4:0]  rs1;
     logic [4:0]  rs2;
 
@@ -92,11 +101,18 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
                     (id_ex_rd_i != 5'd0) &&
                     ((dec_uses_rs1 && (id_ex_rd_i == rs1)) ||
                      (dec_uses_rs2 && (id_ex_rd_i == rs2)));
-        dep_ex1_ex2_load = if_id_valid_i && ex1_ex2_valid_i &&
-                            ex1_ex2_rd_valid_i && ex1_ex2_load_i &&
+        dep_ex1_ex2_late = if_id_valid_i && ex1_ex2_valid_i &&
+                            ex1_ex2_rd_valid_i &&
+                            (ex1_ex2_load_i || ex1_ex2_mul_i ||
+                             ex1_ex2_div_i || ex1_ex2_csr_i) &&
                             (ex1_ex2_rd_i != 5'd0) &&
                             ((dec_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
                              (dec_uses_rs2 && (ex1_ex2_rd_i == rs2)));
+        dep_ex_mem_load = if_id_valid_i && ex_mem_valid_i &&
+                          ex_mem_rd_valid_i && ex_mem_load_i &&
+                          (ex_mem_rd_i != 5'd0) &&
+                          ((dec_uses_rs1 && (ex_mem_rd_i == rs1)) ||
+                           (dec_uses_rs2 && (ex_mem_rd_i == rs2)));
     end
 
     assign raw_stall_load_o = dep_id_ex && id_ex_load_i;
@@ -105,16 +121,22 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign raw_stall_csr_o  = dep_id_ex && !id_ex_load_i && !id_ex_mul_i && !id_ex_div_i && id_ex_csr_i;
     assign raw_stall_other_o = dep_id_ex && !id_ex_load_i && !id_ex_mul_i &&
                                !id_ex_div_i && !id_ex_csr_i;
-    assign raw_stall_o = raw_stall_load_o || raw_stall_mul_o ||
+    // A load consumer enters ID/EX speculatively.  EX1 either forwards the
+    // registered L0 hit from EX2 or holds its own one-entry bank until MEM has
+    // the result.  Only non-load late producers still need an ID bubble.
+    assign raw_stall_o = raw_stall_mul_o ||
                          raw_stall_div_o || raw_stall_csr_o;
-    // 只有提前探测命中的 DRAM load 能在下一拍从 EX/MEM 寄存结果前递。
-    // miss、IROM 和 MMIO load 保持等待，避免错误消费尚未返回的数据。
-    assign raw_stall_ex1_ex2_load_o = dep_ex1_ex2_load &&
-                                       !ex1_ex2_load_bypassable_i;
+    // Load 至少等待到 EX/MEM 的命中位/返回有效位已经寄存；MUL/DIV/CSR
+    // 则在结果有效且 EX2 完成相邻级握手时即可解除相关。
+    assign raw_stall_ex1_ex2_load_o =
+                          (dep_ex1_ex2_late && !ex1_ex2_load_i &&
+                           !ex1_ex2_load_bypassable_i);
     assign allowin_o     = ex1_ready_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
+                           (!dep_ex1_ex2_late || ex1_ex2_load_i ||
+                            ex1_ex2_load_bypassable_i);
     assign issue_valid_o = if_id_valid_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_load || ex1_ex2_load_bypassable_i);
+                           (!dep_ex1_ex2_late || ex1_ex2_load_i ||
+                            ex1_ex2_load_bypassable_i);
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),
@@ -200,6 +222,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.store           = dec_store;
         id_ctrl_o.branch          = dec_branch;
         id_ctrl_o.rd_valid        = dec_rd_valid;
+        id_ctrl_o.uses_rs1        = dec_uses_rs1;
+        id_ctrl_o.uses_rs2        = dec_uses_rs2;
         id_ctrl_o.jump            = dec_jump;
         id_ctrl_o.jump_base_rs1   = dec_jump_base_rs1;
 

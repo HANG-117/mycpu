@@ -8,6 +8,7 @@ module mem_stage (
     input  logic       ex_mem_valid_i,
     input  logic       request_enable_i,
     input  logic       store_enable_i,
+    input  logic       downstream_ready_i,
 
     // 当前 EX2 指令的只读提前探测。命中时结果将在 EX/MEM 锁存。
     input  logic       early_probe_valid_i,
@@ -20,6 +21,7 @@ module mem_stage (
  
     output mem_wb_data_t data_o,
     output mem_wb_ctrl_t ctrl_o,
+    output logic         result_valid_o,
 
     output wire [31:0] perip_addr_o,
     output reg  [31:0] perip_wdata_o,
@@ -53,6 +55,13 @@ module mem_stage (
     logic dcache_rsp_valid;
     logic [31:0] dcache_rsp_rdata;
     logic early_load_hit;
+    logic cached_load;
+    logic cached_store;
+    logic active_cached_load;
+    logic active_cached_store;
+    logic memory_token_killed;
+    logic mem_operation_complete;
+    logic mem_result_fire;
 
     wire [1:0] addr_offset = data_i.alu_result[1:0];
 
@@ -63,22 +72,47 @@ module mem_stage (
     assign dram_hit = (perip_addr_o[31:18] == DRAM_ADDR_START[31:18]);
     assign early_load_hit = ex_mem_valid_i && ctrl_i.load &&
                             data_i.load_hit_early;
+    assign cached_load  = ctrl_i.load  && dram_hit;
+    assign cached_store = ctrl_i.store && dram_hit;
+    assign active_cached_load = cached_load && !ctrl_i.exc_valid &&
+                                request_enable_i;
+    assign active_cached_store = cached_store && !ctrl_i.exc_valid &&
+                                 store_enable_i;
+    assign memory_token_killed = (ctrl_i.load && !request_enable_i) ||
+                                 (ctrl_i.store && !store_enable_i);
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
                                (ctrl_i.store && store_enable_i)) &&
                               dram_hit && !early_load_hit;
 
-    assign mem_stall_o = dcache_req_valid &&
-                         (ctrl_i.store ? !dcache_req_ready : !dcache_rsp_valid);
-    assign allowin_o = !mem_stall_o;
+    always_comb begin
+        mem_operation_complete = 1'b1;
+        if (active_cached_load && !early_load_hit)
+            mem_operation_complete = dcache_rsp_valid;
+        else if (active_cached_store)
+            mem_operation_complete = dcache_req_ready;
+    end
+
+    // A killed younger memory token must not become a WB result.  The
+    // simultaneous trap flush clears EX/MEM, while keeping this path free of
+    // request side effects and free of feedback into the older WB decision.
+    assign result_valid_o = ex_mem_valid_i &&
+                            !memory_token_killed &&
+                            mem_operation_complete;
+    assign mem_result_fire = result_valid_o && downstream_ready_i;
+    assign mem_stall_o = ex_mem_valid_i && !memory_token_killed &&
+                         (active_cached_load || active_cached_store) &&
+                         !mem_operation_complete;
+    assign allowin_o = !ex_mem_valid_i || memory_token_killed ||
+                       mem_result_fire;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.
     assign perip_wen_o = ctrl_i.store &&
                          ex_mem_valid_i &&
                          store_enable_i &&
-                         !ctrl_i.exc_valid &&
+                         !ctrl_i.exc_valid && downstream_ready_i &&
                          !dram_hit;
 
     always_comb begin
@@ -149,7 +183,7 @@ module mem_stage (
         .cpu_req_write_i    (ctrl_i.store),
         .cpu_req_wdata_i    (perip_wdata_o),
         .cpu_req_be_i       (perip_wea_o),
-        .cpu_rsp_ready_i    (store_enable_i),
+        .cpu_rsp_ready_i    (downstream_ready_i),
         .cpu_req_ready_o    (dcache_req_ready),
         .cpu_rsp_valid_o    (dcache_rsp_valid),
         .cpu_rsp_rdata_o    (dcache_rsp_rdata),
@@ -219,7 +253,8 @@ module mem_stage (
                 mmio_load_pending <= 1'b0;
             end
 
-            if (ctrl_i.load && ex_mem_valid_i && !ctrl_i.exc_valid && perip_addr_o[31:12] == 20'h80200) begin
+            if (mem_result_fire && ctrl_i.load && !ctrl_i.exc_valid &&
+                perip_addr_o[31:12] == 20'h80200) begin
                 mmio_load_pending <= 1'b1;
                 mmio_load_pc       <= data_i.pc;
                 mmio_load_inst     <= data_i.instr;
