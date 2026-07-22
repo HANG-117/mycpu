@@ -22,6 +22,11 @@ module ex1_stage(
 
     input  logic         early_load_hit_i,
     input  logic [31:0]  early_load_rdata_i,
+    input  logic         early_load_probe_safe_i,
+    input  logic         early_store_valid_i,
+    input  logic [31:0]  early_store_addr_i,
+    input  logic [31:0]  early_store_wdata_i,
+    input  logic [3:0]   early_store_be_i,
 
     // EX1 没有内部多周期资源，能否接收新指令完全由 EX2 的握手决定。
     input  logic         ex2_allowin_i,
@@ -46,6 +51,7 @@ module ex1_stage(
     logic [31:0] early_load_effective_addr;
     logic [31:0] early_load_forward_data;
     logic        early_load_forward_hit;
+    logic        ex_mem_store_same_word;
     logic [31:0] ex2_store_wdata;
     logic [3:0]  ex2_store_be;
     logic        ex2_store_same_word;
@@ -151,11 +157,15 @@ module ex1_stage(
                                                fwd_ex2_ctrl_i.mem_size,
                                                fwd_ex2_ctrl_i.mem_unsigned);
 
-    // With the L0 lookup moved into EX1, the immediately preceding store is
-    // still in EX2 and has not updated L0 yet.  Overlay its bytes locally.  A
-    // full-word store is itself a complete forwarding source even on an L0
-    // miss; a partial store requires the untouched bytes from an L0 hit.
-    assign early_load_effective_addr = alu_a + alu_b;
+    // With the L0 lookup moved into EX1, stores in EX2 or EX/MEM may not have
+    // updated L0 yet.  Overlay their bytes locally, oldest first.  A full-word
+    // store is itself a complete forwarding source even on an L0 miss; a
+    // partial store requires the untouched bytes from an earlier hit/source.
+    // This address intentionally uses only ID/EX-resident operands.  The top
+    // level deasserts early_load_probe_safe_i whenever rs1 still needs EX2 or
+    // EX/MEM forwarding.  Keeping the forwarded alu_a out of this expression
+    // breaks the former 19-level EX/MEM -> L0 -> EX1/EX2 timing path.
+    assign early_load_effective_addr = data_i.rs1_val + data_i.imm;
     always_comb begin
         unique case (fwd_ex2_ctrl_i.mem_size)
             2'b00: begin
@@ -172,17 +182,30 @@ module ex1_stage(
             end
         endcase
 
-        ex2_store_same_word = valid_i && ctrl_i.load &&
+        ex_mem_store_same_word = early_load_probe_safe_i &&
+                                 valid_i && ctrl_i.load &&
+                                 early_store_valid_i &&
+                                 (early_store_addr_i[17:2] ==
+                                  early_load_effective_addr[17:2]);
+        ex2_store_same_word = early_load_probe_safe_i &&
+                              valid_i && ctrl_i.load &&
                               fwd_ex2_valid_i && fwd_ex2_ctrl_i.store &&
                               !fwd_ex2_ctrl_i.exc_valid &&
-                              (fwd_ex2_data_i.alu_result[31:2] ==
-                               early_load_effective_addr[31:2]);
+                              (fwd_ex2_data_i.alu_result[17:2] ==
+                               early_load_effective_addr[17:2]);
         early_load_forward_hit = early_load_hit_i;
         early_load_forward_data = early_load_rdata_i;
-        if (ex2_store_same_word &&
-            (early_load_hit_i || ex2_store_be == 4'b1111)) begin
+        if (ex_mem_store_same_word &&
+            (early_load_forward_hit || early_store_be_i == 4'b1111)) begin
             early_load_forward_hit = 1'b1;
-            early_load_forward_data = apply_be(early_load_rdata_i,
+            early_load_forward_data = apply_be(early_load_forward_data,
+                                                early_store_wdata_i,
+                                                early_store_be_i);
+        end
+        if (ex2_store_same_word &&
+            (early_load_forward_hit || ex2_store_be == 4'b1111)) begin
+            early_load_forward_hit = 1'b1;
+            early_load_forward_data = apply_be(early_load_forward_data,
                                                 ex2_store_wdata,
                                                 ex2_store_be);
         end
@@ -347,8 +370,12 @@ module ex1_stage(
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
     assign data_o.alu_b         = alu_b;
-    assign data_o.load_hit_early = valid_i && ctrl_i.load && early_load_forward_hit;
-    assign data_o.load_rdata_early = early_load_forward_data;
+    assign data_o.load_hit_early = early_load_probe_safe_i &&
+                                   valid_i && ctrl_i.load &&
+                                   early_load_forward_hit;
+    assign data_o.load_rdata_early = early_load_probe_safe_i
+                                   ? early_load_forward_data : 32'd0;
+
 
     assign data_o.pc_plus4      = data_i.pc_plus4;
     assign data_o.branch_target = data_i.branch_target;

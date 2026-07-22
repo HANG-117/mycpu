@@ -60,10 +60,11 @@ module dcache (
     // stores and is filled by both main-cache hits and refills.
     // 64 entries map directly to RAM64 primitives: one LUTRAM level, while
     // retaining far less address fanout than the 4 KiB main-cache early port.
-    // XOR indexing avoids the common conflict between similarly aligned stack
-    // and array regions.  The full word address is retained as the tag.
+    // A small XOR hash prevents similarly aligned stack/array regions from
+    // evicting one another.  The ten-bit tag includes every high bit used by
+    // the hash, so tag+index still uniquely identify address bits [17:2].
     logic [63:0] l0_valid_q;
-    (* ram_style = "distributed" *) logic [15:0] l0_tag  [0:63];
+    (* ram_style = "distributed" *) logic [9:0]  l0_tag  [0:63];
     (* ram_style = "distributed" *) logic [31:0] l0_data [0:63];
 
     // Keep every byte lane as an independent 256x8 asynchronous-read RAM.
@@ -100,7 +101,7 @@ module dcache (
                                                    probe_addr_i[7:2] ^ probe_addr_i[13:8];
     (* keep = "true", max_fanout = "24" *) wire [5:0] probe_l0_data_index =
                                                    probe_addr_i[7:2] ^ probe_addr_i[13:8];
-    wire [15:0] probe_l0_tag   = probe_addr_i[17:2];
+    wire [9:0] probe_l0_tag   = probe_addr_i[17:8];
     wire        probe_l0_hit   = l0_valid_q[probe_l0_tag_index] &&
                                  (l0_tag[probe_l0_tag_index] == probe_l0_tag);
     wire [31:0] data_word0 = {data_w0_b3[cpu_w0_index], data_w0_b2[cpu_w0_index],
@@ -156,17 +157,7 @@ module dcache (
         // Avoiding a cross-stage address comparator also keeps this path to
         // one tiny RAM read plus its local tag compare.
         probe_hit_o   = probe_valid_i && probe_l0_hit;
-        probe_rdata_o = l0_data[probe_l0_data_index];
-
-        // Store-to-load forwarding is confined to the EX2 -> EX/MEM payload
-        // path.  It cannot affect any ready/valid decision, so the exact-word
-        // overlay recovers the common stack/store-load case without restoring
-        // the old DCache -> front-end CE timing arc.
-        if (cpu_req_valid_i && cpu_req_write_i &&
-            (cpu_req_addr_i[17:2] == probe_addr_i[17:2])) begin
-            probe_rdata_o = apply_be(probe_rdata_o,
-                                     cpu_req_wdata_i, cpu_req_be_i);
-        end
+        probe_rdata_o = probe_valid_i ? l0_data[probe_l0_data_index] : 32'd0;
     end
 
     logic [31:0] miss_addr_q;
@@ -408,26 +399,23 @@ module dcache (
         end else if (store_fire) begin
             if (l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] &&
                 (l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] ==
-                 cpu_req_addr_i[17:2])) begin
+                 cpu_req_addr_i[17:8])) begin
                 l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
                     apply_be(l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]],
                              cpu_req_wdata_i, cpu_req_be_i);
             end else if (cpu_req_be_i == 4'b1111) begin
-                l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
-                    cpu_req_addr_i[17:2];
-                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
-                    cpu_req_wdata_i;
+                l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_addr_i[17:8];
+                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_wdata_i;
                 l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
             end else begin
                 l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b0;
             end
         end else if (load_hit_req) begin
-            l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
-                cpu_req_addr_i[17:2];
+            l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_addr_i[17:8];
             l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_hit_data;
             l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
         end else if (state_q == S_REFILL_COMMIT) begin
-            l0_tag[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_addr_q[17:2];
+            l0_tag[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_addr_q[17:8];
             l0_data[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_word_data_q;
             l0_valid_q[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= 1'b1;
         end
