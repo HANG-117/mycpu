@@ -4,6 +4,11 @@ module dcache (
 
     input  logic        cpu_req_valid_i,
     input  logic [31:0] cpu_req_addr_i,
+    input  logic [7:0]  cpu_req_index_i,
+    input  logic [5:0]  cpu_req_tag_i,
+    input  logic [1:0]  cpu_req_word_i,
+    input  logic [5:0]  cpu_req_l0_index_i,
+    input  logic [9:0]  cpu_req_l0_tag_i,
     input  logic        cpu_req_write_i,
     input  logic [31:0] cpu_req_wdata_i,
     input  logic [3:0]  cpu_req_be_i,
@@ -87,13 +92,13 @@ module dcache (
     (* ram_style = "distributed" *) logic [7:0] data_w3_b2 [0:255];
     (* ram_style = "distributed" *) logic [7:0] data_w3_b3 [0:255];
 
-    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_meta_index = cpu_req_addr_i[11:4];
-    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w0_index   = cpu_req_addr_i[11:4];
-    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w1_index   = cpu_req_addr_i[11:4];
-    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w2_index   = cpu_req_addr_i[11:4];
-    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w3_index   = cpu_req_addr_i[11:4];
-    wire [5:0] cpu_tag   = cpu_req_addr_i[17:12];
-    wire [1:0] cpu_word  = cpu_req_addr_i[3:2];
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_meta_index = cpu_req_index_i;
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w0_index   = cpu_req_index_i;
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w1_index   = cpu_req_index_i;
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w2_index   = cpu_req_index_i;
+    (* keep = "true", max_fanout = "32" *) wire [7:0] cpu_w3_index   = cpu_req_index_i;
+    wire [5:0] cpu_tag   = cpu_req_tag_i;
+    wire [1:0] cpu_word  = cpu_req_word_i;
     wire       cpu_hit   = !cache_init_busy_q && valid_mem[cpu_meta_index] &&
                             (tag_mem[cpu_meta_index] == cpu_tag);
 
@@ -397,23 +402,17 @@ module dcache (
         if (rst) begin
             l0_valid_q <= 64'b0;
         end else if (store_fire) begin
-            if (l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] &&
-                (l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] ==
-                 cpu_req_addr_i[17:8])) begin
-                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <=
-                    apply_be(l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]],
-                             cpu_req_wdata_i, cpu_req_be_i);
-            end else if (cpu_req_be_i == 4'b1111) begin
-                l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_addr_i[17:8];
-                l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_wdata_i;
-                l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
+            if (cpu_req_be_i == 4'b1111) begin
+                l0_tag[cpu_req_l0_index_i] <= cpu_req_l0_tag_i;
+                l0_data[cpu_req_l0_index_i] <= cpu_req_wdata_i;
+                l0_valid_q[cpu_req_l0_index_i] <= 1'b1;
             end else begin
-                l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b0;
+                l0_valid_q[cpu_req_l0_index_i] <= 1'b0;
             end
         end else if (load_hit_req) begin
-            l0_tag[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_req_addr_i[17:8];
-            l0_data[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= cpu_hit_data;
-            l0_valid_q[cpu_req_addr_i[7:2] ^ cpu_req_addr_i[13:8]] <= 1'b1;
+            l0_tag[cpu_req_l0_index_i] <= cpu_req_l0_tag_i;
+            l0_data[cpu_req_l0_index_i] <= cpu_hit_data;
+            l0_valid_q[cpu_req_l0_index_i] <= 1'b1;
         end else if (state_q == S_REFILL_COMMIT) begin
             l0_tag[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_addr_q[17:8];
             l0_data[miss_addr_q[7:2] ^ miss_addr_q[13:8]] <= miss_word_data_q;

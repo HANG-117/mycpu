@@ -258,6 +258,12 @@ module ex2_stage(
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
     assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
+    assign data_o.addr_offset = lsu_addr_fast[1:0];
+    assign data_o.dcache_index = lsu_addr_fast[11:4];
+    assign data_o.dcache_tag = lsu_addr_fast[17:12];
+    assign data_o.dcache_word = lsu_addr_fast[3:2];
+    assign data_o.l0_index = lsu_addr_fast[7:2] ^ lsu_addr_fast[13:8];
+    assign data_o.l0_tag = lsu_addr_fast[17:8];
     assign data_o.pc_plus4      = data_i.pc_plus4;
 
     always_comb begin

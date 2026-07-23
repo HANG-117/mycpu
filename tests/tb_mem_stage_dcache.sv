@@ -79,11 +79,24 @@ module tb_mem_stage_dcache;
         .rsp_rdata_o(dram_rsp_rdata)
     );
 
+    task automatic set_addr_sideband(input logic [31:0] addr);
+        begin
+            data_i.alu_result   = addr;
+            data_i.addr_offset  = addr[1:0];
+            data_i.dcache_index = addr[11:4];
+            data_i.dcache_tag   = addr[17:12];
+            data_i.dcache_word  = addr[3:2];
+            data_i.l0_index     = addr[7:2] ^ addr[13:8];
+            data_i.l0_tag       = addr[17:8];
+            data_i.is_dram      = (addr[31:18] == 14'h2004);
+        end
+    endtask
+
     task automatic start_load(input logic [31:0] addr);
         begin
             data_i = '0;
             ctrl_i = '0;
-            data_i.alu_result = addr;
+            set_addr_sideband(addr);
             ctrl_i.load = 1'b1;
             ctrl_i.rd_valid = 1'b1;
             ctrl_i.wb_sel = 3'b001;
@@ -128,7 +141,7 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         data_i = '0;
         ctrl_i = '0;
-        data_i.alu_result = 32'h8020_0040;
+        set_addr_sideband(32'h8020_0040);
         data_i.rs2_val = 32'hffff_ffff;
         ctrl_i.store = 1'b1;
         ctrl_i.mem_size = 2'b10;
@@ -164,7 +177,7 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         data_i = '0;
         ctrl_i = '0;
-        data_i.alu_result = BASE;
+        set_addr_sideband(BASE);
         data_i.rs2_val = 32'ha5a5_5a5a;
         ctrl_i.store = 1'b1;
         ctrl_i.mem_size = 2'b10;

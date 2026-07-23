@@ -44,6 +44,10 @@ module student_top#(
     logic        irq_timer;
     logic        irq_ext;
     logic [31:0] bridge_virtual_led;
+    (* ASYNC_REG = "TRUE" *) logic [63:0] virtual_sw_cpu_d1;
+    (* ASYNC_REG = "TRUE" *) logic [63:0] virtual_sw_cpu_d2;
+    (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d1;
+    (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d2;
     logic [31:0] pc_curr;
     logic [31:0] inst;
 
@@ -74,6 +78,20 @@ module student_top#(
     always_ff @(posedge w_cpu_clk) begin
         rst_sync_d1  <= w_clk_rst;
         safe_cpu_rst <= rst_sync_d1;
+    end
+
+    always_ff @(posedge w_cpu_clk) begin
+        if (safe_cpu_rst) begin
+            virtual_sw_cpu_d1  <= '0;
+            virtual_sw_cpu_d2  <= '0;
+            virtual_key_cpu_d1 <= '0;
+            virtual_key_cpu_d2 <= '0;
+        end else begin
+            virtual_sw_cpu_d1  <= virtual_sw;
+            virtual_sw_cpu_d2  <= virtual_sw_cpu_d1;
+            virtual_key_cpu_d1 <= virtual_key;
+            virtual_key_cpu_d2 <= virtual_key_cpu_d1;
+        end
     end
 
     // ============================================================
@@ -121,8 +139,8 @@ module student_top#(
         .dram_req_ready     (dram_req_ready),
         .dram_rsp_valid     (dram_rsp_valid),
         .dram_rsp_rdata     (dram_rsp_rdata),
-        .virtual_sw_input   (virtual_sw),
-        .virtual_key_input  (virtual_key),
+        .virtual_sw_input   (virtual_sw_cpu_d2),
+        .virtual_key_input  (virtual_key_cpu_d2),
         .virtual_seg_output (virtual_seg),
         .virtual_led_output (bridge_virtual_led),
         .irq_soft_o         (irq_soft),

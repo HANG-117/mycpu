@@ -3,6 +3,11 @@ set_property IOSTANDARD LVCMOS33 [get_ports i_uart_rx]
 set_property PACKAGE_PIN D17 [get_ports o_uart_tx]
 set_property IOSTANDARD LVCMOS33 [get_ports o_uart_tx]
 
+# UART/twin-controller switch inputs are asynchronous to the CPU clock once
+# they enter student_top.  Cut only the first CPU-domain synchronizer stage.
+set_false_path -to [get_pins -hier -filter {NAME =~ "*student_top_inst/virtual_sw_cpu_d1_reg*/D"}]
+set_false_path -to [get_pins -hier -filter {NAME =~ "*student_top_inst/virtual_key_cpu_d1_reg*/D"}]
+
 set_property PACKAGE_PIN AD12 [get_ports { i_sys_clk_p }]
 set_property IOSTANDARD DIFF_HSTL_II_18 [get_ports { i_sys_clk_p }]
 set_property PACKAGE_PIN AD11 [get_ports { i_sys_clk_n }]

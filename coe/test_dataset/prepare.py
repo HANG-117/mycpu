@@ -147,24 +147,33 @@ def build_elf(out_dir: Path, out_elf: Path):
 
 
 def generate_irom_disassembly(elf_path: Path, dump_path: Path) -> bool:
-    objdump = find_tool([
-        "riscv32-unknown-elf-objdump",
-        "riscv64-unknown-elf-objdump"
-    ])
-
-    if objdump is None:
-        print("[WARN] 未找到 riscv-objdump，无法生成反汇编 irom.dump，将回退为原始 hex dump")
+    # 优先 llvm-objdump，其次 GNU
+    objdump_path = find_tool(["llvm-objdump", "riscv32-unknown-elf-objdump", "riscv64-unknown-elf-objdump"])
+    if not objdump_path:
+        print("[WARN] 未找到反汇编工具")
         return False
 
-    # 显式指定架构，强制开启指令译码
-    cmd = [objdump, "-d", "-S", "-m", "riscv", "-M", "rv32", str(elf_path)]
+    if "llvm" in objdump_path:
+        # LLVM 使用 --mattr
+        cmd = [
+            objdump_path,
+            "-d",
+            "--mattr=+zba,+zbb,+zbc,+zbs,+zbkb,+zbkx",
+            "-m", "riscv32",
+            str(elf_path)
+        ]
+    else:
+        # GNU 使用 -M
+        cmd = [
+            objdump_path,
+            "-D", "-S",
+            "-m", "riscv",
+            "-M", "no-aliases,arch=rv32im_zba_zbb_zbc_zbs_zbkb_zbkx",
+            str(elf_path)
+        ]
 
-    print("[DATASET] 生成反汇编 Dump (irom.dump):")
-    print("          " + " ".join(cmd))
-
-    with dump_path.open("w", encoding="utf-8") as f:
-        subprocess.run(cmd, cwd=elf_path.parent, stdout=f, stderr=subprocess.PIPE, check=True)
-
+    with dump_path.open("w") as f:
+        subprocess.run(cmd, cwd=elf_path.parent, stdout=f, stderr=subprocess.PIPE)
     return True
 
 

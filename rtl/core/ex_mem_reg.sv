@@ -22,6 +22,7 @@ module ex_mem_reg(
     (* max_fanout = "4" *) logic       shadow_ex_mem_rd_valid;
     (* keep = "true", max_fanout = "16" *) logic metadata_update_en;
     (* keep = "true", max_fanout = "16" *) logic payload_update_en;
+    (* keep = "true", max_fanout = "16" *) logic sideband_update_en;
     (* keep = "true", max_fanout = "16" *) logic control_update_en;
     (* keep = "true", max_fanout = "16" *) logic shadow_update_en;
     (* keep = "true", max_fanout = "16" *) logic valid_update_en;
@@ -30,6 +31,7 @@ module ex_mem_reg(
     // placement while preserving identical ready/valid semantics.
     assign metadata_update_en = ex2_allowin_i;
     assign payload_update_en  = ex2_allowin_i;
+    assign sideband_update_en = ex2_allowin_i;
     assign control_update_en  = ex2_allowin_i;
     assign shadow_update_en   = ex2_allowin_i;
     assign valid_update_en    = ex2_allowin_i;
@@ -63,6 +65,15 @@ module ex_mem_reg(
                 data_o.csr_addr         <= data_i.csr_addr;
                 data_o.csr_rdata        <= data_i.csr_rdata;
                 data_o.csr_wdata        <= data_i.csr_wdata;
+            end
+
+            if (sideband_update_en) begin
+                data_o.addr_offset  <= data_i.addr_offset;
+                data_o.dcache_index <= data_i.dcache_index;
+                data_o.dcache_tag   <= data_i.dcache_tag;
+                data_o.dcache_word  <= data_i.dcache_word;
+                data_o.l0_index     <= data_i.l0_index;
+                data_o.l0_tag       <= data_i.l0_tag;
             end
 
             if (control_update_en) begin

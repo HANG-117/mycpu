@@ -89,6 +89,12 @@ package cpu_ex_pkg;
         // Address-region decode is registered beside the EX2 result so a late
         // load response does not use alu_result[31:18] as a wide data selector.
         logic        is_dram;
+        logic [1:0]  addr_offset;
+        logic [7:0]  dcache_index;
+        logic [5:0]  dcache_tag;
+        logic [1:0]  dcache_word;
+        logic [5:0]  l0_index;
+        logic [9:0]  l0_tag;
         // EX2 周期 DCache 的只读提前探测结果。命中时随 EX/MEM 寄存，
         // 供下一条指令前递；miss 保持为 0，仍走正常 MEM/refill 流程。
         logic        load_hit_early;

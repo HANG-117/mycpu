@@ -481,11 +481,11 @@ module myCPU(
         .fwd_ex_mem_valid_i(ex_mem_valid),
         .fwd_ex_mem_result_valid_i(mem_result_valid),
         // Cached DRAM and uncached MMIO loads share the EX/MEM dependency
-        // machinery, but their raw words come from different response muxes.
-        .fwd_ex_mem_load_rdata_i
-                              (ex_mem_data.is_dram
-                               ? mem_data.dram_rdata
-                               : mem_data.perip_rdata),
+        // machinery.  Only DRAM responses are forwarded from EX/MEM; MMIO/CNT
+        // data waits for the registered MEM/WB value to avoid a long board
+        // peripheral -> EX1 timing path.
+        .fwd_ex_mem_load_rdata_i(mem_data.dram_rdata),
+        .fwd_ex_mem_load_addr_offset_i(ex_mem_data.addr_offset),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),

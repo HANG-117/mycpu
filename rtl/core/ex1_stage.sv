@@ -16,6 +16,7 @@ module ex1_stage(
     input  logic         fwd_ex_mem_valid_i,
     input  logic         fwd_ex_mem_result_valid_i,
     input  logic [31:0]  fwd_ex_mem_load_rdata_i,
+    input  logic [1:0]   fwd_ex_mem_load_addr_offset_i,
 
     input  logic [4:0]   fwd_mem_wb_rd_i,
     input  logic         fwd_mem_wb_rd_valid_i,
@@ -91,7 +92,8 @@ module ex1_stage(
                                       fwd_ex_mem_data_i.rd == data_i.rs2));
     assign ex_mem_load_result_available =
                               fwd_ex_mem_data_i.bypass_valid ||
-                              fwd_ex_mem_result_valid_i;
+                              (fwd_ex_mem_data_i.is_dram &&
+                               fwd_ex_mem_result_valid_i);
     assign ex_mem_load_wait = ex_mem_load_dependency &&
                               !ex_mem_load_result_available;
     assign result_valid_o = valid_i && !ex2_load_wait && !ex_mem_load_wait;
@@ -211,7 +213,7 @@ module ex1_stage(
     // Only an actual late MEM response still needs formatting here.
     assign ex_mem_load_forward_val =
         format_load(fwd_ex_mem_load_rdata_i,
-                    fwd_ex_mem_data_i.alu_result[1:0],
+                    fwd_ex_mem_load_addr_offset_i,
                     fwd_ex_mem_ctrl_i.mem_size,
                     fwd_ex_mem_ctrl_i.mem_unsigned);
 
@@ -233,7 +235,8 @@ module ex1_stage(
                  (fwd_ex_mem_data_i.rd == data_i.rs1))
             ex_rs1_val = fwd_ex_mem_data_i.bypass_value;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_result_valid_i &&
+                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.is_dram &&
+                 fwd_ex_mem_result_valid_i &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs1))
             ex_rs1_val = ex_mem_load_forward_val;
@@ -251,7 +254,8 @@ module ex1_stage(
                  (fwd_ex_mem_data_i.rd == data_i.rs2))
             ex_rs2_val = fwd_ex_mem_data_i.bypass_value;
         else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_result_valid_i &&
+                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.is_dram &&
+                 fwd_ex_mem_result_valid_i &&
                  (fwd_ex_mem_data_i.rd != 5'd0) &&
                  (fwd_ex_mem_data_i.rd == data_i.rs2))
             ex_rs2_val = ex_mem_load_forward_val;

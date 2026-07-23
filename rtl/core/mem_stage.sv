@@ -62,7 +62,7 @@ module mem_stage (
     logic mem_operation_complete;
     logic mem_result_fire;
 
-    wire [1:0] addr_offset = data_i.alu_result[1:0];
+    wire [1:0] addr_offset = data_i.addr_offset;
 
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
@@ -180,6 +180,11 @@ module mem_stage (
         .rst                (rst),
         .cpu_req_valid_i    (dcache_req_valid),
         .cpu_req_addr_i     (perip_addr_o),
+        .cpu_req_index_i    (data_i.dcache_index),
+        .cpu_req_tag_i      (data_i.dcache_tag),
+        .cpu_req_word_i     (data_i.dcache_word),
+        .cpu_req_l0_index_i (data_i.l0_index),
+        .cpu_req_l0_tag_i   (data_i.l0_tag),
         .cpu_req_write_i    (ctrl_i.store),
         .cpu_req_wdata_i    (perip_wdata_o),
         .cpu_req_be_i       (perip_wea_o),
