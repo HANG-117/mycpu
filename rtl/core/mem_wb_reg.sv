@@ -9,7 +9,7 @@ module mem_wb_reg (
     // Kept for source compatibility.  In the elastic pipeline consume_i is
     // also the downstream-ready indication for this one-entry WB buffer.
     input  wire        consume_i,
-    
+
     // ==========================================
     // 独立控制信号 (护照)
     // ==========================================
@@ -33,7 +33,7 @@ module mem_wb_reg (
     output logic         shadow_mem_wb_rd_valid_o,
     output logic [4:0]   shadow_mem_wb_rd_o
 );
-    
+
     (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
     (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
     (* keep = "true", max_fanout = "32" *) logic metadata_update_en;

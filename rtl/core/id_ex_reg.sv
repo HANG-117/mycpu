@@ -15,17 +15,20 @@ module id_ex_reg import cpu_id_pkg::*;(
     output logic valid_o,
     output id_ex_data_t id_ex_data_o,
     output id_ex_ctrl_t id_ex_ctrl_o,
-    output logic [31:0] early_load_addr_o
+    output logic [31:0] early_load_addr_o,
+    output logic        early_load_addr_valid_o
 );
     always_ff @(posedge clk) begin
         if(rst) begin
             valid_o <= 1'b0;
+            early_load_addr_valid_o <= 1'b0;
         end else begin
             // Standard one-entry ready/valid buffer.  A redirect kills the
             // younger token already resident in this bank; otherwise the bank
             // changes only when its downstream is ready to consume it.
             if (redirect_i || trap_flush_i) begin
                 valid_o <= 1'b0;
+                early_load_addr_valid_o <= 1'b0;
             end else if (ex1_allowin_i) begin
                 valid_o <= valid_i;
             end
@@ -38,13 +41,14 @@ module id_ex_reg import cpu_id_pkg::*;(
                 id_ex_data_o <= id_data_i;
                 id_ex_ctrl_o <= id_ctrl_i;
                 early_load_addr_o <= id_data_i.rs1_val + id_data_i.imm;
+                early_load_addr_valid_o <= valid_i;
 
                 // The register file writes on this same edge, so its
                 // asynchronous ID read may still contain the old value.
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs1)) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
-                    early_load_addr_o <= wb_wdata_i + id_data_i.imm;
+                    early_load_addr_valid_o <= 1'b0;
                 end
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs2))
@@ -56,7 +60,7 @@ module id_ex_reg import cpu_id_pkg::*;(
                 // operands from architectural writeback while it waits.
                 if (wb_rd_i == id_ex_data_o.rs1) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
-                    early_load_addr_o <= wb_wdata_i + id_ex_data_o.imm;
+                    early_load_addr_valid_o <= 1'b0;
                 end
                 if (wb_rd_i == id_ex_data_o.rs2)
                     id_ex_data_o.rs2_val <= wb_wdata_i;

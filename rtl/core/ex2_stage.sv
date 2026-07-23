@@ -205,7 +205,7 @@ module ex2_stage(
 
     always_comb begin
         csr_src   = data_i.csr_src;
-        csr_wdata = csr_rdata_i;
+        csr_wdata = 32'b0;
         csr_write = 1'b0;
 
         if (valid_i && ctrl_i.csr && !csr_illegal_i && !ctrl_i.exc_valid) begin
@@ -229,7 +229,7 @@ module ex2_stage(
                 end
 
                 default: begin
-                    csr_wdata = csr_rdata_i;
+                    csr_wdata = 32'b0;
                     csr_write = 1'b0;
                 end
             endcase

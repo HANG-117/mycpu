@@ -129,6 +129,7 @@ module myCPU(
     logic [31:0] early_dcache_probe_rdata;
     logic [31:0] early_dcache_probe_addr;
     (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
+    logic id_ex_early_load_addr_valid;
     logic early_dcache_probe_valid;
     logic early_dcache_probe_dependency;
     logic early_dcache_probe_safe;
@@ -460,7 +461,8 @@ module myCPU(
         .valid_o              (id_ex_valid),
         .id_ex_data_o         (id_ex_data),
         .id_ex_ctrl_o         (id_ex_ctrl),
-        .early_load_addr_o    (id_ex_early_load_addr)
+        .early_load_addr_o    (id_ex_early_load_addr),
+        .early_load_addr_valid_o(id_ex_early_load_addr_valid)
     );
 
     // ============================================================
@@ -665,6 +667,7 @@ module myCPU(
                           (mem_wb_data.rd != 5'd0) &&
                           (mem_wb_data.rd == id_ex_data.rs1));
     assign early_dcache_probe_safe = id_ex_valid && id_ex_ctrl.load &&
+                                     id_ex_early_load_addr_valid &&
                                      !early_dcache_probe_dependency &&
                                      (early_dcache_probe_addr[31:18] == 14'h2004);
     assign early_dcache_probe_valid = early_dcache_probe_safe;

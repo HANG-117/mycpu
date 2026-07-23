@@ -11,7 +11,7 @@ module wbu (
     input  wire [2:0]  wb_sel_i,
     input  wire        mem_wb_valid_i,
     input  wire [1:0]  mem_size_i,
-    input  wire        mem_unsigned_i, 
+    input  wire        mem_unsigned_i,
     output wire [4:0]  reg_rd_addr_o,
     output wire        reg_rd_wen_o,
     output wire [31:0] reg_rd_wdata_o
@@ -19,17 +19,27 @@ module wbu (
 
     logic [31:0] wb_data;
     logic [31:0] load_result_w;
-    logic [1:0]  addr_offset = wb_alu_result_i[1:0];
+    logic [1:0]  addr_offset;
     logic        dram_load_hit;
+    logic [7:0]  byte_sel;
+    logic [15:0] half_sel;
+    logic [31:0] sb_ext;
+    logic [31:0] sh_ext;
 
     // DRAM is the aligned 256 KiB region [0x8010_0000, 0x8014_0000).
     // Checking its common upper bits is equivalent to the former pair of
     // 32-bit range comparators, while keeping the WB forwarding cone short.
     localparam logic [13:0] DRAM_REGION = 14'h2004;
 
+    assign addr_offset = wb_alu_result_i[1:0];
     assign dram_load_hit = (wb_alu_result_i[31:18] == DRAM_REGION);
+    assign half_sel = addr_offset[1]
+                    ? (dram_load_hit ? wb_dram_rdata_i[31:16] : wb_mmio_rdata_prev_i[31:16])
+                    : (dram_load_hit ? wb_dram_rdata_i[15:0]  : wb_mmio_rdata_prev_i[15:0]);
+    assign sb_ext = mem_unsigned_i ? {24'b0, byte_sel} : {{24{byte_sel[7]}}, byte_sel};
+    assign sh_ext = mem_unsigned_i ? {16'b0, half_sel} : {{16{half_sel[15]}}, half_sel};
+
     // === 1. 位选择（1级）===
-    logic [7:0] byte_sel;
     always_comb begin
         case (addr_offset)
             2'b00: byte_sel = dram_load_hit ? wb_dram_rdata_i[7:0]   : wb_mmio_rdata_prev_i[7:0];
@@ -40,15 +50,7 @@ module wbu (
         endcase
     end
 
-    logic [15:0] half_sel;
-    assign half_sel = addr_offset[1]
-                    ? (dram_load_hit ? wb_dram_rdata_i[31:16] : wb_mmio_rdata_prev_i[31:16])
-                    : (dram_load_hit ? wb_dram_rdata_i[15:0]  : wb_mmio_rdata_prev_i[15:0]);
-
     // === 2. 符号扩展（1级）===
-    logic [31:0] sb_ext = mem_unsigned_i ? {24'b0, byte_sel} : {{24{byte_sel[7]}}, byte_sel};
-    logic [31:0] sh_ext = mem_unsigned_i ? {16'b0, half_sel} : {{16{half_sel[15]}}, half_sel};
-
     // === 3. 最终选择（1级，但仅2路）===
     always_comb begin
         unique case (mem_size_i)
