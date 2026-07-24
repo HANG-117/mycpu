@@ -145,6 +145,7 @@ module myCPU(
     logic raw_stall_id_ex_mul;
     logic raw_stall_id_ex_div;
     logic raw_stall_id_ex_csr;
+    logic raw_stall_id_ex_bitmanip;
     logic raw_stall_id_ex_other;
     logic raw_stall_ex1_ex2_load;
 
@@ -183,6 +184,7 @@ module myCPU(
     // ============================================================
     logic mul_stall;
     logic div_stall;
+    logic bitmanip_stall;
 
     // ============================================================
     // 统一 PC redirect：trap/mret 优先于分支恢复
@@ -419,6 +421,7 @@ module myCPU(
         .id_ex_mul_i         (id_ex_ctrl.mul),
         .id_ex_div_i         (id_ex_ctrl.div),
         .id_ex_csr_i         (id_ex_ctrl.csr),
+        .id_ex_bitmanip_i    (id_ex_ctrl.bitmanip),
         .ex1_ex2_valid_i     (ex1_ex2_valid),
         .ex1_ex2_rd_i        (ex1_ex2_data.rd),
         .ex1_ex2_rd_valid_i  (ex1_ex2_ctrl.rd_valid),
@@ -426,6 +429,7 @@ module myCPU(
         .ex1_ex2_mul_i       (ex1_ex2_ctrl.mul),
         .ex1_ex2_div_i       (ex1_ex2_ctrl.div),
         .ex1_ex2_csr_i       (ex1_ex2_ctrl.csr),
+        .ex1_ex2_bitmanip_i  (ex1_ex2_ctrl.bitmanip),
         .ex1_ex2_load_bypassable_i
                               (ex2_allowin && ex2_result_valid),
         .ex_mem_valid_i      (ex_mem_valid),
@@ -442,6 +446,7 @@ module myCPU(
         .raw_stall_mul_o     (raw_stall_id_ex_mul),
         .raw_stall_div_o     (raw_stall_id_ex_div),
         .raw_stall_csr_o     (raw_stall_id_ex_csr),
+        .raw_stall_bitmanip_o(raw_stall_id_ex_bitmanip),
         .raw_stall_other_o   (raw_stall_id_ex_other),
         .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load)
     );
@@ -546,6 +551,7 @@ module myCPU(
         .result_valid_o(ex2_result_valid),
         .mul_stall_o   (mul_stall),
         .div_stall_o   (div_stall),
+        .bitmanip_stall_o(bitmanip_stall),
 
         .data_o        (ex_data),
         .ctrl_o        (ex_ctrl)
@@ -846,11 +852,12 @@ module myCPU(
     wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
     wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
     wire stat_div_wait_stall   = !stat_trap_flush && !lsu_stall_w && !mul_stall && div_stall;
-    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && mem_mispredict;
+    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && !bitmanip_stall && mem_mispredict;
     wire stat_no_global_stall  = !stat_trap_flush &&
                                  !lsu_stall_w &&
                                  !mul_stall &&
                                  !div_stall &&
+                                 !bitmanip_stall &&
                                  !mem_mispredict;
     // RAW bubble 现由 id_stage.issue_valid_o=0 注入，不再依赖 ID/EX flush。
     wire stat_raw_stall        = stat_no_global_stall && if_id_valid &&

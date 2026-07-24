@@ -93,6 +93,33 @@
 `define INST_REMU 32'h2007033
 `define INST_REMU_MASK 32'hfe00707f
 
+// Bitmanip subset: Zbb + Zbc + Zbkx used by the official image
+`define INST_CLZ        32'h60001013
+`define INST_CLZ_MASK   32'hfff0707f
+`define INST_CTZ        32'h60101013
+`define INST_CTZ_MASK   32'hfff0707f
+`define INST_CPOP       32'h60201013
+`define INST_CPOP_MASK  32'hfff0707f
+`define INST_ORC_B      32'h28705013
+`define INST_ORC_B_MASK 32'hfff0707f
+`define INST_ROR        32'h60005033
+`define INST_ROR_MASK   32'hfe00707f
+`define INST_ZEXT_H     32'h08004033
+`define INST_ZEXT_H_MASK 32'hfff0707f
+`define INST_CLMUL      32'h0a001033
+`define INST_CLMUL_MASK 32'hfe00707f
+`define INST_XPERM4     32'h28002033
+`define INST_XPERM4_MASK 32'hfe00707f
+
+`define BM_CLZ    3'd0
+`define BM_CTZ    3'd1
+`define BM_CPOP   3'd2
+`define BM_ORC_B  3'd3
+`define BM_ROR    3'd4
+`define BM_ZEXT_H 3'd5
+`define BM_CLMUL  3'd6
+`define BM_XPERM4 3'd7
+
 
 
 // ALU 计算码

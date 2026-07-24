@@ -56,6 +56,7 @@ static bool dataset_flat_mmio = false;
 // Dataset final idle-loop candidates:
 //   - official irom-v2 commonly ends at 0x80000014: 0x0000006f
 //   - src2/test_dataset image currently ends at 0x80000010: 0x0000006f
+//   - coe/test_dataset image currently ends at 0x80000018: 0x0000006f
 // Require the same self-loop to be observed continuously before stopping.
 static bool     dataset_finish_requested = false;
 static uint32_t dataset_final_idle_seen  = 0;
@@ -65,6 +66,14 @@ static constexpr uint32_t DATASET_FINAL_IDLE_INST         = 0x0000006fu;
 static constexpr uint32_t DATASET_FINAL_IDLE_STABLE_COUNT = 16u;
 static constexpr uint32_t DATASET_FINAL_IDLE_PC_OLD       = 0x80000014u;
 static constexpr uint32_t DATASET_FINAL_IDLE_PC_SRC2      = 0x80000010u;
+static constexpr uint32_t DATASET_FINAL_IDLE_PC_COE       = 0x80000018u;
+
+static bool is_dataset_final_idle_pc(uint32_t pc)
+{
+    return (pc == DATASET_FINAL_IDLE_PC_OLD) ||
+           (pc == DATASET_FINAL_IDLE_PC_SRC2) ||
+           (pc == DATASET_FINAL_IDLE_PC_COE);
+}
 
 static uint64_t progress_interval = 10000000ull;
 static uint64_t next_progress_cycle = 10000000ull;
@@ -453,8 +462,7 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
         return;
     }
 
-    bool is_final_idle_pc = (rec.rtl_pc == DATASET_FINAL_IDLE_PC_OLD) ||
-                            (rec.rtl_pc == DATASET_FINAL_IDLE_PC_SRC2);
+    bool is_final_idle_pc = is_dataset_final_idle_pc(rec.rtl_pc);
     bool is_final_idle = is_final_idle_pc &&
                          (rec.rtl_inst == DATASET_FINAL_IDLE_INST);
 
@@ -480,6 +488,10 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
             std::cout << "[DATASET REACHED FINAL IDLE LOOP]\n";
             std::cout << "PC=" << hex32(rec.rtl_pc)
                       << " INST=" << hex32(rec.rtl_inst) << "\n";
+            std::cout << "accepted_final_idle_pcs="
+                      << hex32(DATASET_FINAL_IDLE_PC_SRC2) << ","
+                      << hex32(DATASET_FINAL_IDLE_PC_OLD) << ","
+                      << hex32(DATASET_FINAL_IDLE_PC_COE) << "\n";
             std::cout << "stable_count=" << std::dec << dataset_final_idle_seen << "\n";
             std::cout << "cycle=" << rec.cycle << "\n";
             std::cout << "commit_count=" << rec.commit_id << "\n";
@@ -941,7 +953,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     if (!no_difftest) {
         cfg_t cfg;
-        cfg.isa = "rv32im_zicsr_zifencei";
+        cfg.isa = "rv32im_zicsr_zifencei_zbb_zbc_zbkx";
         cfg.priv = "MSU";
         cfg.start_pc.set_global(0x80000000);
         cfg.mem_layout.push_back(mem_cfg_t(0x80000000, 256ull << 20));

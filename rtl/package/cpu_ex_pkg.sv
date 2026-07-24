@@ -57,6 +57,8 @@ package cpu_ex_pkg;
         logic        div;
         logic        div_signed;
         logic        div_rem;
+        logic        bitmanip;
+        logic [2:0]  bitmanip_op;
 
         logic        csr;
         logic [2:0]  csr_op;
