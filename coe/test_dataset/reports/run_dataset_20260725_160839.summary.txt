@@ -1,0 +1,89 @@
+====================================================
+ Official Dataset Board MMIO Trace Report
+====================================================
+Date              : Sat Jul 25 16:08:39 CST 2026
+Mode              : dataset
+Spike difftest    : disabled
+Dataset flat MMIO : disabled
+Real MMIO         : enabled
+Elapsed seconds   : 0
+Exit code         : 0
+Max cycles        : 100000
+Progress interval : 10000000
+History size      : 200
+Log file          : coe/test_dataset/reports/run_dataset_20260725_160839.log
+
+-------------------- Result ------------------------
+RESULT            : REACHED MAX CYCLES
+Reason            : simulation did not reach final idle loop before max cycle
+
+-------------------- MMIO Summary -------------------
+MMIO-WR total      : 4
+MMIO-RD total      : 0
+LED writes         : 4
+SEG writes         : 2
+CNT writes         : 4
+
+---------------- Performance / BP Stats ------------
+[SIM-STATS] cycles=100000 commits=0 ipc=0.000000 cpi=0.000000
+[BP-STATS] total=0 correct=0 mispredict=0 accuracy=0.000000% taken=0
+[BP-STATS-COND] total=0 correct=0 mispredict=0 accuracy=0.000000%
+[BP-STATS-JUMP] total=0 correct=0 mispredict=0 accuracy=0.000000%
+[STALL-STATS] raw=0 load_wait=0 mul=0 div=0 branch_flush=0 trap_flush=0 committed=0
+[RAW-STATS] id_ex=0 id_ex_load=0 id_ex_mul=0 id_ex_div=0 id_ex_csr=0 id_ex_forwardable=0 ex1_ex2_load=0
+[LOAD-POT-STATS] total=0 dram=0 mmio=0 consecutive=0 repeat_addr=0 stride4=0 stride8=0 stride16=0 same_stride=0 store_same_prev_load_word=0
+[DCACHE-STATS] load_hit=0 load_miss=0 load_hit_rate=0.000000% store_hit=0 store_miss=0 refill_wait_cycles=0 mmio_bypass=0
+
+---------------- Last MMIO Lines --------------------
+[DATASET] dataset_flat_mmio=disabled  (enabled=core_diff, disabled=dataset/real-MMIO)
+[DATASET-MMIO] Flat shadow disabled, using real board MMIO
+[BRIDGE-WR-LED-REAL] time=2000 addr=0x80200040 wdata=0x00000001 be=1111
+[MMIO-WR] time=2000 pc=0x80000220 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000001 be=1111
+[BRIDGE-WR-SEG-REAL] time=2000 addr=0x80200020 wdata=0x37800000 be=1111
+[MMIO-WR] time=2000 pc=0x80000184 inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37800000 be=1111
+[BRIDGE-WR-LED-REAL] time=2000 addr=0x80200040 wdata=0x00000003 be=1111
+[MMIO-WR] time=2000 pc=0x80000220 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000003 be=1111
+[BRIDGE-RD-CNT-REAL] time=2000 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-WR-CNT-REAL] time=2000 addr=0x80200050 wdata=0x80000000 be=1111 cnt_enable_next=1
+[MMIO-WR] time=2000 pc=0x8000032c inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-RD-CNT-REAL] time=2000 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=1
+
+---------------- Last Progress Lines ---------------
+
+---------------- Final 100 Lines --------------------
+[IMAGE] IROM hex: coe/test_dataset/irom.hex (3250 words)
+[IMAGE] DRAM hex: coe/test_dataset/dram.hex (15 words)
+[DATASET] Long official test mode enabled
+[DATASET] dataset_flat_mmio=disabled  (enabled=core_diff, disabled=dataset/real-MMIO)
+[DATASET] max_cycles=100000, progress_interval=10000000, history_size=200
+[Difftest] Disabled by +no_difftest
+[VCD] Disabled by +no_wave
+[DATASET-MMIO] Flat shadow disabled, using real board MMIO
+[RTL] DRAM Loaded from: coe/test_dataset/dram.hex
+[RTL] IROM Loaded from: coe/test_dataset/irom.hex
+RTL-only simulation started...
+[BRIDGE-WR-LED-REAL] time=2000 addr=0x80200040 wdata=0x00000001 be=1111
+[MMIO-WR] time=2000 pc=0x80000220 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000001 be=1111
+[SEG] 37800000
+[BRIDGE-WR-SEG-REAL] time=2000 addr=0x80200020 wdata=0x37800000 be=1111
+[MMIO-WR] time=2000 pc=0x80000184 inst=0x00e7a023 raw_addr=0x80200020 addr=0x80200020 wdata=0x37800000 be=1111
+[BRIDGE-WR-LED-REAL] time=2000 addr=0x80200040 wdata=0x00000003 be=1111
+[MMIO-WR] time=2000 pc=0x80000220 inst=0x00e7a023 raw_addr=0x80200040 addr=0x80200040 wdata=0x00000003 be=1111
+[BRIDGE-RD-CNT-REAL] time=2000 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=0
+[BRIDGE-WR-CNT-REAL] time=2000 addr=0x80200050 wdata=0x80000000 be=1111 cnt_enable_next=1
+[MMIO-WR] time=2000 pc=0x8000032c inst=0x00e7a023 raw_addr=0x80200050 addr=0x80200050 wdata=0x80000000 be=1111
+[BRIDGE-RD-CNT-REAL] time=2000 addr=0x80200050 cnt_rdata=0x00000000 cnt_enable_cpu=1
+Simulation Finished. ticks=100000, committed instructions=0
+[SIM] Reached max_cycles without explicit PASS/FAIL.
+
+========== Last 0 committed instructions ==========
+====================================================
+[SIM-STATS] cycles=100000 commits=0 ipc=0.000000 cpi=0.000000
+[BP-STATS] total=0 correct=0 mispredict=0 accuracy=0.000000% taken=0
+[BP-STATS-COND] total=0 correct=0 mispredict=0 accuracy=0.000000%
+[BP-STATS-JUMP] total=0 correct=0 mispredict=0 accuracy=0.000000%
+[STALL-STATS] raw=0 load_wait=0 mul=0 div=0 branch_flush=0 trap_flush=0 committed=0
+[RAW-STATS] id_ex=0 id_ex_load=0 id_ex_mul=0 id_ex_div=0 id_ex_csr=0 id_ex_forwardable=0 ex1_ex2_load=0
+[LOAD-POT-STATS] total=0 dram=0 mmio=0 consecutive=0 repeat_addr=0 stride4=0 stride8=0 stride16=0 same_stride=0 store_same_prev_load_word=0
+[DCACHE-STATS] load_hit=0 load_miss=0 load_hit_rate=0.000000% store_hit=0 store_miss=0 refill_wait_cycles=0 mmio_bypass=0
+====================================================

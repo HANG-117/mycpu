@@ -1,0 +1,34 @@
+====================================================
+ Official Dataset Board MMIO Trace Report
+====================================================
+Date              : 2026年07月25日 16:41:34
+Mode              : dataset
+Spike difftest    : disabled
+Dataset flat MMIO : disabled
+Real MMIO         : enabled
+Elapsed seconds   : 1103
+Exit code         : 127
+Max cycles        : 5000000000
+Progress interval : 10000000
+History size      : 200
+Log file          : coe/test_dataset/reports/run_dataset_20260725_162311.log
+
+-------------------- Result ------------------------
+RESULT            : ABNORMAL EXIT
+Reason            : simulation returned non-zero exit code
+
+-------------------- MMIO Summary -------------------
+MMIO-WR total      : 0
+MMIO-RD total      : 0
+LED writes         : 0
+SEG writes         : 0
+CNT writes         : 0
+
+---------------- Performance / BP Stats ------------
+
+---------------- Last MMIO Lines --------------------
+
+---------------- Last Progress Lines ---------------
+
+---------------- Final 100 Lines --------------------
+====================================================

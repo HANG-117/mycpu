@@ -1,0 +1,981 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2023 Advanced Micro Devices, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2023.2 (win64) Build 4029153 Fri Oct 13 20:14:34 MDT 2023
+| Date         : Sat Jul 25 09:15:59 2026
+| Host         : LAPTOP-JCHE0E5H running 64-bit major release  (build 9200)
+| Command      : report_timing -delay_type max -max_paths 10 -nworst 1 -input_pins -file C:/Users/lenovo/mycpu/timing_reports/0.215/03_analysis/top10_paths.rpt
+| Design       : top
+| Device       : 7k325t-ffg900
+| Speed File   : -2  PRODUCTION 1.12 2017-02-17
+| Design State : Physopt postRoute
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (VIOLATED) :        -0.215ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/C
+                            (rising edge-triggered cell FDCE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[29]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.165ns  (logic 1.224ns (29.388%)  route 2.941ns (70.612%))
+  Logic Levels:           14  (CARRY4=7 LUT3=1 LUT5=1 LUT6=5)
+  Clock Path Skew:        -0.040ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.098ns = ( 1.902 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.397ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.436    -2.397    student_top_inst/cpu_inst/u_if_id_reg/clk_out2
+    SLICE_X44Y255        FDCE                                         r  student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X44Y255        FDCE (Prop_fdce_C_Q)         0.223    -2.174 f  student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/Q
+                         net (fo=22, routed)          0.752    -1.422    student_top_inst/cpu_inst/u_if_id_reg/Q[29]
+    SLICE_X36Y252                                                     f  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4/I0
+    SLICE_X36Y252        LUT6 (Prop_lut6_I0_O)        0.043    -1.379 r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4/O
+                         net (fo=1, routed)           0.251    -1.128    student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4_n_0
+    SLICE_X36Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2/I0
+    SLICE_X36Y252        LUT6 (Prop_lut6_I0_O)        0.043    -1.085 r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2/O
+                         net (fo=3, routed)           0.199    -0.886    student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2_n_0
+    SLICE_X36Y253                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10/I3
+    SLICE_X36Y253        LUT6 (Prop_lut6_I3_O)        0.043    -0.843 r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10/O
+                         net (fo=2, routed)           0.403    -0.440    student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10_n_0
+    SLICE_X37Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_replica/I2
+    SLICE_X37Y252        LUT3 (Prop_lut3_I2_O)        0.043    -0.397 r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_replica/O
+                         net (fo=1, routed)           0.324    -0.073    student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_n_0_repN
+    SLICE_X33Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_1/I0
+    SLICE_X33Y252        LUT6 (Prop_lut6_I0_O)        0.043    -0.030 f  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_1/O
+                         net (fo=5, routed)           0.244     0.214    student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o_reg[rs1_val][0]_0
+    SLICE_X33Y251                                                     f  student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o[rs1_val][31]_i_8/I2
+    SLICE_X33Y251        LUT5 (Prop_lut5_I2_O)        0.043     0.257 r  student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o[rs1_val][31]_i_8/O
+                         net (fo=95, routed)          0.341     0.599    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o16_out
+    SLICE_X28Y250                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o[7]_i_5/I3
+    SLICE_X28Y250        LUT6 (Prop_lut6_I3_O)        0.043     0.642 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o[7]_i_5/O
+                         net (fo=1, routed)           0.426     1.068    student_top_inst/cpu_inst/u_mem_wb_reg/u_id_ex_reg/p_1_in[4]
+    SLICE_X29Y250                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1/DI[0]
+    SLICE_X29Y250        CARRY4 (Prop_carry4_DI[0]_CO[3])
+                                                      0.269     1.337 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.337    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1_n_0
+    SLICE_X29Y251                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1/CI
+    SLICE_X29Y251        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.390 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.390    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1_n_0
+    SLICE_X29Y252                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1/CI
+    SLICE_X29Y252        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.443 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.443    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1_n_0
+    SLICE_X29Y253                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1/CI
+    SLICE_X29Y253        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.496 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.496    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1_n_0
+    SLICE_X29Y254                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1/CI
+    SLICE_X29Y254        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.549 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.549    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1_n_0
+    SLICE_X29Y255                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1/CI
+    SLICE_X29Y255        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.602 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.602    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1_n_0
+    SLICE_X29Y256                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[31]_i_1/CI
+    SLICE_X29Y256        CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     1.768 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[31]_i_1/O[1]
+                         net (fo=1, routed)           0.000     1.768    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]_0[27]
+    SLICE_X29Y256        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[29]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.273     1.902    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y256        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[29]/C
+                         clock pessimism             -0.340     1.563    
+                         clock uncertainty           -0.059     1.504    
+    SLICE_X29Y256        FDRE (Setup_fdre_C_D)        0.049     1.553    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[29]
+  -------------------------------------------------------------------
+                         required time                          1.553    
+                         arrival time                          -1.768    
+  -------------------------------------------------------------------
+                         slack                                 -0.215    
+
+Slack (VIOLATED) :        -0.211ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_bp/local_hist_reg[6][0]/C
+                            (rising edge-triggered cell FDCE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_pc_reg/pc_curr_o_reg[3]/D
+                            (rising edge-triggered cell FDCE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.025ns  (logic 1.062ns (26.386%)  route 2.963ns (73.614%))
+  Logic Levels:           10  (LUT5=1 LUT6=5 MUXF7=3 MUXF8=1)
+  Clock Path Skew:        -0.047ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.167ns = ( 1.833 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.459ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.374    -2.459    student_top_inst/cpu_inst/u_bp/clk_out2
+    SLICE_X52Y253        FDCE                                         r  student_top_inst/cpu_inst/u_bp/local_hist_reg[6][0]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X52Y253        FDCE (Prop_fdce_C_Q)         0.259    -2.200 r  student_top_inst/cpu_inst/u_bp/local_hist_reg[6][0]/Q
+                         net (fo=2, routed)           0.614    -1.586    student_top_inst/cpu_inst/u_bp/local_hist_reg[6]_5[0]
+    SLICE_X52Y253                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_idx][0]_i_12/I1
+    SLICE_X52Y253        LUT6 (Prop_lut6_I1_O)        0.043    -1.543 r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_idx][0]_i_12/O
+                         net (fo=1, routed)           0.000    -1.543    student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_idx][0]_i_12_n_0
+    SLICE_X52Y253                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_5/I1
+    SLICE_X52Y253        MUXF7 (Prop_muxf7_I1_O)      0.117    -1.426 r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_5/O
+                         net (fo=1, routed)           0.000    -1.426    student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_5_n_0
+    SLICE_X52Y253                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_2/I0
+    SLICE_X52Y253        MUXF8 (Prop_muxf8_I0_O)      0.046    -1.380 r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_2/O
+                         net (fo=1, routed)           0.339    -1.042    student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_idx][0]_i_2_n_0
+    SLICE_X50Y255                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_idx][0]_i_1/I0
+    SLICE_X50Y255        LUT6 (Prop_lut6_I0_O)        0.125    -0.917 r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_idx][0]_i_1/O
+                         net (fo=10, routed)          0.382    -0.535    student_top_inst/cpu_inst/u_bp/if_local_pht_idx[0]
+    SLICE_X50Y255                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_6/I4
+    SLICE_X50Y255        LUT6 (Prop_lut6_I4_O)        0.043    -0.492 r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_6/O
+                         net (fo=1, routed)           0.555     0.063    student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_6_n_0
+    SLICE_X47Y256                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_2/I3
+    SLICE_X47Y256        LUT6 (Prop_lut6_I3_O)        0.043     0.106 r  student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_2/O
+                         net (fo=1, routed)           0.000     0.106    student_top_inst/cpu_inst/u_bp/if_id_data_o[local_pht_state][1]_i_2_n_0
+    SLICE_X47Y256                                                     r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_state][1]_i_1/I0
+    SLICE_X47Y256        MUXF7 (Prop_muxf7_I0_O)      0.120     0.226 r  student_top_inst/cpu_inst/u_bp/if_id_data_o_reg[local_pht_state][1]_i_1/O
+                         net (fo=3, routed)           0.320     0.547    student_top_inst/cpu_inst/u_bp/if_local_pht_state[0]
+    SLICE_X49Y256                                                     r  student_top_inst/cpu_inst/u_bp/pc_curr_o[31]_i_4/I1
+    SLICE_X49Y256        LUT6 (Prop_lut6_I1_O)        0.122     0.669 r  student_top_inst/cpu_inst/u_bp/pc_curr_o[31]_i_4/O
+                         net (fo=32, routed)          0.323     0.991    student_top_inst/cpu_inst/u_bp/if_direction_taken
+    SLICE_X46Y258                                                     r  student_top_inst/cpu_inst/u_bp/pc_curr_o[3]_i_2/I2
+    SLICE_X46Y258        LUT5 (Prop_lut5_I2_O)        0.043     1.034 r  student_top_inst/cpu_inst/u_bp/pc_curr_o[3]_i_2/O
+                         net (fo=1, routed)           0.000     1.034    student_top_inst/cpu_inst/u_mem_wb_reg/pc_curr_o_reg[3]
+    SLICE_X46Y258                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/pc_curr_o_reg[3]_i_1/I0
+    SLICE_X46Y258        MUXF7 (Prop_muxf7_I0_O)      0.101     1.135 r  student_top_inst/cpu_inst/u_mem_wb_reg/pc_curr_o_reg[3]_i_1/O
+                         net (fo=3, routed)           0.430     1.566    student_top_inst/cpu_inst/u_pc_reg/D[3]
+    SLICE_X50Y256        FDCE                                         r  student_top_inst/cpu_inst/u_pc_reg/pc_curr_o_reg[3]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.204     1.833    student_top_inst/cpu_inst/u_pc_reg/clk_out2
+    SLICE_X50Y256        FDCE                                         r  student_top_inst/cpu_inst/u_pc_reg/pc_curr_o_reg[3]/C
+                         clock pessimism             -0.340     1.494    
+                         clock uncertainty           -0.059     1.435    
+    SLICE_X50Y256        FDCE (Setup_fdce_C_D)       -0.080     1.355    student_top_inst/cpu_inst/u_pc_reg/pc_curr_o_reg[3]
+  -------------------------------------------------------------------
+                         required time                          1.355    
+                         arrival time                          -1.566    
+  -------------------------------------------------------------------
+                         slack                                 -0.211    
+
+Slack (VIOLATED) :        -0.198ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_b][0]_rep/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[rs2_val][31]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.047ns  (logic 0.603ns (14.902%)  route 3.444ns (85.098%))
+  Logic Levels:           8  (LUT4=1 LUT5=3 LUT6=4)
+  Clock Path Skew:        -0.104ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.092ns = ( 1.908 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.327ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.506    -2.327    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X6Y255         FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_b][0]_rep/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X6Y255         FDRE (Prop_fdre_C_Q)         0.259    -2.068 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_b][0]_rep/Q
+                         net (fo=96, routed)          0.515    -1.553    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_b][0]_rep_0
+    SLICE_X7Y257                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_29/I2
+    SLICE_X7Y257         LUT5 (Prop_lut5_I2_O)        0.043    -1.510 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_29/O
+                         net (fo=34, routed)          0.376    -1.134    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_29_n_0
+    SLICE_X4Y258                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_31/I3
+    SLICE_X4Y258         LUT6 (Prop_lut6_I3_O)        0.043    -1.091 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_31/O
+                         net (fo=2, routed)           0.310    -0.781    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_31_n_0
+    SLICE_X2Y258                                                      f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_18/I4
+    SLICE_X2Y258         LUT5 (Prop_lut5_I4_O)        0.043    -0.738 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_18/O
+                         net (fo=2, routed)           0.423    -0.315    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][30]_i_18_n_0
+    SLICE_X7Y251                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_23/I0
+    SLICE_X7Y251         LUT6 (Prop_lut6_I0_O)        0.043    -0.272 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_23/O
+                         net (fo=1, routed)           0.232    -0.041    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_23_n_0
+    SLICE_X7Y251                                                      f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_10/I1
+    SLICE_X7Y251         LUT4 (Prop_lut4_I1_O)        0.043     0.002 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_10/O
+                         net (fo=2, routed)           0.760     0.763    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][31]_i_10_n_0
+    SLICE_X12Y258                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[rs1_val][31]_i_11/I2
+    SLICE_X12Y258        LUT6 (Prop_lut6_I2_O)        0.043     0.806 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[rs1_val][31]_i_11/O
+                         net (fo=3, routed)           0.192     0.998    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[rs1_val][31]_i_11_n_0
+    SLICE_X15Y258                                                     f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[rs1_val][31]_i_5/I3
+    SLICE_X15Y258        LUT6 (Prop_lut6_I3_O)        0.043     1.041 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[rs1_val][31]_i_5/O
+                         net (fo=2, routed)           0.325     1.366    student_top_inst/cpu_inst/u_ex_mem_reg/ex2_fast_bypass_value[31]
+    SLICE_X17Y258                                                     r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o[rs2_val][31]_i_1/I4
+    SLICE_X17Y258        LUT5 (Prop_lut5_I4_O)        0.043     1.409 r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o[rs2_val][31]_i_1/O
+                         net (fo=1, routed)           0.310     1.719    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[rs2_val][31]_1[31]
+    SLICE_X14Y258        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[rs2_val][31]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.279     1.908    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X14Y258        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[rs2_val][31]/C
+                         clock pessimism             -0.340     1.569    
+                         clock uncertainty           -0.059     1.510    
+    SLICE_X14Y258        FDRE (Setup_fdre_C_D)        0.011     1.521    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[rs2_val][31]
+  -------------------------------------------------------------------
+                         required time                          1.521    
+                         arrival time                          -1.719    
+  -------------------------------------------------------------------
+                         slack                                 -0.198    
+
+Slack (VIOLATED) :        -0.198ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/C
+                            (rising edge-triggered cell FDCE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.148ns  (logic 1.207ns (29.099%)  route 2.941ns (70.901%))
+  Logic Levels:           14  (CARRY4=7 LUT3=1 LUT5=1 LUT6=5)
+  Clock Path Skew:        -0.040ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.098ns = ( 1.902 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.397ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.436    -2.397    student_top_inst/cpu_inst/u_if_id_reg/clk_out2
+    SLICE_X44Y255        FDCE                                         r  student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X44Y255        FDCE (Prop_fdce_C_Q)         0.223    -2.174 f  student_top_inst/cpu_inst/u_if_id_reg/if_id_data_o_reg[instr][29]/Q
+                         net (fo=22, routed)          0.752    -1.422    student_top_inst/cpu_inst/u_if_id_reg/Q[29]
+    SLICE_X36Y252                                                     f  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4/I0
+    SLICE_X36Y252        LUT6 (Prop_lut6_I0_O)        0.043    -1.379 r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4/O
+                         net (fo=1, routed)           0.251    -1.128    student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_4_n_0
+    SLICE_X36Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2/I0
+    SLICE_X36Y252        LUT6 (Prop_lut6_I0_O)        0.043    -1.085 r  student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2/O
+                         net (fo=3, routed)           0.199    -0.886    student_top_inst/cpu_inst/u_if_id_reg/id_ex_ctrl_o[uses_rs2]_i_2_n_0
+    SLICE_X36Y253                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10/I3
+    SLICE_X36Y253        LUT6 (Prop_lut6_I3_O)        0.043    -0.843 r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10/O
+                         net (fo=2, routed)           0.403    -0.440    student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_10_n_0
+    SLICE_X37Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_replica/I2
+    SLICE_X37Y252        LUT3 (Prop_lut3_I2_O)        0.043    -0.397 r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_replica/O
+                         net (fo=1, routed)           0.324    -0.073    student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_4_n_0_repN
+    SLICE_X33Y252                                                     r  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_1/I0
+    SLICE_X33Y252        LUT6 (Prop_lut6_I0_O)        0.043    -0.030 f  student_top_inst/cpu_inst/u_if_id_reg/pc_hold_inst_i_1/O
+                         net (fo=5, routed)           0.244     0.214    student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o_reg[rs1_val][0]_0
+    SLICE_X33Y251                                                     f  student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o[rs1_val][31]_i_8/I2
+    SLICE_X33Y251        LUT5 (Prop_lut5_I2_O)        0.043     0.257 r  student_top_inst/cpu_inst/u_mem_wb_reg/id_ex_data_o[rs1_val][31]_i_8/O
+                         net (fo=95, routed)          0.341     0.599    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o16_out
+    SLICE_X28Y250                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o[7]_i_5/I3
+    SLICE_X28Y250        LUT6 (Prop_lut6_I3_O)        0.043     0.642 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o[7]_i_5/O
+                         net (fo=1, routed)           0.426     1.068    student_top_inst/cpu_inst/u_mem_wb_reg/u_id_ex_reg/p_1_in[4]
+    SLICE_X29Y250                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1/DI[0]
+    SLICE_X29Y250        CARRY4 (Prop_carry4_DI[0]_CO[3])
+                                                      0.269     1.337 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.337    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[7]_i_1_n_0
+    SLICE_X29Y251                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1/CI
+    SLICE_X29Y251        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.390 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.390    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[11]_i_1_n_0
+    SLICE_X29Y252                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1/CI
+    SLICE_X29Y252        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.443 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.443    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[15]_i_1_n_0
+    SLICE_X29Y253                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1/CI
+    SLICE_X29Y253        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.496 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.496    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[19]_i_1_n_0
+    SLICE_X29Y254                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1/CI
+    SLICE_X29Y254        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.549 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.549    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[23]_i_1_n_0
+    SLICE_X29Y255                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1/CI
+    SLICE_X29Y255        CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.053     1.602 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     1.602    student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[27]_i_1_n_0
+    SLICE_X29Y256                                                     r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[31]_i_1/CI
+    SLICE_X29Y256        CARRY4 (Prop_carry4_CI_O[3])
+                                                      0.149     1.751 r  student_top_inst/cpu_inst/u_mem_wb_reg/early_load_addr_o_reg[31]_i_1/O[3]
+                         net (fo=1, routed)           0.000     1.751    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]_0[29]
+    SLICE_X29Y256        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.273     1.902    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y256        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]/C
+                         clock pessimism             -0.340     1.563    
+                         clock uncertainty           -0.059     1.504    
+    SLICE_X29Y256        FDRE (Setup_fdre_C_D)        0.049     1.553    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[31]
+  -------------------------------------------------------------------
+                         required time                          1.553    
+                         arrival time                          -1.751    
+  -------------------------------------------------------------------
+                         slack                                 -0.198    
+
+Slack (VIOLATED) :        -0.197ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][28]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.128ns  (logic 0.717ns (17.371%)  route 3.411ns (82.629%))
+  Logic Levels:           8  (CARRY4=1 LUT2=2 LUT3=1 LUT4=1 LUT5=2 RAMD64E=1)
+  Clock Path Skew:        -0.045ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.096ns = ( 1.904 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.390ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.443    -2.390    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y251        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X29Y251        FDRE (Prop_fdre_C_Q)         0.223    -2.167 r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/Q
+                         net (fo=8, routed)           0.362    -1.805    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[16]_0[6]
+    SLICE_X24Y249                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/I0
+    SLICE_X24Y249        LUT2 (Prop_lut2_I0_O)        0.043    -1.762 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/O
+                         net (fo=10, routed)          0.883    -0.879    u_dcache/l0_tag_reg_r1_0_63_9_9/DPRA0
+    SLICE_X38Y254                                                     r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/RADR0
+    SLICE_X38Y254        RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.043    -0.836 r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/O
+                         net (fo=1, routed)           0.544    -0.292    student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit1[0]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/I1
+    SLICE_X26Y252        LUT2 (Prop_lut2_I1_O)        0.043    -0.249 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/O
+                         net (fo=1, routed)           0.000    -0.249    student_top_inst/cpu_inst/u_mem/u_dcache/S[3]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/S[3]
+    SLICE_X26Y252        CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.193    -0.056 r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/CO[3]
+                         net (fo=1, routed)           0.456     0.400    student_top_inst/cpu_inst/u_id_ex_reg/CO[0]
+    SLICE_X24Y253                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/I1
+    SLICE_X24Y253        LUT3 (Prop_lut3_I1_O)        0.043     0.443 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/O
+                         net (fo=3, routed)           0.207     0.650    student_top_inst/cpu_inst/u_id_ex_reg/early_dcache_probe_hit
+    SLICE_X25Y255                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/I0
+    SLICE_X25Y255        LUT5 (Prop_lut5_I0_O)        0.043     0.693 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/O
+                         net (fo=33, routed)          0.435     1.128    student_top_inst/cpu_inst/u_id_ex_reg/u_ex1_stage/early_load_forward_hit1
+    SLICE_X25Y258                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/I1
+    SLICE_X25Y258        LUT5 (Prop_lut5_I1_O)        0.043     1.171 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/O
+                         net (fo=33, routed)          0.524     1.694    student_top_inst/cpu_inst/u_ex1_ex2_reg/early_load_forward_hit14_out
+    SLICE_X23Y261                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][28]_i_1/I2
+    SLICE_X23Y261        LUT4 (Prop_lut4_I2_O)        0.043     1.737 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][28]_i_1/O
+                         net (fo=1, routed)           0.000     1.737    student_top_inst/cpu_inst/u_ex1_ex2_reg/u_ex1_stage/early_load_forward_data[28]
+    SLICE_X23Y261        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][28]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.275     1.904    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X23Y261        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][28]/C
+                         clock pessimism             -0.340     1.565    
+                         clock uncertainty           -0.059     1.506    
+    SLICE_X23Y261        FDRE (Setup_fdre_C_D)        0.034     1.540    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][28]
+  -------------------------------------------------------------------
+                         required time                          1.540    
+                         arrival time                          -1.737    
+  -------------------------------------------------------------------
+                         slack                                 -0.197    
+
+Slack (VIOLATED) :        -0.189ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][21]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.114ns  (logic 0.717ns (17.427%)  route 3.397ns (82.573%))
+  Logic Levels:           8  (CARRY4=1 LUT2=2 LUT3=1 LUT5=2 LUT6=1 RAMD64E=1)
+  Clock Path Skew:        -0.049ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.100ns = ( 1.900 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.390ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.443    -2.390    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y251        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X29Y251        FDRE (Prop_fdre_C_Q)         0.223    -2.167 r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/Q
+                         net (fo=8, routed)           0.362    -1.805    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[16]_0[6]
+    SLICE_X24Y249                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/I0
+    SLICE_X24Y249        LUT2 (Prop_lut2_I0_O)        0.043    -1.762 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/O
+                         net (fo=10, routed)          0.883    -0.879    u_dcache/l0_tag_reg_r1_0_63_9_9/DPRA0
+    SLICE_X38Y254                                                     r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/RADR0
+    SLICE_X38Y254        RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.043    -0.836 r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/O
+                         net (fo=1, routed)           0.544    -0.292    student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit1[0]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/I1
+    SLICE_X26Y252        LUT2 (Prop_lut2_I1_O)        0.043    -0.249 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/O
+                         net (fo=1, routed)           0.000    -0.249    student_top_inst/cpu_inst/u_mem/u_dcache/S[3]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/S[3]
+    SLICE_X26Y252        CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.193    -0.056 r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/CO[3]
+                         net (fo=1, routed)           0.456     0.400    student_top_inst/cpu_inst/u_id_ex_reg/CO[0]
+    SLICE_X24Y253                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/I1
+    SLICE_X24Y253        LUT3 (Prop_lut3_I1_O)        0.043     0.443 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/O
+                         net (fo=3, routed)           0.207     0.650    student_top_inst/cpu_inst/u_id_ex_reg/early_dcache_probe_hit
+    SLICE_X25Y255                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/I0
+    SLICE_X25Y255        LUT5 (Prop_lut5_I0_O)        0.043     0.693 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/O
+                         net (fo=33, routed)          0.435     1.128    student_top_inst/cpu_inst/u_id_ex_reg/u_ex1_stage/early_load_forward_hit1
+    SLICE_X25Y258                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/I1
+    SLICE_X25Y258        LUT5 (Prop_lut5_I1_O)        0.043     1.171 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/O
+                         net (fo=33, routed)          0.510     1.681    student_top_inst/cpu_inst/u_ex1_ex2_reg/early_load_forward_hit14_out
+    SLICE_X25Y263                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][21]_i_1/I4
+    SLICE_X25Y263        LUT6 (Prop_lut6_I4_O)        0.043     1.724 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][21]_i_1/O
+                         net (fo=1, routed)           0.000     1.724    student_top_inst/cpu_inst/u_ex1_ex2_reg/u_ex1_stage/early_load_forward_data[21]
+    SLICE_X25Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][21]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.271     1.900    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X25Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][21]/C
+                         clock pessimism             -0.340     1.561    
+                         clock uncertainty           -0.059     1.502    
+    SLICE_X25Y263        FDRE (Setup_fdre_C_D)        0.033     1.535    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][21]
+  -------------------------------------------------------------------
+                         required time                          1.535    
+                         arrival time                          -1.724    
+  -------------------------------------------------------------------
+                         slack                                 -0.189    
+
+Slack (VIOLATED) :        -0.187ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][20]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.113ns  (logic 0.717ns (17.431%)  route 3.396ns (82.569%))
+  Logic Levels:           8  (CARRY4=1 LUT2=2 LUT3=1 LUT5=2 LUT6=1 RAMD64E=1)
+  Clock Path Skew:        -0.049ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.100ns = ( 1.900 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.390ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.443    -2.390    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y251        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X29Y251        FDRE (Prop_fdre_C_Q)         0.223    -2.167 r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/Q
+                         net (fo=8, routed)           0.362    -1.805    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[16]_0[6]
+    SLICE_X24Y249                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/I0
+    SLICE_X24Y249        LUT2 (Prop_lut2_I0_O)        0.043    -1.762 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/O
+                         net (fo=10, routed)          0.883    -0.879    u_dcache/l0_tag_reg_r1_0_63_9_9/DPRA0
+    SLICE_X38Y254                                                     r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/RADR0
+    SLICE_X38Y254        RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.043    -0.836 r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/O
+                         net (fo=1, routed)           0.544    -0.292    student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit1[0]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/I1
+    SLICE_X26Y252        LUT2 (Prop_lut2_I1_O)        0.043    -0.249 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/O
+                         net (fo=1, routed)           0.000    -0.249    student_top_inst/cpu_inst/u_mem/u_dcache/S[3]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/S[3]
+    SLICE_X26Y252        CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.193    -0.056 r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/CO[3]
+                         net (fo=1, routed)           0.456     0.400    student_top_inst/cpu_inst/u_id_ex_reg/CO[0]
+    SLICE_X24Y253                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/I1
+    SLICE_X24Y253        LUT3 (Prop_lut3_I1_O)        0.043     0.443 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/O
+                         net (fo=3, routed)           0.207     0.650    student_top_inst/cpu_inst/u_id_ex_reg/early_dcache_probe_hit
+    SLICE_X25Y255                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/I0
+    SLICE_X25Y255        LUT5 (Prop_lut5_I0_O)        0.043     0.693 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/O
+                         net (fo=33, routed)          0.435     1.128    student_top_inst/cpu_inst/u_id_ex_reg/u_ex1_stage/early_load_forward_hit1
+    SLICE_X25Y258                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/I1
+    SLICE_X25Y258        LUT5 (Prop_lut5_I1_O)        0.043     1.171 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/O
+                         net (fo=33, routed)          0.509     1.680    student_top_inst/cpu_inst/u_ex1_ex2_reg/early_load_forward_hit14_out
+    SLICE_X25Y263                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][20]_i_1/I4
+    SLICE_X25Y263        LUT6 (Prop_lut6_I4_O)        0.043     1.723 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][20]_i_1/O
+                         net (fo=1, routed)           0.000     1.723    student_top_inst/cpu_inst/u_ex1_ex2_reg/u_ex1_stage/early_load_forward_data[20]
+    SLICE_X25Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][20]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.271     1.900    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X25Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][20]/C
+                         clock pessimism             -0.340     1.561    
+                         clock uncertainty           -0.059     1.502    
+    SLICE_X25Y263        FDRE (Setup_fdre_C_D)        0.034     1.536    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][20]
+  -------------------------------------------------------------------
+                         required time                          1.536    
+                         arrival time                          -1.723    
+  -------------------------------------------------------------------
+                         slack                                 -0.187    
+
+Slack (VIOLATED) :        -0.180ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][25]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.107ns  (logic 0.717ns (17.460%)  route 3.390ns (82.540%))
+  Logic Levels:           8  (CARRY4=1 LUT2=2 LUT3=1 LUT4=1 LUT5=2 RAMD64E=1)
+  Clock Path Skew:        -0.049ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.100ns = ( 1.900 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.390ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.443    -2.390    student_top_inst/cpu_inst/u_id_ex_reg/clk_out2
+    SLICE_X29Y251        FDRE                                         r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X29Y251        FDRE (Prop_fdre_C_Q)         0.223    -2.167 r  student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[8]/Q
+                         net (fo=8, routed)           0.362    -1.805    student_top_inst/cpu_inst/u_id_ex_reg/early_load_addr_o_reg[16]_0[6]
+    SLICE_X24Y249                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/I0
+    SLICE_X24Y249        LUT2 (Prop_lut2_I0_O)        0.043    -1.762 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_tag_index_inst__4_i_1/O
+                         net (fo=10, routed)          0.883    -0.879    u_dcache/l0_tag_reg_r1_0_63_9_9/DPRA0
+    SLICE_X38Y254                                                     r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/RADR0
+    SLICE_X38Y254        RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.043    -0.836 r  u_dcache/l0_tag_reg_r1_0_63_9_9/DP/O
+                         net (fo=1, routed)           0.544    -0.292    student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit1[0]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/I1
+    SLICE_X26Y252        LUT2 (Prop_lut2_I1_O)        0.043    -0.249 r  student_top_inst/cpu_inst/u_id_ex_reg/probe_l0_hit0_carry_i_1/O
+                         net (fo=1, routed)           0.000    -0.249    student_top_inst/cpu_inst/u_mem/u_dcache/S[3]
+    SLICE_X26Y252                                                     r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/S[3]
+    SLICE_X26Y252        CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.193    -0.056 r  student_top_inst/cpu_inst/u_mem/u_dcache/probe_l0_hit0_carry/CO[3]
+                         net (fo=1, routed)           0.456     0.400    student_top_inst/cpu_inst/u_id_ex_reg/CO[0]
+    SLICE_X24Y253                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/I1
+    SLICE_X24Y253        LUT3 (Prop_lut3_I1_O)        0.043     0.443 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_2/O
+                         net (fo=3, routed)           0.207     0.650    student_top_inst/cpu_inst/u_id_ex_reg/early_dcache_probe_hit
+    SLICE_X25Y255                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/I0
+    SLICE_X25Y255        LUT5 (Prop_lut5_I0_O)        0.043     0.693 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_11/O
+                         net (fo=33, routed)          0.435     1.128    student_top_inst/cpu_inst/u_id_ex_reg/u_ex1_stage/early_load_forward_hit1
+    SLICE_X25Y258                                                     r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/I1
+    SLICE_X25Y258        LUT5 (Prop_lut5_I1_O)        0.043     1.171 r  student_top_inst/cpu_inst/u_id_ex_reg/data_o[load_hit_early]_i_6/O
+                         net (fo=33, routed)          0.503     1.673    student_top_inst/cpu_inst/u_ex1_ex2_reg/early_load_forward_hit14_out
+    SLICE_X24Y263                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][25]_i_1/I2
+    SLICE_X24Y263        LUT4 (Prop_lut4_I2_O)        0.043     1.716 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[load_rdata_early][25]_i_1/O
+                         net (fo=1, routed)           0.000     1.716    student_top_inst/cpu_inst/u_ex1_ex2_reg/u_ex1_stage/early_load_forward_data[25]
+    SLICE_X24Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][25]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.271     1.900    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X24Y263        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][25]/C
+                         clock pessimism             -0.340     1.561    
+                         clock uncertainty           -0.059     1.502    
+    SLICE_X24Y263        FDRE (Setup_fdre_C_D)        0.034     1.536    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[load_rdata_early][25]
+  -------------------------------------------------------------------
+                         required time                          1.536    
+                         arrival time                          -1.716    
+  -------------------------------------------------------------------
+                         slack                                 -0.180    
+
+Slack (VIOLATED) :        -0.178ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][24]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][5]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.079ns  (logic 0.567ns (13.902%)  route 3.512ns (86.098%))
+  Logic Levels:           8  (LUT2=2 LUT3=1 LUT5=1 LUT6=4)
+  Clock Path Skew:        -0.107ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.098ns = ( 1.902 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.330ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.503    -2.330    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X7Y260         FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][24]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X7Y260         FDRE (Prop_fdre_C_Q)         0.223    -2.107 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][24]/Q
+                         net (fo=67, routed)          0.779    -1.329    student_top_inst/cpu_inst/u_ex1_ex2_reg/ex1_ex2_data[alu_a][24]
+    SLICE_X9Y257                                                      f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_34/I0
+    SLICE_X9Y257         LUT3 (Prop_lut3_I0_O)        0.043    -1.286 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_34/O
+                         net (fo=2, routed)           0.186    -1.099    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_34_n_0
+    SLICE_X9Y257                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_24/I3
+    SLICE_X9Y257         LUT5 (Prop_lut5_I3_O)        0.043    -1.056 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_24/O
+                         net (fo=5, routed)           0.685    -0.371    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_24_n_0
+    SLICE_X7Y254                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_10/I0
+    SLICE_X7Y254         LUT6 (Prop_lut6_I0_O)        0.043    -0.328 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_10/O
+                         net (fo=2, routed)           0.236    -0.092    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][4]_i_10_n_0
+    SLICE_X7Y254                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_9/I0
+    SLICE_X7Y254         LUT2 (Prop_lut2_I0_O)        0.043    -0.049 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_9/O
+                         net (fo=1, routed)           0.470     0.421    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_9_n_0
+    SLICE_X10Y254                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_3/I0
+    SLICE_X10Y254        LUT6 (Prop_lut6_I0_O)        0.043     0.464 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_3/O
+                         net (fo=1, routed)           0.420     0.884    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_3_n_0
+    SLICE_X15Y254                                                     f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_1/I1
+    SLICE_X15Y254        LUT6 (Prop_lut6_I1_O)        0.043     0.927 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_1/O
+                         net (fo=6, routed)           0.487     1.414    student_top_inst/cpu_inst/u_ex1_ex2_reg/ex_data[alu_result][5]
+    SLICE_X21Y264                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][5]_i_4/I1
+    SLICE_X21Y264        LUT2 (Prop_lut2_I1_O)        0.043     1.457 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][5]_i_4/O
+                         net (fo=1, routed)           0.248     1.705    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][5]_i_4_n_0
+    SLICE_X20Y265                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][5]_i_1/I4
+    SLICE_X20Y265        LUT6 (Prop_lut6_I4_O)        0.043     1.748 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][5]_i_1/O
+                         net (fo=1, routed)           0.000     1.748    student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][31]_4[5]
+    SLICE_X20Y265        FDRE                                         r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][5]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.273     1.902    student_top_inst/cpu_inst/u_ex_mem_reg/clk_out2
+    SLICE_X20Y265        FDRE                                         r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][5]/C
+                         clock pessimism             -0.340     1.563    
+                         clock uncertainty           -0.059     1.504    
+    SLICE_X20Y265        FDRE (Setup_fdre_C_D)        0.066     1.570    student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][5]
+  -------------------------------------------------------------------
+                         required time                          1.570    
+                         arrival time                          -1.748    
+  -------------------------------------------------------------------
+                         slack                                 -0.178    
+
+Slack (VIOLATED) :        -0.174ns  (required time - arrival time)
+  Source:                 student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][9]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Destination:            student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][2]/D
+                            (rising edge-triggered cell FDRE clocked by clk_out2_pll  {rise@0.000ns fall@2.000ns period=4.000ns})
+  Path Group:             clk_out2_pll
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            4.000ns  (clk_out2_pll rise@4.000ns - clk_out2_pll rise@0.000ns)
+  Data Path Delay:        4.130ns  (logic 0.567ns (13.727%)  route 3.563ns (86.273%))
+  Logic Levels:           8  (LUT3=1 LUT5=2 LUT6=5)
+  Clock Path Skew:        -0.050ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -2.093ns = ( 1.907 - 4.000 ) 
+    Source Clock Delay      (SCD):    -2.382ns
+    Clock Pessimism Removal (CPR):    -0.340ns
+  Clock Uncertainty:      0.059ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.094ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_out2_pll rise edge)
+                                                      0.000     0.000 r  
+    AD12                                              0.000     0.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.906     0.906 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.098     2.004    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -8.058    -6.054 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.128    -3.926    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.093    -3.833 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.451    -2.382    student_top_inst/cpu_inst/u_ex1_ex2_reg/clk_out2
+    SLICE_X11Y257        FDRE                                         r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][9]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X11Y257        FDRE (Prop_fdre_C_Q)         0.223    -2.159 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o_reg[alu_a][9]/Q
+                         net (fo=67, routed)          0.647    -1.512    student_top_inst/cpu_inst/u_ex1_ex2_reg/Q[9]
+    SLICE_X9Y253                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_57/I0
+    SLICE_X9Y253         LUT6 (Prop_lut6_I0_O)        0.043    -1.469 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_57/O
+                         net (fo=1, routed)           0.431    -1.038    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_57_n_0
+    SLICE_X9Y254                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_46_rewire/I1
+    SLICE_X9Y254         LUT5 (Prop_lut5_I1_O)        0.043    -0.995 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_46_rewire/O
+                         net (fo=2, routed)           0.490    -0.505    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_46_n_0
+    SLICE_X7Y253                                                      r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_24_rewire/I4
+    SLICE_X7Y253         LUT6 (Prop_lut6_I4_O)        0.043    -0.462 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_24_rewire/O
+                         net (fo=4, routed)           0.463     0.001    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][5]_i_24_n_0
+    SLICE_X12Y252                                                     f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_14/I2
+    SLICE_X12Y252        LUT3 (Prop_lut3_I2_O)        0.043     0.044 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_14/O
+                         net (fo=2, routed)           0.371     0.415    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_14_n_0
+    SLICE_X12Y252                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_7/I0
+    SLICE_X12Y252        LUT6 (Prop_lut6_I0_O)        0.043     0.458 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_7/O
+                         net (fo=1, routed)           0.346     0.804    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_7_n_0
+    SLICE_X13Y252                                                     f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_3/I2
+    SLICE_X13Y252        LUT6 (Prop_lut6_I2_O)        0.043     0.847 f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_3/O
+                         net (fo=2, routed)           0.245     1.092    student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_3_n_0
+    SLICE_X15Y253                                                     f  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_1/I3
+    SLICE_X15Y253        LUT5 (Prop_lut5_I3_O)        0.043     1.135 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[alu_result][2]_i_1/O
+                         net (fo=3, routed)           0.570     1.705    student_top_inst/cpu_inst/u_ex1_ex2_reg/ex_data[alu_result][2]
+    SLICE_X22Y257                                                     r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][2]_i_1/I4
+    SLICE_X22Y257        LUT6 (Prop_lut6_I4_O)        0.043     1.748 r  student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o[bypass_value][2]_i_1/O
+                         net (fo=1, routed)           0.000     1.748    student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][31]_4[2]
+    SLICE_X22Y257        FDRE                                         r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][2]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_out2_pll rise edge)
+                                                      4.000     4.000 r  
+    AD12                                              0.000     4.000 r  i_sys_clk_p (IN)
+                         net (fo=0)                   0.000     4.000    pll_inst/inst/clk_in1_p
+    AD12                                                              r  pll_inst/inst/clkin1_ibufgds/I
+    AD12                 IBUFDS (Prop_ibufds_I_O)     0.803     4.803 r  pll_inst/inst/clkin1_ibufgds/O
+                         net (fo=1, routed)           1.001     5.804    pll_inst/inst/clk_in1_pll
+    PLLE2_ADV_X1Y1                                                    r  pll_inst/inst/plle2_adv_inst/CLKIN1
+    PLLE2_ADV_X1Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT1)
+                                                     -7.261    -1.457 r  pll_inst/inst/plle2_adv_inst/CLKOUT1
+                         net (fo=1, routed)           2.003     0.546    pll_inst/inst/clk_out2_pll
+    BUFGCTRL_X0Y0                                                     r  pll_inst/inst/clkout2_buf/I
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.083     0.629 r  pll_inst/inst/clkout2_buf/O
+                         net (fo=5771, routed)        1.278     1.907    student_top_inst/cpu_inst/u_ex_mem_reg/clk_out2
+    SLICE_X22Y257        FDRE                                         r  student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][2]/C
+                         clock pessimism             -0.340     1.568    
+                         clock uncertainty           -0.059     1.509    
+    SLICE_X22Y257        FDRE (Setup_fdre_C_D)        0.065     1.574    student_top_inst/cpu_inst/u_ex_mem_reg/data_o_reg[bypass_value][2]
+  -------------------------------------------------------------------
+                         required time                          1.574    
+                         arrival time                          -1.748    
+  -------------------------------------------------------------------
+                         slack                                 -0.174    
+
+
+
+

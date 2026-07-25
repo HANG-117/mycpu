@@ -112,7 +112,9 @@ module myCPU(
     // 分支预测
     // ============================================================
     logic        if_pred_taken, if_id_pred_taken;
+    logic        bp_pred_taken;
     logic [31:0] if_pred_target;
+    logic [31:0] bp_pred_target;
 
     // ============================================================
     // 访存（MEM）停顿
@@ -174,8 +176,13 @@ module myCPU(
     // ============================================================
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
+    logic        branch_update_valid;
 
     assign mem_result_fire = mem_result_valid && mem_wb_ready;
+    assign branch_update_valid =
+        mem_result_fire &&
+        (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
+        !trap_flush;
     assign mem_mispredict  = mem_result_fire &&
                              (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
                              ex_mem_data.mispredict && !trap_flush;
@@ -363,8 +370,17 @@ module myCPU(
         .redirect_valid_i  (redirect_valid),
         .redirect_target_i (redirect_target),
 
-        .if_pred_taken_i   (if_pred_taken),
-        .if_pred_target_i  (if_pred_target),
+        .bp_pred_taken_i   (bp_pred_taken),
+        .bp_pred_target_i  (bp_pred_target),
+
+        .update_valid_i    (branch_update_valid),
+        .update_pc_i       (ex_mem_data.pc),
+        .update_instr_i    (ex_mem_data.instr),
+        .update_is_jump_i  (ex_mem_ctrl.jump),
+        .update_target_i   (ex_mem_data.actual_target),
+
+        .if_pred_taken_o   (if_pred_taken),
+        .if_pred_target_o  (if_pred_target),
 
         .pc_curr_o         (pc_curr)
     );
@@ -745,14 +761,12 @@ module myCPU(
         .rst                (cpu_rst),
 
         .if_pc_i            (pc_curr),
-        .pred_taken_o       (if_pred_taken),
-        .pred_target_o      (if_pred_target),
+        .pred_taken_o       (bp_pred_taken),
+        .pred_target_o      (bp_pred_target),
 
         .mem_pc_i           (ex_mem_data.pc),
         .mem_instr_i        (ex_mem_data.instr),
-        .mem_is_branch_i    (mem_result_fire &&
-                              (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                              !trap_flush),
+        .mem_is_branch_i    (branch_update_valid),
         .mem_is_jump_i      (ex_mem_ctrl.jump),
 
         .mem_actual_taken_i (ex_mem_data.actual_taken),

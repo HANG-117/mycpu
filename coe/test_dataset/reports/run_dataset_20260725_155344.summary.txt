@@ -1,0 +1,35 @@
+====================================================
+ Official Dataset Board MMIO Trace Report
+====================================================
+Date              : 2026年07月25日 15:53:44
+Mode              : dataset
+Spike difftest    : disabled
+Dataset flat MMIO : disabled
+Real MMIO         : enabled
+Elapsed seconds   : 0
+Exit code         : 126
+Max cycles        : 1000
+Progress interval : 500
+History size      : 200
+Log file          : coe/test_dataset/reports/run_dataset_20260725_155344.log
+
+-------------------- Result ------------------------
+RESULT            : ABNORMAL EXIT
+Reason            : simulation returned non-zero exit code
+
+-------------------- MMIO Summary -------------------
+MMIO-WR total      : 
+MMIO-RD total      : 
+LED writes         : 
+SEG writes         : 0
+CNT writes         : 
+
+---------------- Performance / BP Stats ------------
+
+---------------- Last MMIO Lines --------------------
+
+---------------- Last Progress Lines ---------------
+
+---------------- Final 100 Lines --------------------
+/bin/bash: 行 19: ././obj_dir/Vstudent_top: 无法执行二进制文件: Exec format error
+====================================================

@@ -1,0 +1,27 @@
+====================================================
+ Official Dataset Core Difftest Report
+====================================================
+Date              : Sat Jul 25 17:06:39 CST 2026
+Mode              : core_diff
+Spike difftest    : enabled
+Dataset flat MMIO : enabled
+Elapsed seconds   : 0
+Exit code         : 1
+Max cycles        : 5000000000
+Progress interval : 10000000
+History size      : 200
+Log file          : coe/test_dataset/reports/run_core_diff_20260725_170639.log
+
+-------------------- Result ------------------------
+RESULT            : ABNORMAL EXIT
+Reason            : simulation returned non-zero exit code
+
+---------------- Performance / BP Stats ------------
+
+---------------- Last Progress Lines ---------------
+
+---------------- Error Context ----------------------
+
+---------------- Final 100 Lines --------------------
+[Difftest] This simulator was built without Spike support. Use +no_difftest or rebuild with DIFFTEST=1 and Spike installed.
+====================================================
