@@ -35,19 +35,28 @@
 SHELL := /bin/bash
 
 TOP_MODULE = student_top
-RTL_DIR    = ./rtl
-SIM_DIR    = ./sim
-OBJ_DIR    = ./obj_dir
-SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
+PROJECT_ROOT := $(CURDIR)
+RTL_DIR    = $(PROJECT_ROOT)/rtl
+SIM_DIR    = $(PROJECT_ROOT)/sim
+OBJ_ROOT  ?= $(HOME)/mycpu_obj
+EXEEXT ?=
+ifeq ($(OS),Windows_NT)
+EXEEXT = .exe
+endif
 
 TEST ?= led_test
 DIFFTEST ?= 1
 
-ifeq ($(DIFFTEST),0)
-DIFF_ARG = +no_difftest
-else
-DIFF_ARG =
-endif
+BUILD_FLAVOR = $(if $(filter 0,$(DIFFTEST)),nodifftest,difftest)
+DIFF_ARG = $(if $(filter 0,$(DIFFTEST)),+no_difftest,)
+
+OBJ_DIR   ?= $(OBJ_ROOT)/$(BUILD_FLAVOR)
+SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)$(EXEEXT)
+
+CORE_DIFF_OBJ_DIR     = $(OBJ_ROOT)/difftest
+CORE_DIFF_SIM_EXEC    = $(CORE_DIFF_OBJ_DIR)/V$(TOP_MODULE)$(EXEEXT)
+BOARD_TRACE_OBJ_DIR   = $(OBJ_ROOT)/nodifftest
+BOARD_TRACE_SIM_EXEC  = $(BOARD_TRACE_OBJ_DIR)/V$(TOP_MODULE)$(EXEEXT)
 
 ELF_FILE      = tests/elf/$(TEST)
 HEX_FILE      = tests/hex/$(TEST).irom.hex
@@ -94,16 +103,25 @@ SPIKE_LIB  = $(SPIKE_PATH)/lib
 VFLAGS  = --cc --exe --build -j 8
 VFLAGS += --top-module $(TOP_MODULE)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))
+VFLAGS += -Mdir $(OBJ_DIR)
 VFLAGS += -Wno-fatal
 VFLAGS += --trace
-VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
+VFLAGS += -DVIVADO_SIM_DEBUG
 
-CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
-LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
+CFLAGS  = -std=c++17 -O2
+VFLAGS += $(if $(filter 0,$(DIFFTEST)),,-DENABLE_DIFFTEST)
+CFLAGS += $(if $(filter 0,$(DIFFTEST)),,-DENABLE_DIFFTEST -I$(SPIKE_INC))
+LDFLAGS = $(if $(filter 0,$(DIFFTEST)),,-L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB))
+VERILATOR_CFLAGS = $(foreach flag,$(CFLAGS),-CFLAGS $(flag))
+VERILATOR_LDFLAGS = $(foreach flag,$(LDFLAGS),-LDFLAGS $(flag))
+BUILD_CONFIG = $(OBJ_DIR)/.build_config
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
+        prepare_dataset prepare_dataset_rtl run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2
+.PHONY: FORCE
+
+FORCE:
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -130,17 +148,36 @@ build: prepare_tests $(SIM_EXEC)
 
 sim: $(SIM_EXEC)
 
-$(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC)
+$(OBJ_DIR):
+	@mkdir -p $(OBJ_DIR)
+
+$(BUILD_CONFIG): FORCE | $(OBJ_DIR)
+	@tmp="$@.tmp"; \
+	{ \
+		echo "TOP_MODULE=$(TOP_MODULE)"; \
+		echo "DIFFTEST=$(DIFFTEST)"; \
+		echo "BUILD_FLAVOR=$(BUILD_FLAVOR)"; \
+		echo "VFLAGS=$(VFLAGS)"; \
+		echo "VERILATOR_CFLAGS=$(VERILATOR_CFLAGS)"; \
+		echo "VERILATOR_LDFLAGS=$(VERILATOR_LDFLAGS)"; \
+	} > "$$tmp"; \
+	if ! test -f "$@" || ! cmp -s "$$tmp" "$@"; then \
+		mv "$$tmp" "$@"; \
+	else \
+		rm -f "$$tmp"; \
+	fi
+
+$(SIM_EXEC): $(BUILD_CONFIG) $(V_RTL_DEPS) $(C_SRC) makefile | $(OBJ_DIR)
 	@echo "-------------------------------------------------------"
 	@echo "=> [1/2] Building Verilator simulation model..."
 	@echo "-------------------------------------------------------"
-	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
+	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) $(VERILATOR_CFLAGS) $(VERILATOR_LDFLAGS)
 
 run: build $(SIM_EXEC)
 	@echo "-------------------------------------------------------"
 	@echo "=> [2/2] Running difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
-	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
+	$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
 run_all:
 	@python3 run_all.py
@@ -182,7 +219,18 @@ prepare_dataset:
 	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
 	@cd $(DATASET_DIR) && python3 ./prepare.py
 
-run_core_diff: sim prepare_dataset
+prepare_dataset_rtl:
+	@echo "-------------------------------------------------------"
+	@echo "=> [DATASET 0/2] Preparing official dataset RTL image..."
+	@echo "-------------------------------------------------------"
+	@test -f $(DATASET_IROM_COE) || (echo "Missing $(DATASET_IROM_COE)" && exit 1)
+	@test -f $(DATASET_DRAM_COE) || (echo "Missing $(DATASET_DRAM_COE)" && exit 1)
+	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
+	@cd $(DATASET_DIR) && DATASET_SKIP_ELF=1 python3 ./prepare.py
+
+run_core_diff: override DIFFTEST=1
+run_core_diff: prepare_dataset
+	@$(MAKE) DIFFTEST=1 OBJ_DIR=$(CORE_DIFF_OBJ_DIR) sim
 	@mkdir -p $(DATASET_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	LOG="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.log"; \
@@ -197,11 +245,12 @@ run_core_diff: sim prepare_dataset
 	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
 	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
 	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
+	echo "SIM_EXEC          = $(CORE_DIFF_SIM_EXEC)"; \
 	echo "LOG               = $$LOG"; \
 	echo "REPORT            = $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(DATASET_ELF) \
+	$(CORE_DIFF_SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
@@ -271,7 +320,9 @@ run_core_diff: sim prepare_dataset
 	echo "-------------------------------------------------------"; \
 	exit $$RUN_RESULT
 
-run_dataset: sim prepare_dataset
+run_dataset: override DIFFTEST=0
+run_dataset: prepare_dataset_rtl
+	@$(MAKE) DIFFTEST=0 OBJ_DIR=$(BOARD_TRACE_OBJ_DIR) sim
 	@mkdir -p $(DATASET_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	LOG="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.log"; \
@@ -287,11 +338,12 @@ run_dataset: sim prepare_dataset
 	echo "MAX_CYCLES        = $(DATASET_MAX_CYCLES)"; \
 	echo "PROGRESS_INTERVAL = $(DATASET_PROGRESS_INTERVAL)"; \
 	echo "HISTORY_SIZE      = $(DATASET_HISTORY_SIZE)"; \
+	echo "SIM_EXEC          = $(BOARD_TRACE_SIM_EXEC)"; \
 	echo "LOG               = $$LOG"; \
 	echo "REPORT            = $$REPORT"; \
 	echo "-------------------------------------------------------"; \
 	set -o pipefail; \
-	./$(SIM_EXEC) $(DATASET_ELF) \
+	$(BOARD_TRACE_SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
@@ -338,11 +390,11 @@ run_dataset: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "-------------------- MMIO Summary -------------------"; \
-		echo "MMIO-WR total      : $$(grep -c -E '\\[MMIO-WR\\]|\\[BRIDGE-WR-MMIO\\]|\\[BRIDGE-WR-LED\\]|\\[BRIDGE-WR-SEG\\]|\\[BRIDGE-WR-CNT\\]' "$$LOG" || true)"; \
-		echo "MMIO-RD total      : $$(grep -c -E '\\[MMIO-RD\\]|\\[BRIDGE-RD-MMIO\\]|\\[BRIDGE-RD-CNT\\]' "$$LOG" || true)"; \
-		echo "LED writes         : $$(grep -c -E '\\[BRIDGE-WR-LED\\]|addr=0x80200040' "$$LOG" || true)"; \
-		echo "SEG writes         : $$(grep -c -E '\\[BRIDGE-WR-SEG\\]|addr=0x80200020' "$$LOG" || true)"; \
-		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
+		echo "MMIO-WR total      : $$(grep -c -E '\[MMIO-WR\]|\[BRIDGE-WR-MMIO\]|\[BRIDGE-WR-LED\]|\[BRIDGE-WR-SEG\]|\[BRIDGE-WR-CNT\]' "$$LOG" || true)"; \
+		echo "MMIO-RD total      : $$(grep -c -E '\[MMIO-RD\]|\[BRIDGE-RD-MMIO\]|\[BRIDGE-RD-CNT\]' "$$LOG" || true)"; \
+		echo "LED writes         : $$(grep -c -E '\[BRIDGE-WR-LED\]|addr=0x80200040' "$$LOG" || true)"; \
+		echo "SEG writes         : $$(grep -c -E '\[BRIDGE-WR-SEG\]|addr=0x80200020' "$$LOG" || true)"; \
+		echo "CNT writes         : $$(grep -c -E '\[BRIDGE-WR-CNT\]|addr=0x80200050' "$$LOG" || true)"; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
 		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \
@@ -367,7 +419,7 @@ run_dataset: sim prepare_dataset
 
 clean:
 	@echo "=> Cleaning common generated files..."
-	rm -rf $(OBJ_DIR)
+	rm -rf $(OBJ_ROOT)
 	rm -f wave.vcd
 	rm -f dcache_tb.vvp
 	rm -f mem_dcache_tb.vvp

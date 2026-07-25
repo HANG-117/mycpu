@@ -15,20 +15,29 @@
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
-// 仿真参考模型 Spike 头文件
+// Spike reference model headers are only needed for difftest builds.
+#ifdef ENABLE_DIFFTEST
 #include <riscv/mmu.h>
 #include <riscv/sim.h>
 #include <riscv/processor.h>
+#endif
 
 // ============================================================
 // 全局配置
 // ============================================================
 
+#ifdef ENABLE_DIFFTEST
 static sim_t* spike_sim = nullptr;
 static processor_t* spike_cpu = nullptr;
+#endif
 
 static uint64_t commit_count = 0;
 static uint64_t current_cycle = 0;
+
+double sc_time_stamp()
+{
+    return static_cast<double>(current_cycle);
+}
 
 static bool no_difftest = false;
 static bool ecall_exit  = false;
@@ -729,6 +738,9 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         return;
     }
 
+#ifndef ENABLE_DIFFTEST
+    fail_and_exit("Spike difftest requested, but this simulator was built without ENABLE_DIFFTEST", rec);
+#else
     if (!spike_cpu) {
         fail_and_exit("spike_cpu is null", rec);
     }
@@ -792,6 +804,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             );
         }
     }
+#endif
 
     push_history(rec);
     maybe_print_progress(rec);
@@ -872,6 +885,14 @@ int main(int argc, char** argv)
         return 1;
     }
 
+#ifndef ENABLE_DIFFTEST
+    if (!no_difftest) {
+        std::cerr << "[Difftest] This simulator was built without Spike support. "
+                  << "Use +no_difftest or rebuild with DIFFTEST=1 and Spike installed.\n";
+        return 1;
+    }
+#endif
+
     // 加载十六进制镜像，用于打印 Spike PC 对应的指令、以及检测取指不一致。
     // The RTL already uses +quiet_commit solely to gate its per-commit debug
     // displays.  Add that existing output-only control by default, before the
@@ -951,6 +972,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     // 创建 Spike
     // ------------------------------------------------------------
+#ifdef ENABLE_DIFFTEST
     if (!no_difftest) {
         cfg_t cfg;
         cfg.isa = "rv32im_zicsr_zifencei_zbb_zbc_zbkx";
@@ -976,6 +998,7 @@ int main(int argc, char** argv)
         spike_sim->start();
         spike_cpu = spike_sim->get_core(0);
     }
+#endif
 
     // ------------------------------------------------------------
     // 复位 RTL
@@ -1040,11 +1063,13 @@ int main(int argc, char** argv)
 
     delete top;
 
+#ifdef ENABLE_DIFFTEST
     if (spike_sim) {
         delete spike_sim;
         spike_sim = nullptr;
         spike_cpu = nullptr;
     }
+#endif
 
     return 0;
 }

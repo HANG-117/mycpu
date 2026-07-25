@@ -23,6 +23,7 @@
 # ==============================================================================
 
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -208,12 +209,21 @@ def main():
     print(f"[DATASET] {dram_coe} -> {dram_hex} ({len(dram_words)} words)")
 
     # ---------- 3. 构建 ELF ----------
-    build_elf(out_dir, out_elf)
-    print(f"[DATASET] ELF ready: {out_elf}")
+    skip_elf = os.environ.get("DATASET_SKIP_ELF") == "1"
+    elf_ready = False
+    if skip_elf:
+        print("[DATASET] Skipping Spike ELF build (DATASET_SKIP_ELF=1)")
+        if out_elf.exists():
+            elf_ready = True
+            print(f"[DATASET] Reusing existing ELF for dump: {out_elf}")
+    else:
+        build_elf(out_dir, out_elf)
+        elf_ready = True
+        print(f"[DATASET] ELF ready: {out_elf}")
 
     # ---------- 4. 生成 Dump 文件（核心改动）----------
     # 4.1 irom.dump：优先使用 objdump 反汇编（完美复现你贴出的效果）
-    success = generate_irom_disassembly(out_elf, irom_dump)
+    success = generate_irom_disassembly(out_elf, irom_dump) if elf_ready else False
     if not success:
         # 如果环境缺少 objdump（比如纯 Windows 无 RISCV 工具链），降级为原始 hex dump
         write_dump_raw(irom_dump, irom_words, IROM_BASE)

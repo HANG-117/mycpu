@@ -1,8 +1,8 @@
 module branch_predictor #(
-    parameter int BTB_AW   = 6,
+    parameter int BTB_AW   = 5,
     parameter int PHT_AW   = 8,
-    parameter int TAG_BITS = 10,
-    parameter int GHR_BITS = 12
+    parameter int TAG_BITS = 32 - BTB_AW - 2,
+    parameter int RAS_AW   = 3
 )(
     input  logic        clk,
     input  logic        rst,
@@ -19,8 +19,9 @@ module branch_predictor #(
     output logic [PHT_AW-1:0] if_global_pht_idx_o,
     output logic [PHT_AW-1:0] if_chooser_idx_o,
 
-    // ================= MEM stage deep update path =================
+    // ================= MEM stage update path =================
     input  logic [31:0] mem_pc_i,
+    input  logic [31:0] mem_instr_i,
     input  logic        mem_is_branch_i,
     input  logic        mem_is_jump_i,
     input  logic        mem_actual_taken_i,
@@ -34,7 +35,9 @@ module branch_predictor #(
 );
 
     localparam int BTB_DEPTH = 1 << BTB_AW;
-    localparam int PHT_DEPTH = 1 << PHT_AW;
+    localparam int BHT_DEPTH = 1 << PHT_AW;
+    localparam int RAS_DEPTH = 1 << RAS_AW;
+    localparam logic [RAS_AW:0] RAS_COUNT_MAX = {1'b1, {RAS_AW{1'b0}}};
 
     localparam logic [1:0]
         NT_STRONG = 2'b00,
@@ -44,13 +47,15 @@ module branch_predictor #(
 
     (* ram_style = "distributed" *) logic [31:0] btb_target [0:BTB_DEPTH-1];
     (* ram_style = "distributed" *) logic [TAG_BITS-1:0] btb_tag [0:BTB_DEPTH-1];
-    logic btb_valid   [0:BTB_DEPTH-1];
-    logic btb_is_jump [0:BTB_DEPTH-1];
+    logic btb_valid     [0:BTB_DEPTH-1];
+    logic btb_is_jump   [0:BTB_DEPTH-1];
+    logic btb_is_return [0:BTB_DEPTH-1];
 
-    (* ram_style = "distributed" *) logic [1:0] global_pht [0:PHT_DEPTH-1];
-    logic [GHR_BITS-1:0] global_history;
-    (* keep = "true", max_fanout = "8" *) logic [GHR_BITS-1:0] global_history_if_q;
-    logic [GHR_BITS-1:0] global_history_next;
+    (* ram_style = "distributed" *) logic [1:0] bht [0:BHT_DEPTH-1];
+
+    logic [31:0] ras [0:RAS_DEPTH-1];
+    logic [RAS_AW-1:0] ras_sp;
+    logic [RAS_AW:0]   ras_count;
 
     function automatic logic [1:0] sat_update(
         input logic [1:0] state,
@@ -62,92 +67,92 @@ module branch_predictor #(
                 NT_WEAK:   sat_update = taken ? T_WEAK   : NT_STRONG;
                 T_WEAK:    sat_update = taken ? T_STRONG : NT_WEAK;
                 T_STRONG:  sat_update = taken ? T_STRONG : T_WEAK;
-                default:   sat_update = T_WEAK;
+                default:   sat_update = NT_WEAK;
             endcase
-        end
-    endfunction
-
-    function automatic logic [PHT_AW-1:0] pc_hash(
-        input logic [31:0] pc
-    );
-        begin
-            pc_hash = pc[PHT_AW+1:2] ^ pc[(2*PHT_AW)+1:PHT_AW+2];
-        end
-    endfunction
-
-    function automatic logic [PHT_AW-1:0] fold_history(
-        input logic [GHR_BITS-1:0] hist
-    );
-        logic [PHT_AW-1:0] folded;
-        begin
-            folded = '0;
-            for (int i = 0; i < GHR_BITS; i++) begin
-                folded[i % PHT_AW] = folded[i % PHT_AW] ^ hist[i];
-            end
-            fold_history = folded;
         end
     endfunction
 
     wire [BTB_AW-1:0] if_btb_idx = if_pc_i[BTB_AW+1:2];
     wire [TAG_BITS-1:0] if_tag =
         if_pc_i[BTB_AW+TAG_BITS+1:BTB_AW+2];
+    wire [PHT_AW-1:0] if_bht_idx = if_pc_i[PHT_AW+1:2];
 
     wire [BTB_AW-1:0] mem_btb_idx = mem_pc_i[BTB_AW+1:2];
     wire [TAG_BITS-1:0] mem_tag =
         mem_pc_i[BTB_AW+TAG_BITS+1:BTB_AW+2];
 
-    wire [PHT_AW-1:0] if_gshare_idx =
-        pc_hash(if_pc_i) ^ fold_history(global_history_if_q);
-    wire [1:0] if_gshare_state = global_pht[if_gshare_idx];
     wire if_btb_hit = btb_valid[if_btb_idx] &&
                       (btb_tag[if_btb_idx] == if_tag);
+    wire [1:0] if_bht_state = bht[if_bht_idx];
+    wire ras_not_empty = (ras_count != '0);
+    wire [RAS_AW-1:0] ras_top_idx = ras_sp - {{(RAS_AW-1){1'b0}}, 1'b1};
+    wire [31:0] ras_target = ras[ras_top_idx];
 
-    // The IF path is only a direct-mapped BTB lookup plus one direction-table
-    // read.  Deep training state travels with the instruction to MEM.
+    wire if_return_hit = if_btb_hit && btb_is_return[if_btb_idx];
+    wire [31:0] if_btb_target =
+        (if_return_hit && ras_not_empty) ? ras_target : btb_target[if_btb_idx];
+
+    // BTB and BHT are looked up in parallel from PC.  The BHT only supplies
+    // direction; BTB/RAS supply the target.
     assign pred_taken_o =
-        if_btb_hit && (btb_is_jump[if_btb_idx] || if_gshare_state[1]);
+        if_btb_hit &&
+        (btb_is_jump[if_btb_idx] || if_bht_state[1]);
+    assign pred_target_o = if_btb_hit ? if_btb_target : 32'h0000_0000;
 
-    assign pred_target_o = if_btb_hit ? btb_target[if_btb_idx] : 32'h0000_0000;
-
-    assign if_local_pht_state_o  = if_gshare_state;
-    assign if_global_pht_state_o = if_gshare_state;
-    assign if_chooser_state_o    = T_WEAK;
-    assign if_local_pht_idx_o    = if_gshare_idx;
-    assign if_global_pht_idx_o   = if_gshare_idx;
-    assign if_chooser_idx_o      = if_gshare_idx;
+    assign if_local_pht_state_o  = if_bht_state;
+    assign if_global_pht_state_o = if_bht_state;
+    assign if_chooser_state_o    = NT_WEAK;
+    assign if_local_pht_idx_o    = if_bht_idx;
+    assign if_global_pht_idx_o   = if_bht_idx;
+    assign if_chooser_idx_o      = if_bht_idx;
 
     wire mem_update_valid = mem_is_branch_i;
     wire mem_update_cond  = mem_update_valid && !mem_is_jump_i;
-    assign global_history_next =
-        mem_update_cond ? {global_history[GHR_BITS-2:0], mem_actual_taken_i}
-                        : global_history;
+
+    wire [6:0] mem_opcode = mem_instr_i[6:0];
+    wire [4:0] mem_rd     = mem_instr_i[11:7];
+    wire [4:0] mem_rs1    = mem_instr_i[19:15];
+    wire mem_is_jalr      = (mem_opcode == 7'b1100111);
+    wire mem_is_return    = mem_is_jalr && (mem_rs1 == 5'd1);
+    wire mem_is_call      = mem_is_jump_i && (mem_rd == 5'd1) &&
+                            !(mem_is_jalr && (mem_rs1 == 5'd1));
 
     initial begin
-        for (int i = 0; i < PHT_DEPTH; i++) begin
-            global_pht[i] = T_WEAK;
+        for (int i = 0; i < BHT_DEPTH; i++) begin
+            bht[i] = NT_WEAK;
         end
     end
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            global_history      <= '0;
-            global_history_if_q <= '0;
+            ras_sp    <= '0;
+            ras_count <= '0;
             for (int i = 0; i < BTB_DEPTH; i++) begin
-                btb_valid[i]   <= 1'b0;
-                btb_is_jump[i] <= 1'b0;
+                btb_valid[i]     <= 1'b0;
+                btb_is_jump[i]   <= 1'b0;
+                btb_is_return[i] <= 1'b0;
             end
         end else begin
-            global_history_if_q <= global_history_next;
-
             if (mem_update_valid) begin
-                btb_valid[mem_btb_idx]   <= 1'b1;
-                btb_is_jump[mem_btb_idx] <= mem_is_jump_i;
+                btb_valid[mem_btb_idx]     <= 1'b1;
+                btb_is_jump[mem_btb_idx]   <= mem_is_jump_i;
+                btb_is_return[mem_btb_idx] <= mem_is_return;
 
                 if (mem_update_cond) begin
-                    global_pht[mem_old_global_pht_idx_i] <=
-                        sat_update(mem_old_global_pht_state_i,
+                    bht[mem_old_local_pht_idx_i] <=
+                        sat_update(mem_old_local_pht_state_i,
                                    mem_actual_taken_i);
-                    global_history <= global_history_next;
+                end
+
+                if (mem_is_call) begin
+                    ras[ras_sp] <= mem_pc_i + 32'd4;
+                    ras_sp <= ras_sp + {{(RAS_AW-1){1'b0}}, 1'b1};
+                    if (ras_count != RAS_COUNT_MAX) begin
+                        ras_count <= ras_count + {{RAS_AW{1'b0}}, 1'b1};
+                    end
+                end else if (mem_is_return && ras_not_empty) begin
+                    ras_sp <= ras_top_idx;
+                    ras_count <= ras_count - {{RAS_AW{1'b0}}, 1'b1};
                 end
             end
         end
@@ -160,10 +165,10 @@ module branch_predictor #(
         end
     end
 
-    logic unused_old_predictor_metadata;
-    assign unused_old_predictor_metadata =
-        ^{mem_old_local_pht_state_i,
-          mem_old_local_pht_idx_i,
+    logic unused_predictor_metadata;
+    assign unused_predictor_metadata =
+        ^{mem_old_global_pht_state_i,
+          mem_old_global_pht_idx_i,
           mem_old_chooser_idx_i};
 
 endmodule

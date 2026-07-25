@@ -749,6 +749,7 @@ module myCPU(
         .pred_target_o      (if_pred_target),
 
         .mem_pc_i           (ex_mem_data.pc),
+        .mem_instr_i        (ex_mem_data.instr),
         .mem_is_branch_i    (mem_result_fire &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
                               !trap_flush),
