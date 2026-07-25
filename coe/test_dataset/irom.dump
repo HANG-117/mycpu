@@ -1,3 +1,7 @@
+
+/mnt/d/3.Electronic_Information/core/mycpu--/coe/test_dataset/irom.elf:     file format elf32-littleriscv
+
+
 Disassembly of section .text:
 
 80000000 <_start>:

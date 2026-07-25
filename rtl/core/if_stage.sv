@@ -5,9 +5,9 @@ module if_stage import cpu_if_pkg::*; (
     input  logic [1:0]  if_local_pht_state_i,
     input  logic [1:0]  if_global_pht_state_i,
     input  logic [1:0]  if_chooser_state_i,
-    input  logic [5:0]  if_local_pht_idx_i,
-    input  logic [5:0]  if_global_pht_idx_i,
-    input  logic [5:0]  if_chooser_idx_i,
+    input  logic [7:0]  if_local_pht_idx_i,
+    input  logic [7:0]  if_global_pht_idx_i,
+    input  logic [7:0]  if_chooser_idx_i,
     output if_id_data_t if_data_o        // 打包输出给下一级
 );
 

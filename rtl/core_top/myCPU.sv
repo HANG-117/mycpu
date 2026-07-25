@@ -42,9 +42,9 @@ module myCPU(
     logic  [1:0] if_local_pht_state;
     logic  [1:0] if_global_pht_state;
     logic  [1:0] if_chooser_state;
-    logic  [5:0] if_local_pht_idx;
-    logic  [5:0] if_global_pht_idx;
-    logic  [5:0] if_chooser_idx;
+    logic  [7:0] if_local_pht_idx;
+    logic  [7:0] if_global_pht_idx;
+    logic  [7:0] if_chooser_idx;
     
 
     // ============================================================
