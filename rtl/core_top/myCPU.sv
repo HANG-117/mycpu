@@ -103,6 +103,7 @@ module myCPU(
     logic ex2_result_valid;
     logic ex1_result_valid;
     logic mem_result_valid;
+    logic mem_result_forward_valid;
     logic mem_result_fire;
     logic mem_wb_ready;
     logic id_allowin;
@@ -113,6 +114,23 @@ module myCPU(
     // ============================================================
     logic        if_pred_taken, if_id_pred_taken;
     logic [31:0] if_pred_target;
+    logic        bp_l1_valid;
+    logic [31:0] bp_l1_pc;
+    logic        bp_l1_pred_taken;
+    logic [31:0] bp_l1_pred_target;
+    logic [1:0]  bp_l1_local_pht_state;
+    logic [1:0]  bp_l1_global_pht_state;
+    logic [1:0]  bp_l1_chooser_state;
+    logic [7:0]  bp_l1_local_pht_idx;
+    logic [7:0]  bp_l1_global_pht_idx;
+    logic [7:0]  bp_l1_chooser_idx;
+    logic        bp_l1_if_id_match;
+    logic        bp_l1_redirect_valid;
+    logic [31:0] bp_l1_redirect_target;
+    logic        pc_redirect_valid;
+    logic [31:0] pc_redirect_target;
+    if_id_data_t if_id_data_for_id;
+    logic        if_id_pred_taken_for_id;
 
     // ============================================================
     // 访存（MEM）停顿
@@ -206,6 +224,36 @@ module myCPU(
         end else if (mem_mispredict) begin
             redirect_valid  = 1'b1;
             redirect_target = mem_recovery_pc;
+        end
+    end
+
+    assign bp_l1_if_id_match =
+        bp_l1_valid && if_id_valid && (if_id_data.pc == bp_l1_pc);
+    assign bp_l1_redirect_valid =
+        bp_l1_if_id_match &&
+        ((bp_l1_pred_taken != if_id_pred_taken) ||
+         (bp_l1_pred_taken && (bp_l1_pred_target != if_id_data.pred_target)));
+    assign bp_l1_redirect_target =
+        bp_l1_pred_taken ? bp_l1_pred_target : (bp_l1_pc + 32'd4);
+
+    assign pc_redirect_valid =
+        redirect_valid || (!trap_flush && !mem_mispredict && bp_l1_redirect_valid);
+    assign pc_redirect_target =
+        redirect_valid ? redirect_target : bp_l1_redirect_target;
+
+    always_comb begin
+        if_id_data_for_id = if_id_data;
+        if_id_pred_taken_for_id = if_id_pred_taken;
+
+        if (bp_l1_if_id_match) begin
+            if_id_data_for_id.pred_target      = bp_l1_pred_target;
+            if_id_data_for_id.local_pht_state  = bp_l1_local_pht_state;
+            if_id_data_for_id.global_pht_state = bp_l1_global_pht_state;
+            if_id_data_for_id.chooser_state    = bp_l1_chooser_state;
+            if_id_data_for_id.local_pht_idx    = bp_l1_local_pht_idx;
+            if_id_data_for_id.global_pht_idx   = bp_l1_global_pht_idx;
+            if_id_data_for_id.chooser_idx      = bp_l1_chooser_idx;
+            if_id_pred_taken_for_id            = bp_l1_pred_taken;
         end
     end
 
@@ -360,8 +408,8 @@ module myCPU(
         .rst               (cpu_rst),
         .stall_i           (pc_hold),
 
-        .redirect_valid_i  (redirect_valid),
-        .redirect_target_i (redirect_target),
+        .redirect_valid_i  (pc_redirect_valid),
+        .redirect_target_i (pc_redirect_target),
 
         .if_pred_taken_i   (if_pred_taken),
         .if_pred_target_i  (if_pred_target),
@@ -392,6 +440,16 @@ module myCPU(
         .rst          (cpu_rst),
         .stall_i      (if_id_hold),
         .flush_i      (if_id_flush),
+        .front_flush_i(bp_l1_redirect_valid && !redirect_valid),
+        .pred_override_i(bp_l1_if_id_match),
+        .pred_override_taken_i(bp_l1_pred_taken),
+        .pred_override_target_i(bp_l1_pred_target),
+        .pred_override_local_state_i(bp_l1_local_pht_state),
+        .pred_override_global_state_i(bp_l1_global_pht_state),
+        .pred_override_chooser_state_i(bp_l1_chooser_state),
+        .pred_override_local_idx_i(bp_l1_local_pht_idx),
+        .pred_override_global_idx_i(bp_l1_global_pht_idx),
+        .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_data),
         .if_pred_taken_i   (if_pred_taken),
         .if_pred_taken_o   (if_id_pred_taken),
@@ -403,11 +461,11 @@ module myCPU(
     // 译码（ID）
     // ============================================================
     id_stage u_id(
-        .data_i              (if_id_data),
+        .data_i              (if_id_data_for_id),
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
-        .if_id_pred_taken_i  (if_id_pred_taken),
-        .if_id_pred_target_i (if_id_data.pred_target),
+        .if_id_pred_taken_i  (if_id_pred_taken_for_id),
+        .if_id_pred_target_i (if_id_data_for_id.pred_target),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
         .current_priv_i      (current_priv),
@@ -437,7 +495,8 @@ module myCPU(
         .ex_mem_rd_valid_i   (ex_mem_ctrl.rd_valid),
         .ex_mem_load_i       (ex_mem_ctrl.load),
         .ex_mem_load_bypassable_i
-                              (ex_mem_data.load_hit_early || mem_result_valid),
+                              (ex_mem_data.load_hit_early ||
+                               mem_result_forward_valid),
 
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
@@ -486,7 +545,7 @@ module myCPU(
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
-        .fwd_ex_mem_result_valid_i(mem_result_valid),
+        .fwd_ex_mem_result_valid_i(mem_result_forward_valid),
         // Cached DRAM and uncached MMIO loads share the EX/MEM dependency
         // machinery.  Only DRAM responses are forwarded from EX/MEM; MMIO/CNT
         // data waits for the registered MEM/WB value to avoid a long board
@@ -595,6 +654,7 @@ module myCPU(
         .data_o          (mem_data),
         .ctrl_o          (mem_ctrl),
         .result_valid_o  (mem_result_valid),
+        .result_forward_valid_o(mem_result_forward_valid),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
         .perip_wen_o     (mem_perip_wen),
@@ -748,6 +808,17 @@ module myCPU(
         .pred_taken_o       (if_pred_taken),
         .pred_target_o      (if_pred_target),
 
+        .l1_valid_o         (bp_l1_valid),
+        .l1_pc_o            (bp_l1_pc),
+        .l1_pred_taken_o    (bp_l1_pred_taken),
+        .l1_pred_target_o   (bp_l1_pred_target),
+        .l1_local_pht_state_o (bp_l1_local_pht_state),
+        .l1_global_pht_state_o(bp_l1_global_pht_state),
+        .l1_chooser_state_o   (bp_l1_chooser_state),
+        .l1_local_pht_idx_o   (bp_l1_local_pht_idx),
+        .l1_global_pht_idx_o  (bp_l1_global_pht_idx),
+        .l1_chooser_idx_o     (bp_l1_chooser_idx),
+
         .mem_pc_i           (ex_mem_data.pc),
         .mem_is_branch_i    (mem_result_fire &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
@@ -764,6 +835,7 @@ module myCPU(
         .if_chooser_idx_o     (if_chooser_idx),
         .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
         .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
+        .mem_old_chooser_state_i   (ex_mem_data.chooser_state),
         .mem_old_local_pht_idx_i   (ex_mem_data.local_pht_idx),
         .mem_old_global_pht_idx_i  (ex_mem_data.global_pht_idx),
         .mem_old_chooser_idx_i     (ex_mem_data.chooser_idx)
@@ -774,7 +846,7 @@ module myCPU(
     // ============================================================
     assign if_stall_w   = 1'b0;
     assign if_id_allowin = !if_id_valid || id_allowin;
-    assign pc_hold      = !if_id_allowin && !redirect_valid;
+    assign pc_hold      = !if_id_allowin && !pc_redirect_valid;
     assign if_id_hold   = !if_id_allowin && !redirect_valid;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。

@@ -22,6 +22,7 @@ module mem_stage (
     output mem_wb_data_t data_o,
     output mem_wb_ctrl_t ctrl_o,
     output logic         result_valid_o,
+    output logic         result_forward_valid_o,
 
     output wire [31:0] perip_addr_o,
     output reg  [31:0] perip_wdata_o,
@@ -52,6 +53,7 @@ module mem_stage (
     logic dcache_req_valid;
     logic dcache_req_ready;
     logic dcache_rsp_valid;
+    logic dcache_rsp_forwardable;
     logic [31:0] dcache_rsp_rdata;
     logic early_load_hit;
     logic cached_load;
@@ -100,6 +102,11 @@ module mem_stage (
     assign result_valid_o = ex_mem_valid_i &&
                             !memory_token_killed &&
                             mem_operation_complete;
+    assign result_forward_valid_o =
+                            result_valid_o &&
+                            (!active_cached_load ||
+                             early_load_hit ||
+                             dcache_rsp_forwardable);
     assign mem_result_fire = result_valid_o && downstream_ready_i;
     assign mem_stall_o = ex_mem_valid_i && !memory_token_killed &&
                          (active_cached_load || active_cached_store) &&
@@ -192,6 +199,7 @@ module mem_stage (
         .cpu_req_ready_o    (dcache_req_ready),
         .cpu_rsp_valid_o    (dcache_rsp_valid),
         .cpu_rsp_rdata_o    (dcache_rsp_rdata),
+        .cpu_rsp_forwardable_o(dcache_rsp_forwardable),
         .busy_o             (),
         .probe_valid_i      (early_probe_valid_i),
         .probe_addr_i       (early_probe_addr_i),

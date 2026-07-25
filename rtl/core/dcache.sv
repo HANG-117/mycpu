@@ -16,6 +16,7 @@ module dcache (
     output logic        cpu_req_ready_o,
     output logic        cpu_rsp_valid_o,
     output logic [31:0] cpu_rsp_rdata_o,
+    output logic        cpu_rsp_forwardable_o,
     output logic        busy_o,
 
     // 给 EX2 的只读提前探测口。它不改变 cache 状态，也不接受 miss；
@@ -182,6 +183,8 @@ module dcache (
     logic [2:0]  issue_count_q;
     logic [2:0]  response_count_q;
     logic [31:0] miss_word_data_q;
+    logic        miss_rsp_pending_q;
+    logic        miss_rsp_sent_q;
     wire [5:0]   miss_l0_index = miss_addr_q[7:2] ^ miss_addr_q[13:8];
     wire [9:0]   miss_l0_tag   = miss_addr_q[17:8];
 
@@ -197,6 +200,7 @@ module dcache (
         cpu_req_ready_o = 1'b0;
         cpu_rsp_valid_o = 1'b0;
         cpu_rsp_rdata_o = 32'd0;
+        cpu_rsp_forwardable_o = 1'b0;
 
         mem_req_valid_o = 1'b0;
         mem_req_addr_o  = 32'd0;
@@ -216,9 +220,9 @@ module dcache (
                             mem_req_be_o    = cpu_req_be_i;
                             cpu_req_ready_o = mem_req_ready_i && cpu_rsp_ready_i;
                         end else begin
-                            // Lookup is accepted here, but both hit data and
-                            // refill data are returned from the registered
-                            // S_RESP state on a later cycle.
+                            // Main-cache hit data returns through S_RESP; the
+                            // refill path may still restart early from the
+                            // registered critical word.
                             cpu_req_ready_o = 1'b1;
                         end
                     end
@@ -232,6 +236,20 @@ module dcache (
                         mem_req_write_o = 1'b0;
                         mem_req_be_o    = 4'b0000;
                     end
+
+                    if (miss_rsp_pending_q && !miss_rsp_sent_q) begin
+                        cpu_rsp_valid_o = 1'b1;
+                        cpu_rsp_rdata_o = miss_word_data_q;
+                        cpu_rsp_forwardable_o = 1'b1;
+                    end
+                end
+
+                S_REFILL_COMMIT: begin
+                    if (miss_rsp_pending_q && !miss_rsp_sent_q) begin
+                        cpu_rsp_valid_o = 1'b1;
+                        cpu_rsp_rdata_o = miss_word_data_q;
+                        cpu_rsp_forwardable_o = 1'b1;
+                    end
                 end
 
                 S_RESP: begin
@@ -240,6 +258,7 @@ module dcache (
                     cpu_req_ready_o = 1'b1;
                     cpu_rsp_valid_o = 1'b1;
                     cpu_rsp_rdata_o = miss_word_data_q;
+                    cpu_rsp_forwardable_o = 1'b1;
                 end
 
                 default: begin
@@ -331,6 +350,8 @@ module dcache (
             issue_count_q    <= 3'd0;
             response_count_q <= 3'd0;
             miss_word_data_q <= 32'd0;
+            miss_rsp_pending_q <= 1'b0;
+            miss_rsp_sent_q  <= 1'b0;
             wr_cmd_valid_q   <= 1'b0;
             wr_cmd_index_q   <= 8'd0;
             wr_cmd_w0_index_q <= 8'd0;
@@ -401,11 +422,18 @@ module dcache (
                             miss_word_q      <= cpu_word;
                             issue_count_q    <= 3'd0;
                             response_count_q <= 3'd0;
+                            miss_rsp_pending_q <= 1'b0;
+                            miss_rsp_sent_q  <= 1'b0;
                             state_q          <= S_REFILL;
                         end
                     end
 
                     S_REFILL: begin
+                        if (miss_rsp_pending_q && !miss_rsp_sent_q &&
+                            cpu_rsp_ready_i) begin
+                            miss_rsp_sent_q <= 1'b1;
+                        end
+
                         if (mem_req_valid_o && mem_req_ready_i) begin
                             issue_count_q <= issue_count_q + 3'd1;
                         end
@@ -432,6 +460,7 @@ module dcache (
 
                             if (response_count_q[1:0] == miss_word_q) begin
                                 miss_word_data_q <= mem_rsp_rdata_i;
+                                miss_rsp_pending_q <= 1'b1;
                             end
 
                             if (response_count_q == 3'd3) begin
@@ -445,7 +474,11 @@ module dcache (
                     end
 
                     S_REFILL_COMMIT: begin
-                        state_q <= S_RESP;
+                        if (miss_rsp_sent_q ||
+                            (miss_rsp_pending_q && cpu_rsp_ready_i)) begin
+                            miss_rsp_sent_q <= 1'b1;
+                            state_q <= S_IDLE;
+                        end
                     end
 
                     S_RESP: begin

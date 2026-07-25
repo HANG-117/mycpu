@@ -25,7 +25,6 @@ module mul(
     localparam [1:0] S_IDLE  = 2'd0;
     localparam [1:0] S_CALC1 = 2'd1;
     localparam [1:0] S_CALC2 = 2'd2;
-    localparam [1:0] S_OUT   = 2'd3;
 
     reg [1:0] state;
 
@@ -44,13 +43,13 @@ module mul(
     reg               sel_high_q;
     
     (* use_dsp = "yes" *) reg signed [65:0] mult_res_q;
-    reg [31:0] result_q;
+    wire [31:0] result_sel = sel_high_q ? mult_res_q[63:32] : mult_res_q[31:0];
 
     // 输出信号直接由状态机和结果寄存器决定
     assign ready_o  = (state == S_IDLE);
-    assign valid_o  = (state == S_OUT);
+    assign valid_o  = (state == S_CALC2);
     assign busy_o   = (state != S_IDLE);
-    assign result_o = result_q;
+    assign result_o = result_sel;
 
     // =========================================================================
     // 时序逻辑：状态机与数据打拍
@@ -62,13 +61,11 @@ module mul(
             b_reg      <= 33'd0;
             sel_high_q <= 1'b0;
             mult_res_q <= 66'd0;
-            result_q   <= 32'd0;
         end else begin
             // -----------------------------------------------------------------
             // 数据路径 (Data Path)：自由流动，Vivado 会自动映射到 DSP 内部
             // -----------------------------------------------------------------
             mult_res_q <= a_reg * b_reg;
-            result_q   <= sel_high_q ? mult_res_q[63:32] : mult_res_q[31:0];
 
             // -----------------------------------------------------------------
             // 控制路径 (Control Path)：状态机
@@ -90,11 +87,13 @@ module mul(
                 end
 
                 S_CALC2: begin
-                    // 周期 2：结果截断与选择中，结果正在写入 result_q
-                    state <= S_OUT;
+                    // Product is registered in mult_res_q; hold it until EX2 can advance.
+                    if (ready_i) begin
+                        state <= S_IDLE;
+                    end
                 end
 
-                S_OUT: begin
+                2'd3: begin
                     // 周期 3：计算完成，输出有效。等待外部读取完毕 (ready_i) 后回落
                     if (ready_i) begin
                         state <= S_IDLE;
