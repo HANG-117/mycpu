@@ -106,7 +106,7 @@ package cpu_ex_pkg;
         logic        actual_taken;
         logic [31:0] actual_target;
  
-        // EX 阶段产生，EX/MEM 寄存后用于 PC redirect
+        // EX2 阶段产生：顶层直接用于提前 redirect，并寄存用于训练/统计
         logic        mispredict;
         logic [31:0] recovery_pc;
 

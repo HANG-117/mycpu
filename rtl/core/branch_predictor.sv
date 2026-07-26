@@ -1,7 +1,7 @@
 module branch_predictor #(
     parameter int BTB_AW   = 6,
     parameter int PHT_AW   = 8,
-    parameter int TAG_BITS = 10,
+    parameter int TAG_BITS = 6,
     parameter int GHR_BITS = 12
 )(
     input  logic        clk,

@@ -215,8 +215,8 @@ module ex2_stage(
     // Branch / Jump check
     //
     // 注意：
-    // redirect 仍然不要从这里直接回 PC。
-    // mispredict/recovery_pc 进入 EX/MEM，之后由 MEM 侧 redirect。
+    // mispredict/recovery_pc 同时供顶层 EX2 提前重定向，并随结果进入
+    // EX/MEM，供分支预测器训练和提交侧统计。
     // ============================================================
 
     jump_check u_jump_check(

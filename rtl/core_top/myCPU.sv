@@ -101,6 +101,7 @@ module myCPU(
     logic ex1_allowin;
     logic if_id_fetch_ready;
     logic ex2_result_valid;
+    logic ex2_result_fire;
     logic ex1_result_valid;
     logic mem_result_valid;
     logic mem_result_forward_valid;
@@ -190,14 +191,21 @@ module myCPU(
     // ============================================================
     // 分支恢复
     // ============================================================
-    logic        mem_mispredict;
-    logic [31:0] mem_recovery_pc;
+    logic        ex2_mispredict;
+    logic [31:0] ex2_recovery_pc;
 
     assign mem_result_fire = mem_result_valid && mem_wb_ready;
-    assign mem_mispredict  = mem_result_fire &&
-                             (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                             ex_mem_data.mispredict && !trap_flush;
-    assign mem_recovery_pc = ex_mem_data.recovery_pc;
+    assign ex2_result_fire = ex2_result_valid && mem_allowin;
+
+    // Resolve a transferred branch directly in EX2.  Gating with the EX2/MEM
+    // handshake prevents a blocked branch from redirecting repeatedly while
+    // an older memory operation owns EX/MEM.
+    assign ex2_mispredict = ex2_result_fire &&
+                            (ex_ctrl.branch || ex_ctrl.jump) &&
+                            !ex_ctrl.exc_valid &&
+                            ex_data.mispredict &&
+                            !trap_flush;
+    assign ex2_recovery_pc = ex_data.recovery_pc;
 
     // ============================================================
     logic mul_stall;
@@ -205,7 +213,7 @@ module myCPU(
     logic bitmanip_stall;
 
     // ============================================================
-    // 统一 PC redirect：trap/mret 优先于分支恢复
+    // 统一 PC redirect：trap/mret 优先于 EX2 分支恢复
     // ============================================================
     logic        redirect_valid;
     logic [31:0] redirect_target;
@@ -221,9 +229,9 @@ module myCPU(
         if (trap_redirect_valid) begin
             redirect_valid  = 1'b1;
             redirect_target = trap_redirect_pc;
-        end else if (mem_mispredict) begin
+        end else if (ex2_mispredict) begin
             redirect_valid  = 1'b1;
-            redirect_target = mem_recovery_pc;
+            redirect_target = ex2_recovery_pc;
         end
     end
 
@@ -237,7 +245,7 @@ module myCPU(
         bp_l1_pred_taken ? bp_l1_pred_target : (bp_l1_pc + 32'd4);
 
     assign pc_redirect_valid =
-        redirect_valid || (!trap_flush && !mem_mispredict && bp_l1_redirect_valid);
+        redirect_valid || (!redirect_valid && bp_l1_redirect_valid);
     assign pc_redirect_target =
         redirect_valid ? redirect_target : bp_l1_redirect_target;
 
@@ -622,7 +630,9 @@ module myCPU(
         .clk           (cpu_clk),
         .rst           (cpu_rst),
         .ex2_allowin_i (mem_allowin),
-        .redirect_i    (redirect_valid),
+        // An EX2 branch redirect kills only younger stages.  The resolving
+        // branch must still enter EX/MEM and retire normally.
+        .redirect_i    (1'b0),
         .trap_flush_i  (trap_flush),
 
         .valid_i   (ex2_result_valid),
@@ -925,13 +935,13 @@ module myCPU(
     wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
     wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
     wire stat_div_wait_stall   = !stat_trap_flush && !lsu_stall_w && !mul_stall && div_stall;
-    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && !bitmanip_stall && mem_mispredict;
+    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && !bitmanip_stall && ex2_mispredict;
     wire stat_no_global_stall  = !stat_trap_flush &&
                                  !lsu_stall_w &&
                                  !mul_stall &&
                                  !div_stall &&
                                  !bitmanip_stall &&
-                                 !mem_mispredict;
+                                 !ex2_mispredict;
     // RAW bubble 现由 id_stage.issue_valid_o=0 注入，不再依赖 ID/EX flush。
     wire stat_raw_stall        = stat_no_global_stall && if_id_valid &&
                                  ex1_allowin && raw_stall_id_ex;
