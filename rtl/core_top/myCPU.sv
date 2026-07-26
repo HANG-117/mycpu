@@ -93,13 +93,13 @@ module myCPU(
     // ============================================================
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
-    (* keep = "true", max_fanout = "32" *) logic pc_hold;
-    (* keep = "true", max_fanout = "32" *) logic if_id_hold;
+    logic pc_hold;
+    logic if_id_hold;
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
     logic ex1_allowin;
-    logic if_id_allowin;
+    logic if_id_fetch_ready;
     logic ex2_result_valid;
     logic ex1_result_valid;
     logic mem_result_valid;
@@ -439,6 +439,7 @@ module myCPU(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
         .stall_i      (if_id_hold),
+        .consume_i    (id_allowin),
         .flush_i      (if_id_flush),
         .front_flush_i(bp_l1_redirect_valid && !redirect_valid),
         .pred_override_i(bp_l1_if_id_match),
@@ -452,6 +453,7 @@ module myCPU(
         .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_data),
         .if_pred_taken_i   (if_pred_taken),
+        .fetch_ready_o     (if_id_fetch_ready),
         .if_pred_taken_o   (if_id_pred_taken),
         .if_id_valid_o     (if_id_valid),
         .if_id_data_o      (if_id_data)
@@ -845,9 +847,8 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    assign if_id_allowin = !if_id_valid || id_allowin;
-    assign pc_hold      = !if_id_allowin && !pc_redirect_valid;
-    assign if_id_hold   = !if_id_allowin && !redirect_valid;
+    assign pc_hold      = !if_id_fetch_ready && !pc_redirect_valid;
+    assign if_id_hold   = pc_hold;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
