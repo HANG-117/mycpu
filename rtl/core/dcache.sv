@@ -7,7 +7,7 @@ module dcache (
     input  logic [7:0]  cpu_req_index_i,
     input  logic [5:0]  cpu_req_tag_i,
     input  logic [1:0]  cpu_req_word_i,
-    input  logic [5:0]  cpu_req_l0_index_i,
+    input  logic [6:0]  cpu_req_l0_index_i,
     input  logic [9:0]  cpu_req_l0_tag_i,
     input  logic        cpu_req_write_i,
     input  logic [31:0] cpu_req_wdata_i,
@@ -63,17 +63,17 @@ module dcache (
     // early port addressed every bank of the 4 KiB cache and created a 600+
     // fanout address net.  This 16-entry value cache is coherent with all CPU
     // stores and is filled by both main-cache hits and refills.
-    // 64 entries map directly to RAM64 primitives: one LUTRAM level, while
-    // retaining far less address fanout than the 4 KiB main-cache early port.
+    // 128 entries cut load-use L0 conflicts on the official dataset while
+    // staying much smaller than the 4 KiB main-cache early port.
     // A small XOR hash prevents similarly aligned stack/array regions from
     // evicting one another.  The ten-bit tag includes every high bit used by
     // the hash, so tag+index still uniquely identify address bits [17:2].
-    logic [63:0] l0_valid_q;
-    (* ram_style = "distributed" *) logic [9:0]  l0_tag  [0:63];
-    (* ram_style = "distributed" *) logic [31:0] l0_data [0:63];
+    logic [127:0] l0_valid_q;
+    (* ram_style = "distributed" *) logic [9:0]  l0_tag  [0:127];
+    (* ram_style = "distributed" *) logic [31:0] l0_data [0:127];
     logic        l0_update_valid_q;
     logic        l0_update_fill_q;
-    logic [5:0]  l0_update_index_q;
+    logic [6:0]  l0_update_index_q;
     logic [9:0]  l0_update_tag_q;
     logic [31:0] l0_update_data_q;
 
@@ -107,10 +107,10 @@ module dcache (
     wire       cpu_hit   = !cache_init_busy_q && valid_mem[cpu_meta_index] &&
                             (tag_mem[cpu_meta_index] == cpu_tag);
 
-    (* keep = "true", max_fanout = "24" *) wire [5:0] probe_l0_tag_index  =
-                                                   probe_addr_i[7:2] ^ probe_addr_i[13:8];
-    (* keep = "true", max_fanout = "24" *) wire [5:0] probe_l0_data_index =
-                                                   probe_addr_i[7:2] ^ probe_addr_i[13:8];
+    (* keep = "true", max_fanout = "24" *) wire [6:0] probe_l0_tag_index  =
+                                                   probe_addr_i[8:2] ^ probe_addr_i[14:8];
+    (* keep = "true", max_fanout = "24" *) wire [6:0] probe_l0_data_index =
+                                                   probe_addr_i[8:2] ^ probe_addr_i[14:8];
     wire [9:0] probe_l0_tag   = probe_addr_i[17:8];
     wire        probe_l0_hit   = l0_valid_q[probe_l0_tag_index] &&
                                  (l0_tag[probe_l0_tag_index] == probe_l0_tag);
@@ -182,7 +182,7 @@ module dcache (
     logic [2:0]  issue_count_q;
     logic [2:0]  response_count_q;
     logic [31:0] miss_word_data_q;
-    wire [5:0]   miss_l0_index = miss_addr_q[7:2] ^ miss_addr_q[13:8];
+    wire [6:0]   miss_l0_index = miss_addr_q[8:2] ^ miss_addr_q[14:8];
     wire [9:0]   miss_l0_tag   = miss_addr_q[17:8];
 
     wire load_hit_req  = !cache_init_busy_q && (state_q == S_IDLE) &&
@@ -215,10 +215,13 @@ module dcache (
                             mem_req_wdata_o = cpu_req_wdata_i;
                             mem_req_be_o    = cpu_req_be_i;
                             cpu_req_ready_o = mem_req_ready_i && cpu_rsp_ready_i;
+                        end else if (cpu_hit) begin
+                            cpu_req_ready_o = cpu_rsp_ready_i;
+                            cpu_rsp_valid_o = 1'b1;
+                            cpu_rsp_rdata_o = cpu_hit_data;
                         end else begin
-                            // Lookup is accepted here, but both hit data and
-                            // refill data are returned from the registered
-                            // S_RESP state on a later cycle.
+                            // Miss data are returned from the registered
+                            // S_RESP state after refill commits the line.
                             cpu_req_ready_o = 1'b1;
                         end
                     end
@@ -390,11 +393,7 @@ module dcache (
                             wr_cmd_be_q    <= cpu_req_be_i;
                         end
 
-                        if (load_hit_req) begin
-                            miss_addr_q      <= cpu_req_addr_i;
-                            miss_word_data_q <= cpu_hit_data;
-                            state_q          <= S_RESP;
-                        end else if (load_miss_req) begin
+                        if (load_miss_req) begin
                             miss_addr_q      <= cpu_req_addr_i;
                             miss_index_q     <= cpu_meta_index;
                             miss_tag_q       <= cpu_tag;
@@ -464,10 +463,10 @@ module dcache (
     // reset-free distributed-RAM inference pattern and are ignored when invalid.
     always_ff @(posedge clk) begin
         if (rst) begin
-            l0_valid_q <= 64'b0;
+            l0_valid_q <= 128'b0;
             l0_update_valid_q <= 1'b0;
             l0_update_fill_q  <= 1'b0;
-            l0_update_index_q <= 6'd0;
+            l0_update_index_q <= 7'd0;
             l0_update_tag_q   <= 10'd0;
             l0_update_data_q  <= 32'd0;
         end else begin

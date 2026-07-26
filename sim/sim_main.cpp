@@ -138,6 +138,14 @@ static uint64_t dcache_store_miss_total = 0;
 static uint64_t dcache_refill_wait_cycles = 0;
 static uint64_t dcache_mmio_bypass_total = 0;
 
+static uint64_t l0_probe_total = 0;
+static uint64_t l0_probe_hit_total = 0;
+static uint64_t l0_probe_miss_total = 0;
+static uint64_t l0_probe_blocked_dep_total = 0;
+static uint64_t l0_early_load_used_total = 0;
+static uint64_t l0_late_load_wait_cycles = 0;
+static uint64_t l0_store_wait_cycles = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -264,6 +272,16 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " store_miss=" << dcache_store_miss_total
               << " refill_wait_cycles=" << dcache_refill_wait_cycles
               << " mmio_bypass=" << dcache_mmio_bypass_total
+              << "\n";
+    std::cout << "[L0-STATS] probe_total=" << l0_probe_total
+              << " probe_hit=" << l0_probe_hit_total
+              << " probe_miss=" << l0_probe_miss_total
+              << " probe_hit_rate=" << ratio_or_zero(l0_probe_hit_total * 100,
+                                                       l0_probe_total)
+              << "% blocked_dep=" << l0_probe_blocked_dep_total
+              << " early_load_used=" << l0_early_load_used_total
+              << " late_load_wait_cycles=" << l0_late_load_wait_cycles
+              << " store_wait_cycles=" << l0_store_wait_cycles
               << "\n";
     std::cout.unsetf(std::ios::floatfield);
 }
@@ -587,6 +605,23 @@ extern "C" void dcache_stat_step(char load_hit,
     if (store_miss != 0) dcache_store_miss_total++;
     if (refill_wait != 0) dcache_refill_wait_cycles++;
     if (mmio_bypass != 0) dcache_mmio_bypass_total++;
+}
+
+extern "C" void l0_stat_step(char probe_total,
+                              char probe_hit,
+                              char probe_miss,
+                              char probe_blocked_dep,
+                              char early_load_used,
+                              char late_load_wait,
+                              char store_wait)
+{
+    if (probe_total != 0) l0_probe_total++;
+    if (probe_hit != 0) l0_probe_hit_total++;
+    if (probe_miss != 0) l0_probe_miss_total++;
+    if (probe_blocked_dep != 0) l0_probe_blocked_dep_total++;
+    if (early_load_used != 0) l0_early_load_used_total++;
+    if (late_load_wait != 0) l0_late_load_wait_cycles++;
+    if (store_wait != 0) l0_store_wait_cycles++;
 }
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)

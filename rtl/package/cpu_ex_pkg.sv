@@ -95,7 +95,7 @@ package cpu_ex_pkg;
         logic [7:0]  dcache_index;
         logic [5:0]  dcache_tag;
         logic [1:0]  dcache_word;
-        logic [5:0]  l0_index;
+        logic [6:0]  l0_index;
         logic [9:0]  l0_tag;
         // EX2 周期 DCache 的只读提前探测结果。命中时随 EX/MEM 寄存，
         // 供下一条指令前递；miss 保持为 0，仍走正常 MEM/refill 流程。

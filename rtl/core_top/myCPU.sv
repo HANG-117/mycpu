@@ -779,6 +779,7 @@ module myCPU(
         .if_chooser_idx_o     (if_chooser_idx),
         .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
         .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
+        .mem_old_chooser_state_i   (ex_mem_data.chooser_state),
         .mem_old_local_pht_idx_i   (ex_mem_data.local_pht_idx),
         .mem_old_global_pht_idx_i  (ex_mem_data.global_pht_idx),
         .mem_old_chooser_idx_i     (ex_mem_data.chooser_idx)
@@ -863,6 +864,16 @@ module myCPU(
         input byte mmio_bypass
     );
 
+    import "DPI-C" function void l0_stat_step(
+        input byte probe_total,
+        input byte probe_hit,
+        input byte probe_miss,
+        input byte probe_blocked_dep,
+        input byte early_load_used,
+        input byte late_load_wait,
+        input byte store_wait
+    );
+
     wire stat_trap_flush       = trap_flush;
     wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
     wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
@@ -910,6 +921,28 @@ module myCPU(
                                    stat_store_event &&
                                    stat_prev_load_valid &&
                                    (stat_mem_addr == stat_prev_load_addr);
+    wire        stat_l0_probe_candidate = id_ex_valid && id_ex_ctrl.load &&
+                                   id_ex_early_load_addr_valid &&
+                                   (early_dcache_probe_addr[31:18] == 14'h2004);
+    wire        stat_l0_probe_total = early_dcache_probe_valid;
+    wire        stat_l0_probe_hit   = early_dcache_probe_valid &&
+                                      early_dcache_probe_hit;
+    wire        stat_l0_probe_miss  = early_dcache_probe_valid &&
+                                      !early_dcache_probe_hit;
+    wire        stat_l0_probe_blocked_dep = stat_l0_probe_candidate &&
+                                            early_dcache_probe_dependency;
+    wire        stat_l0_early_load_used = stat_load_event &&
+                                          ex_mem_data.is_dram &&
+                                          ex_mem_data.load_hit_early;
+    wire        stat_l0_late_load_wait = stat_load_wait_stall &&
+                                         ex_mem_valid &&
+                                         ex_mem_ctrl.load &&
+                                         ex_mem_data.is_dram &&
+                                         !ex_mem_data.load_hit_early;
+    wire        stat_l0_store_wait = stat_load_wait_stall &&
+                                     ex_mem_valid &&
+                                     ex_mem_ctrl.store &&
+                                     ex_mem_data.is_dram;
 
     always_ff @(posedge cpu_clk) begin
         if (cpu_rst) begin
@@ -992,6 +1025,16 @@ module myCPU(
                 {7'b0, dcache_store_miss},
                 {7'b0, dcache_refill_wait},
                 {7'b0, stat_mem_event && stat_load_mmio}
+            );
+
+            l0_stat_step(
+                {7'b0, stat_l0_probe_total},
+                {7'b0, stat_l0_probe_hit},
+                {7'b0, stat_l0_probe_miss},
+                {7'b0, stat_l0_probe_blocked_dep},
+                {7'b0, stat_l0_early_load_used},
+                {7'b0, stat_l0_late_load_wait},
+                {7'b0, stat_l0_store_wait}
             );
         end
     end
