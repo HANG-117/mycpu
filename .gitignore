@@ -34,5 +34,16 @@ csr_test/logs/
 # unified regression generated reports
 regression/reports/
 
+# local performance CSV reports; durable conclusions live in docs/
+performance/reports/
+
+# official dataset timestamped logs and summaries
+coe/test_dataset/reports/
+
 # editor temp
 *.swp
+.DS_Store
+
+# Python bytecode caches
+__pycache__/
+*.pyc

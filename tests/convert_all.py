@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
-import time # 新增
 
-def main():
+
+def main() -> int:
     # 获取当前目录路径 (tests目录)
     base_dir = Path(".")
     elf_dir = base_dir / "elf"
@@ -21,17 +22,22 @@ def main():
     # 检查前提条件
     if not elf_dir.exists():
         print(f"❌ 错误: 找不到 {elf_dir} 文件夹！")
-        return
+        return 1
     if not bin2hex_script.exists():
         print(f"❌ 错误: 找不到 {bin2hex_script} 转换脚本！")
-        return
+        return 1
+
+    objcopy = "riscv64-unknown-elf-objcopy"
+    if shutil.which(objcopy) is None:
+        print(f"❌ 错误: 找不到 {objcopy}")
+        return 1
 
     # 遍历 elf 文件夹下的所有文件 (忽略隐藏文件)
     elf_files = sorted([f for f in elf_dir.iterdir() if f.is_file() and not f.name.startswith('.')])
 
     if not elf_files:
         print("⚠️ elf 文件夹是空的，没有找到可转换的文件。")
-        return
+        return 1
 
     print("=======================================================")
     print(f" 🚀找到 {len(elf_files)} 个 ELF 文件，开始批量转换...")
@@ -55,12 +61,15 @@ def main():
         # ---------------------------------------------------------
         should_convert = True
         
-        if irom_hex_file.exists() and dram_hex_file.exists():
+        outputs = (
+            irom_bin_file,
+            dram_bin_file,
+            irom_hex_file,
+            dram_hex_file,
+        )
+        if all(path.exists() for path in outputs):
             elf_mtime = elf_file.stat().st_mtime
-            irom_mtime = irom_hex_file.stat().st_mtime
-            dram_mtime = dram_hex_file.stat().st_mtime
-            
-            if irom_mtime >= elf_mtime and dram_mtime >= elf_mtime:
+            if all(path.stat().st_mtime >= elf_mtime for path in outputs):
                 should_convert = False
 
         if not should_convert:
@@ -75,7 +84,7 @@ def main():
         # 第一步: 使用 objcopy 将 ELF 分离为 IROM / DRAM BIN
         # ---------------------------------------------------------
         irom_objcopy_cmd = [
-            "riscv64-unknown-elf-objcopy",
+            objcopy,
             "--only-section=.text.init",
             "--only-section=.text",
             "--only-section=.text.*",
@@ -92,7 +101,7 @@ def main():
             continue
 
         dram_objcopy_cmd = [
-            "riscv64-unknown-elf-objcopy",
+            objcopy,
             "--only-section=.rodata",
             "--only-section=.srodata",
             "--only-section=.data",
@@ -113,7 +122,7 @@ def main():
         # 第二步: 使用你的 bin2hex.py 将 IROM / DRAM BIN 转为 HEX
         # ---------------------------------------------------------
         irom_hex_cmd = [
-            "python3",
+            sys.executable,
             str(bin2hex_script),
             str(irom_bin_file),
             str(irom_hex_file)
@@ -127,7 +136,7 @@ def main():
             continue
 
         dram_hex_cmd = [
-            "python3",
+            sys.executable,
             str(bin2hex_script),
             str(dram_bin_file),
             str(dram_hex_file)
@@ -154,6 +163,7 @@ def main():
     if fail_count > 0:
         print(f"\033[91m失败     : {fail_count} 个\033[0m")
     print("=======================================================\n")
+    return 1 if fail_count else 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

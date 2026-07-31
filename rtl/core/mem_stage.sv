@@ -144,6 +144,7 @@ module mem_stage (
 
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
+    assign data_o.rob_tag    = data_i.rob_tag;
     assign data_o.rd         = data_i.rd;
     assign data_o.alu_result = data_i.alu_result;
     assign data_o.mul_result = data_i.mul_result;

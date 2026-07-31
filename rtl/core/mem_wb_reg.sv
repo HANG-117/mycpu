@@ -54,6 +54,7 @@ module mem_wb_reg (
             if (metadata_update_en) begin
                 data_o.pc       <= data_i.pc;
                 data_o.instr    <= data_i.instr;
+                data_o.rob_tag  <= data_i.rob_tag;
                 data_o.rd       <= data_i.rd;
                 data_o.pc_plus4 <= data_i.pc_plus4;
                 data_o.next_pc  <= data_i.next_pc;

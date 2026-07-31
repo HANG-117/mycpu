@@ -29,8 +29,7 @@ module ex2_stage(
     output logic allowin_o,
     output logic result_valid_o,
     output logic mul_stall_o,
-    output logic div_stall_o,
-    output logic bitmanip_stall_o
+    output logic div_stall_o
 );
 
     logic [31:0] alu_result;
@@ -42,16 +41,15 @@ module ex2_stage(
 
     logic [31:0] mul_result;
     logic [31:0] div_result;
-    logic [31:0] bitmanip_result;
     logic        mul_valid_out;
     logic        div_valid_out;
-    logic        bitmanip_valid_out;
 
     logic [31:0] csr_src;
     logic [31:0] csr_wdata;
     logic        csr_write;
     logic [31:0] formatted_early_load;
     logic [31:0] lsu_addr_fast;
+    logic        lsu_addr_misaligned;
 
     function automatic logic [31:0] format_load(
         input logic [31:0] raw_word,
@@ -100,6 +98,14 @@ module ex2_stage(
     // is the only legal address operation for LOAD/STORE and gives both load
     // formatting and the registered region bit a short, dedicated cone.
     assign lsu_addr_fast = data_i.alu_a + data_i.alu_b;
+    always_comb begin
+        unique case (ctrl_i.mem_size)
+            2'b00: lsu_addr_misaligned = 1'b0;
+            2'b01: lsu_addr_misaligned = lsu_addr_fast[0];
+            2'b10: lsu_addr_misaligned = |lsu_addr_fast[1:0];
+            default: lsu_addr_misaligned = 1'b0;
+        endcase
+    end
     assign formatted_early_load =
         format_load(data_i.load_rdata_early,
                     lsu_addr_fast[1:0],
@@ -173,39 +179,9 @@ module ex2_stage(
     assign div_stall_o = !div_valid_out &&
                          (div_valid_in || div_busy);
 
-    // ============================================================
-    // Bitmanip subset
-    //
-    // The B extension unit is kept out of the single-cycle ALU path.  CLMUL is
-    // iterative; the rest are registered one-cycle operations.
-    // ============================================================
-
-    logic bitmanip_valid_in;
-    logic bitmanip_busy;
-
-    assign bitmanip_valid_in = valid_i && ctrl_i.bitmanip;
-
-    bitmanip u_bitmanip(
-        .clk       (clk),
-        .rst       (rst),
-        .cancel_i  (flush_i),
-        .valid_i   (bitmanip_valid_in),
-        .ready_i   (downstream_allowin_i),
-        .op_i      (ctrl_i.bitmanip_op),
-        .rs1_val_i (data_i.rs1_val),
-        .rs2_val_i (data_i.rs2_val),
-        .valid_o   (bitmanip_valid_out),
-        .ready_o   (),
-        .busy_o    (bitmanip_busy),
-        .result_o  (bitmanip_result)
-    );
-
-    assign bitmanip_stall_o = !bitmanip_valid_out &&
-                              (bitmanip_valid_in || bitmanip_busy);
     assign result_valid_o = valid_i &&
                             (!ctrl_i.mul || mul_valid_out) &&
-                            (!ctrl_i.div || div_valid_out) &&
-                            (!ctrl_i.bitmanip || bitmanip_valid_out);
+                            (!ctrl_i.div || div_valid_out);
     // The EX1/EX2 token can be replaced when it is empty, or when its result
     // is accepted by the independent EX/MEM buffer.
     assign allowin_o = !valid_i || (result_valid_o && downstream_allowin_i);
@@ -283,13 +259,16 @@ module ex2_stage(
     
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
+    assign data_o.rob_tag       = data_i.rob_tag;
     assign data_o.rd            = data_i.rd;
     assign data_o.imm           = data_i.imm;
 
-    assign data_o.alu_result    = ctrl_i.bitmanip ? bitmanip_result : alu_result;
+    assign data_o.alu_result    = alu_result;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
-    assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
+    assign data_o.load_hit_early   = valid_i && ctrl_i.load &&
+                                     !lsu_addr_misaligned &&
+                                     data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
     assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
     assign data_o.addr_offset = lsu_addr_fast[1:0];
@@ -306,13 +285,11 @@ module ex2_stage(
 
         if (valid_i && ctrl_i.rd_valid &&
             !ctrl_i.exc_valid && !ctrl_i.mul &&
-            !ctrl_i.div && !ctrl_i.csr) begin
+            !ctrl_i.div && !ctrl_i.csr &&
+            !(ctrl_i.load && lsu_addr_misaligned)) begin
             if (ctrl_i.load) begin
                 fast_bypass_valid_o = data_i.load_hit_early;
                 fast_bypass_value_o = formatted_early_load;
-            end else if (ctrl_i.bitmanip) begin
-                fast_bypass_valid_o = bitmanip_valid_out;
-                fast_bypass_value_o = bitmanip_result;
             end else begin
                 fast_bypass_valid_o = 1'b1;
                 fast_bypass_value_o = ctrl_i.jump
@@ -336,9 +313,6 @@ module ex2_stage(
             end else if (ctrl_i.div) begin
                 data_o.bypass_valid = div_valid_out;
                 data_o.bypass_value = div_result;
-            end else if (ctrl_i.bitmanip) begin
-                data_o.bypass_valid = bitmanip_valid_out;
-                data_o.bypass_value = bitmanip_result;
             end else if (ctrl_i.csr) begin
                 data_o.bypass_valid = !csr_illegal_i;
                 data_o.bypass_value = csr_rdata_i;
@@ -409,6 +383,14 @@ module ex2_stage(
             ctrl_o.exc_valid = 1'b1;
             ctrl_o.exc_cause = CAUSE_ILLEGAL_INSN;
             ctrl_o.exc_tval  = data_i.instr;
+        end else if (!ctrl_i.exc_valid && valid_i &&
+                     (ctrl_i.load || ctrl_i.store) &&
+                     lsu_addr_misaligned) begin
+            ctrl_o.exc_valid = 1'b1;
+            ctrl_o.exc_cause = ctrl_i.load
+                             ? CAUSE_LOAD_ADDR_MISALIGNED
+                             : CAUSE_STORE_ADDR_MISALIGNED;
+            ctrl_o.exc_tval  = lsu_addr_fast;
         end
     end
 

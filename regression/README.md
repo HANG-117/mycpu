@@ -1,59 +1,92 @@
-# MyCPU unified regression
+# MyCPU 验证平台
 
-Run the first-phase unified regression from the repository root:
+`regression/` 是项目唯一的验证编排中心。根目录 Makefile 只保留稳定入口，
+所有套件选择、准备步骤、判定规则和结果保留策略都由
+`config/suites.json` 与 `scripts/run_regression.py` 管理。
 
-```bash
-make regression
+## 目录职责
+
+```text
+regression/
+├── config/suites.json          # 套件、profile、准备步骤和保留策略
+├── scripts/
+│   ├── run_regression.py       # 唯一 suite runner
+│   ├── executor.py             # 有界内存、全流 marker 扫描、进程组超时
+│   ├── verdict.py              # PASS/FAIL/TIMEOUT/INFRA_ERROR 规则
+│   ├── stats.py                # 仿真统计文本的唯一解析器
+│   ├── generate_report.py      # CSV → HTML
+│   └── run_coremark.py         # CoreMark 独立适配器
+├── suites/coremark_port/       # CoreMark bare-metal 端口
+└── reports/
+    ├── current/                # 每次运行整体替换，不累积时间戳
+    ├── history/                # 仅 --archive 时产生，数量受限
+    └── dataset/                # 官方 v2 长测；按模式限制保留批次
 ```
 
-The runner deliberately delegates build, image conversion, Verilator execution, and
-Spike difftest to the existing Makefile targets. It does not modify or copy any
-third-party source. Generated artifacts are written to `regression/reports/`:
+测试源仍留在各自领域目录：
 
-- `latest.csv`: machine-readable per-test results.
-- `latest.html`: browser-readable summary.
-- `logs/`: complete stdout/stderr logs for every invoked command.
+- `tests/src/`：普通 C 测试；
+- `tests/elf/rv32ui-p-*`：导入的 RV32UI 镜像；
+- `csr_test/tests/`：CSR/trap/interrupt 汇编测试；
+- `tests/tb_*.sv`、`tests/*_test.cpp`：RTL/C++ 模块单测。
 
-Supported first-phase suites are existing C tests, generated `rv32ui-p-*` tests,
-and the existing CSR batch regression. `riscv-arch-test`, CoreMark, and Embench are
-discovered from `config/suites.json`, then reported as `NOT_CONFIGURED`; they are
-not built or run in this phase.
-
-Useful runner options:
+## 推荐入口
 
 ```bash
-python3 regression/scripts/run_regression.py --suites c_tests,rv32ui
-python3 regression/scripts/run_regression.py --suites c_tests --limit 1
-python3 regression/scripts/generate_report.py regression/reports/latest.csv regression/reports/latest.html
+make ooo_smoke       # 配置、退休协议、ROB、寄存器堆、pipeline
+make run_all         # 17 个有源码 C 测试 + 40 个 RV32UI
+make run_rv32ui      # 强制 40 项覆盖门禁
+make run_csr         # 11 个 CSR/trap/interrupt 签名测试
+make perf_baseline   # 固定五项性能基线
+make regression      # 上述模块/功能/CSR 的 full profile
 ```
 
-`--limit` is intended only for a representative smoke run. A normal `make regression`
-runs every discovered C and `rv32ui-p-*` ELF, plus the unchanged CSR regression.
-
-## CoreMark correctness adapter
-
-Run it explicitly with:
+也可直接选择 profile 或单项：
 
 ```bash
-make regression_coremark
+python3 regression/scripts/run_regression.py --list
+python3 regression/scripts/run_regression.py --profile smoke
+python3 regression/scripts/run_regression.py --profile csr --case t11_irq_gpr_commit
+python3 regression/scripts/run_regression.py --profile full --no-prepare
+python3 regression/scripts/run_regression.py --profile full --archive
 ```
 
-It builds CoreMark from `cpu_tests/03_coremark/coremark-main` with an independent
-bare-metal port under `regression/suites/coremark_port`. The adapter uses fixed
-iterations, static memory, `rv32im_zicsr/ilp32`, the existing `tests/bin2hex.py`,
-and the existing Verilator simulator. It emits `coremark_latest.json` and
-`coremark_latest.log` under `regression/reports/`.
+## 运行协议
 
-CoreMark is configured but skipped by default in `make regression` through
-`CoreMark.include_in_default: false` in `config/suites.json`. Set it to `true`
-only when the configured fixed-iteration simulation budget is acceptable. The
-run is checksum-based correctness validation, not a reportable CoreMark score:
-its `mcycle` value is retained only as logical simulation ticks.
+一轮验证分为三层：
 
-Verdicts are intentionally strict. A normal test needs both exit code zero and
-`[TEST PASSED]`; a difftest mismatch is always `FAIL`; command/tool/simulator
-problems are `INFRA_ERROR`; and a wall-clock timeout is `TIMEOUT`.
+1. `prepare`：同名步骤全局去重。普通镜像、CSR 镜像和仿真器每轮最多各准备一次；
+2. `case`：直接运行已构建的 `Vstudent_top`，不再让每个 case 递归调用
+   `make build`；
+3. `verdict/report`：执行器扫描完整输出流，但内存只保存有界尾部。
 
-The legacy CSR target is an atomic batch command. Its native summary is parsed into
-one row per CSR test; the recorded elapsed time is the batch wall-clock duration,
-repeated for those rows because the legacy target does not emit per-case timings.
+普通 C/RV32UI 必须同时满足进程退出码为 0 和 `[TEST PASSED]`。
+任何 difftest mismatch 都优先判失败。CSR 使用保留寄存器签名：
+
+- 常规用例：`x31 == 1` 为 PASS，其他终止签名为 FAIL；
+- `t08_forward_mux`：`x10 == 0` 为 PASS；
+- 签名只在退休并完成必要检查后触发，因此不需要常态 `+trace`，也不再等待
+  最终自循环跑满 `max_cycles`。
+
+## 结果与日志策略
+
+`regression/reports/current/` 每轮先整体替换，包含：
+
+- `run.json`：本轮 profile、套件、commit 和状态计数；
+- `cases.csv`：逐 case 结果与统一性能统计；
+- `index.html`：可浏览报告；
+- `logs/*.tail.log`：PASS 的固定上限尾迹；
+- `logs/*.log.gz`：FAIL/TIMEOUT 的完整压缩日志。
+
+默认不会建立历史目录。只有显式 `--archive` 才保存一份 history，并按
+manifest 中的 `keep_archives` 删除最旧批次。官方 v2 长测也统一输出到
+`regression/reports/dataset/`，不再把日志写进 `coe/test_dataset/` 输入目录。
+
+## 兼容与边界
+
+- `run_all.py` 仍存在，但只作为旧命令的薄包装；
+- `csr_test/Makefile run_all/run_t08` 也只转发到统一 runner；
+- 无源码、仅由本机历史产物留下的 `led_test` 不属于可复现回归，manifest 中
+  以 disabled legacy suite 明确记录；
+- CoreMark 仍使用独立适配器，但执行结果可由统一 runner 编排；
+- 官方 v2 的两种模式暂保留 Make 兼容目标和专用长测报告生成逻辑。

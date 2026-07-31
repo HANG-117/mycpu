@@ -88,6 +88,8 @@ package cpu_csr_pkg;
     // exception cause
     localparam logic [31:0] CAUSE_ILLEGAL_INSN = 32'd2;
     localparam logic [31:0] CAUSE_BREAKPOINT   = 32'd3;
+    localparam logic [31:0] CAUSE_LOAD_ADDR_MISALIGNED  = 32'd4;
+    localparam logic [31:0] CAUSE_STORE_ADDR_MISALIGNED = 32'd6;
     localparam logic [31:0] CAUSE_ECALL_U      = 32'd8;
     localparam logic [31:0] CAUSE_ECALL_M      = 32'd11;
 

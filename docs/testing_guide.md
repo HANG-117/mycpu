@@ -1,116 +1,127 @@
 # myCPU 测试与回归指南
 
-本文档说明当前 RV32 裸机 CPU 的回归、微架构压力测试、CoreMark
-正确性测试和波形调试入口。测试均复用项目已有的 ELF、IROM/DRAM
-镜像和 Verilator 流程。
+本页给出日常命令；验证协议、判定细节与已知缺口以
+[VERIFICATION_ARCHITECTURE.md](VERIFICATION_ARCHITECTURE.md) 为准。
 
-## 一、基础回归
+## 1. 统一入口
 
-```sh
-make regression
+```bash
+make ooo_smoke       # SimConfig、退休协议、ROB、寄存器堆、pipeline
+make run_all         # 17 个有源码 C 测试 + 40 个 RV32UI
+make run_rv32ui      # RV32UI 40 项数量与结果门禁
+make run_csr         # 11 个 CSR/trap/interrupt 签名测试
+make perf_baseline   # 固定五项 Spike 性能基线
+make regression      # full profile
 ```
 
-统一回归覆盖：
+`make regression` 当前产生 75 个 PASS 行：
 
-- `c_tests`：现有普通 C 裸机测试；
-- `csr`：CSR 回归；
-- `riscv-tests`：当前已接入的 RISC-V 测试；
-- `CoreMark` 状态：由 regression 配置记录。若 CoreMark 适配被关闭或
-  尚未配置，报告应标记为 `NOT_CONFIGURED`，而不是失败。
+- 3 个去重后的 prepare 步骤；
+- 4 个配置/协议/RTL 模块门禁；
+- 17 个 C 测试；
+- 40 个 RV32UI；
+- 11 个 CSR/trap/interrupt。
 
-回归报告输出在 `regression/reports/`，包括 CSV、HTML 和单项日志。
+## 2. 单项与自定义选择
 
-## 二、新增微架构压力测试
+普通测试：
 
-这些测试使用现有裸机启动、链接、镜像生成和 Verilator 运行流程。测试
-通过时使用 `gp=1` 结束，失败时使用 `gp=2` 结束。
-
-### 1. `mul_load_store_stress`
-
-```sh
-make run TEST=mul_load_store_stress
+```bash
+make run TEST=pipeline
+make run TEST=branch
+make run TEST=branch DIFFTEST=0
 ```
 
-目的：验证以下指令和交互路径：
+manifest suite/case：
 
-- `lw` / `lh`；
-- `sw` / `sh`；
-- `mul`；
-- load-use hazard；
-- forwarding；
-- MUL stall 与 LSU 的交互。
-
-### 2. `pointer_chase_test`
-
-```sh
-make run TEST=pointer_chase_test
+```bash
+python3 regression/scripts/run_regression.py --list
+python3 regression/scripts/run_regression.py --profile csr --case t11_irq_gpr_commit
+python3 regression/scripts/run_regression.py --suites c_tests --case memstress
+python3 regression/scripts/run_regression.py --profile full --no-prepare
 ```
 
-目的：用 64 节点随机链模拟 CoreMark 的链表访问模式，验证：
+`--no-prepare` 只适用于确认镜像和 `obj_dir/Vstudent_top` 已是最新时。
 
-- 指针追踪访问；
-- 随机地址访问；
-- DCache tag/index 路径；
-- early probe / load-use 路径；
-- `lw`、`lh` 和 `sh`。
+## 3. 构建与镜像
 
-测试先进行一轮链表预热，再以相同的随机顺序重复遍历；因此后续访问在
-没有其他驱逐源时应产生 DCache hit。可从仿真的 `[DCACHE-STATS]` 输出
-确认实际命中情况。
-
-## 三、性能测试
-
-CoreMark 入口：
-
-```sh
-make regression_coremark
+```bash
+make prepare_tests
+make import_rv32ui
+make -C csr_test all
+make sim
 ```
 
-当前用途：
+普通 C 测试只有一条生成链：
 
-- CoreMark 正确性验证；
-- 为后续性能评估保留统一的运行与报告入口。
+1. `tests/build_c_tests.sh`：C/start/link → ELF + dump；
+2. `tests/convert_all.py`：ELF → IROM/DRAM BIN + HEX。
 
-报告记录的主要指标包括：
+`make run_all` 只从有源码 C 清单和 `rv32ui-p-*` 规则发现用例，不再把
+`tests/elf/` 中任意陈旧文件当成覆盖。无源码的历史 `led_test` 已在 manifest
+标为 disabled legacy suite。
 
-- `cycles`；
-- `IPC`；
-- `CPI`。
+## 4. 判定规则
 
-在迭代次数、计时来源和编译参数全部明确前，不应将该结果解释为可比较的
-正式跑分。
+- C/RV32UI：退出码为 0 且完整输出流出现 `[TEST PASSED]`；
+- difftest mismatch 始终优先判 FAIL；
+- CSR：保留寄存器的退休写匹配 manifest 中的 PASS 值；
+- module test：进程退出码与 Verilator assertion；
+- performance：五项均功能 PASS 且必须解析到 cycles/commits。
 
-## 四、波形调试
+CSR 正常运行不打开逐退休 `+trace`，签名出现后立即结束。签名寄存器不得
+兼作临时寄存器。
 
-默认不生成 VCD，以避免长程序产生过大的波形文件。需要波形时，向仿真器
-显式传入 `+vcd` 或 `+wave`：
+## 5. 报告与日志
 
-```sh
-./obj_dir/Vstudent_top ... +vcd
+统一结果位于：
+
+```text
+regression/reports/current/
+├── run.json
+├── cases.csv
+├── index.html
+└── logs/
 ```
 
-`+no_wave` 仍会强制关闭波形，即使同时传入 `+vcd` 或 `+wave`。VCD 开关
-只影响输出，不影响 TEST PASS/FAIL、difftest 或统计信息。
+每次运行整体替换 `current/`。PASS 只保留固定上限 tail；FAIL/TIMEOUT 保留
+完整 gzip。需要历史时显式使用：
 
-## 五、修改 RTL 后的推荐流程
+```bash
+python3 regression/scripts/run_regression.py --profile full --archive
+```
 
-1. 运行基础回归：
+## 6. 官方 v2
 
-   ```sh
-   make regression
-   ```
+```bash
+make run_v2_core_diff       # Spike + flat shadow MMIO
+make run_v2_board_trace     # RTL-only + real board MMIO
+```
 
-2. 运行微架构压力测试：
+新报告写入 `regression/reports/dataset/`，每种模式默认保留最近两批：
 
-   ```sh
-   make run TEST=mul_load_store_stress
-   make run TEST=pointer_chase_test
-   ```
+```bash
+make prune_dataset_reports
+make prune_dataset_reports DATASET_REPORT_KEEP=1
+```
 
-3. 运行 CoreMark：
+单个 board trace 仍可能较大；不要在普通回归中默认启用。
 
-   ```sh
-   make regression_coremark
-   ```
+## 7. 波形与详细 trace
 
-4. 上述测试通过后，再进行 Vivado timing 分析与 FPGA 验证。
+默认不生成 VCD，也不打印逐退休记录。手工调试时可向仿真器增加：
+
+```text
++vcd 或 +wave     请求 VCD
++trace            打印逐退休记录
++no_wave          强制关闭 VCD
+```
+
+详细 trace 只用于失败定位，不作为正常批量验证的结果存储格式。
+
+## 8. 当前范围边界
+
+- RV32UI 的 `fence_i` 和 `ma_data` 当前被显式排除；40/40 不代表这两项已实现；
+- CoreMark 用 `make regression_coremark` 单独运行；
+- `riscv-arch-test` 与 Embench adapter 尚未完成；
+- 发布/上板前仍需官方 v2 两模式、Vivado 综合/时序和真实 FPGA 外设验证。

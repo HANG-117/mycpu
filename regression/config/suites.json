@@ -1,57 +1,180 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "artifact_policy": {
+    "current_dir": "regression/reports/current",
+    "history_dir": "regression/reports/history",
+    "keep_archives": 3,
+    "pass_tail_bytes": 65536,
+    "failure_log": "gzip"
+  },
+  "prepare_steps": {
+    "functional_images": {
+      "command": ["make", "prepare_tests"],
+      "timeout_seconds": 300
+    },
+    "csr_images": {
+      "command": ["make", "-C", "csr_test", "all"],
+      "timeout_seconds": 180
+    },
+    "simulator": {
+      "command": ["make", "sim"],
+      "timeout_seconds": 600
+    }
+  },
+  "profiles": {
+    "run_all": ["c_tests", "rv32ui"],
+    "rv32ui": ["rv32ui"],
+    "csr": ["csr"],
+    "smoke": [
+      "sim_config",
+      "retire_protocol",
+      "rob",
+      "regfile_commit",
+      "pipeline"
+    ],
+    "full": [
+      "sim_config",
+      "retire_protocol",
+      "rob",
+      "regfile_commit",
+      "c_tests",
+      "rv32ui",
+      "csr"
+    ],
+    "performance": ["performance"]
+  },
   "third_party_sources": {
     "riscv-tests": {
       "path": "cpu_tests/01_riscv-tests/riscv-tests-master",
-      "adapter": "existing_rv32ui_images",
-      "phase1": "enabled_via_tests_elf"
+      "adapter": "existing_rv32ui_images"
     },
     "riscv-arch-test": {
       "path": "cpu_tests/02_riscv-arch-test/riscv-arch-test-act4",
-      "adapter": "reserved",
-      "phase1": "not_configured"
+      "adapter": "reserved"
     },
     "CoreMark": {
       "path": "cpu_tests/03_coremark/coremark-main",
-      "adapter": "bare_metal_coremark_port",
-      "phase2": "configured"
+      "adapter": "bare_metal_coremark_port"
     },
     "Embench": {
       "path": "cpu_tests/04_embench/embench-iot-embench-1.0",
-      "adapter": "reserved",
-      "phase1": "not_configured"
+      "adapter": "reserved"
     }
   },
   "suites": {
     "c_tests": {
       "enabled": true,
       "kind": "generated_elf",
-      "elf_dir": "tests/elf",
-      "source_dir": "tests/src",
-      "source_suffix": ".c",
-      "include_prefix": "",
-      "exclude_prefix": "rv32ui-p-",
-      "command": ["make", "run", "TEST={test_name}"],
+      "prepare": ["functional_images", "simulator"],
+      "discover": {
+        "elf_dir": "tests/elf",
+        "source_dir": "tests/src",
+        "source_suffix": ".c"
+      },
       "timeout_seconds": 180,
+      "difftest": true,
+      "ecall_exit": true,
       "verdict": "test_pass_marker"
     },
     "rv32ui": {
       "enabled": true,
       "kind": "generated_elf",
-      "elf_dir": "tests/elf",
-      "include_prefix": "rv32ui-p-",
-      "command": ["make", "run", "TEST={test_name}"],
+      "prepare": ["simulator"],
+      "discover": {
+        "glob": "tests/elf/rv32ui-p-*",
+        "expected_count": 40
+      },
       "timeout_seconds": 180,
+      "difftest": true,
+      "ecall_exit": true,
       "verdict": "test_pass_marker",
       "source": "riscv-tests"
     },
+    "pipeline": {
+      "enabled": true,
+      "kind": "generated_elf",
+      "prepare": ["functional_images", "simulator"],
+      "discover": {
+        "elf_dir": "tests/elf",
+        "cases": ["pipeline"]
+      },
+      "timeout_seconds": 180,
+      "difftest": true,
+      "ecall_exit": true,
+      "verdict": "test_pass_marker"
+    },
     "csr": {
       "enabled": true,
-      "kind": "legacy_batch",
-      "command": ["make", "run_csr"],
-      "timeout_seconds": 600,
-      "verdict": "csr_summary",
-      "summary": "csr_test/logs/csr_summary.txt"
+      "kind": "csr_signatures",
+      "prepare": ["csr_images", "simulator"],
+      "timeout_seconds": 30,
+      "max_cycles": 20000,
+      "difftest": false,
+      "cases": [
+        {"name": "t01_mscratch_rw", "reg": 31, "pass": 1},
+        {"name": "t02_csr_bypass", "reg": 31, "pass": 1},
+        {"name": "t03_csr_ops", "reg": 31, "pass": 1},
+        {"name": "t04_ecall_mret", "reg": 31, "pass": 1},
+        {"name": "t05_illegal_csr", "reg": 31, "pass": 1},
+        {"name": "t06_mstatus_mret", "reg": 31, "pass": 1},
+        {"name": "t07_clint_timer_irq", "reg": 31, "pass": 1},
+        {"name": "t08_forward_mux", "reg": 10, "pass": 0, "max_cycles": 8000},
+        {"name": "t09_misaligned_mem", "reg": 31, "pass": 1},
+        {"name": "t10_removed_zext_illegal", "reg": 31, "pass": 1},
+        {"name": "t11_irq_gpr_commit", "reg": 31, "pass": 1}
+      ],
+      "verdict": "signature_marker"
+    },
+    "sim_config": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_sim_config"],
+      "timeout_seconds": 60,
+      "verdict": "exit_zero"
+    },
+    "retire_protocol": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_retire_protocol"],
+      "timeout_seconds": 60,
+      "verdict": "exit_zero"
+    },
+    "rob": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_rob"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "regfile_commit": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_regfile_commit"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "performance": {
+      "enabled": true,
+      "kind": "adapter",
+      "prepare": ["functional_images", "simulator"],
+      "command": [
+        "python3",
+        "sim/run_perf_suite.py",
+        "--no-build",
+        "--output",
+        "regression/reports/current/performance.csv"
+      ],
+      "timeout_seconds": 900,
+      "verdict": "exit_zero"
+    },
+    "soc_smoke_legacy": {
+      "enabled": false,
+      "kind": "generated_elf",
+      "disabled_reason": "led_test has no checked-in source and is only a stale local image",
+      "discover": {
+        "elf_dir": "tests/elf",
+        "cases": ["led_test"]
+      }
     },
     "riscv-arch-test": {
       "enabled": false,
@@ -65,6 +188,7 @@
       "source": "CoreMark",
       "command": ["python3", "regression/scripts/run_coremark.py"],
       "timeout_seconds": 900,
+      "verdict": "exit_zero",
       "report": "regression/reports/coremark_latest.json"
     },
     "Embench": {

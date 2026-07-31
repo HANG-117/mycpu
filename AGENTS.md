@@ -248,3 +248,37 @@ mem_stage.sv 中应保留 Verilator-only trace，用于打印 MMIO load/store。
 
 如果 $time 一直为 0，不代表全部事件发生在 0 时刻，这是因为 C++ testbench 未推进 Verilator time。可忽略，或在 sim_main.cpp 中增加 Verilated::timeInc。
 
+============================================================
+七、强制文档同步要求
+============================================================
+
+后续 AI 开始工作前必须同时阅读根目录 agent.md。agent.md 记录当前乱序双发射
+任务方向、交接状态、验证基线和已知问题；本文件继续作为板级/仿真硬约束。
+
+仓库中的以下三个文件是长期维护文档：
+
+- docs/TASK_CHANGELOG.md：每次任务的修改内容、验证证据和遗留问题
+- docs/SOC_ARCHITECTURE.md：当前实际 SoC/CPU/存储/外设架构
+- docs/VERIFICATION_ARCHITECTURE.md：当前验证接口、模式、判定和报告架构
+
+高性能 CPU 主线还必须按需维护：
+
+- docs/HIGH_PERFORMANCE_CPU_PROCESS.md：持续设计流程和质量门禁
+- docs/CPU_DESIGN_DECISIONS.md：架构决策、设计理由和关键问题
+- docs/PERFORMANCE_OPTIMIZATION_LOG.md：每项性能优化的可重复 A/B 证据
+- docs/ooo_dual_issue_plan.md：乱序双发射分阶段路线
+
+以后每次修改 RTL、仿真器、测试、Makefile、回归脚本、地址映射或报告策略时，必须：
+
+1. 在 TASK_CHANGELOG.md 追加一条带日期的任务记录；
+2. 同步检查并更新 SOC_ARCHITECTURE.md；
+3. 同步检查并更新 VERIFICATION_ARCHITECTURE.md；
+4. 如果某份架构没有变化，也要在该文件末尾的“文档维护记录”中注明“无架构变化”；
+5. 记录实际执行的测试、结果和仍未解决的问题；
+6. 文档未同步时，不得把任务标记为完成。
+
+任何性能优化必须先保存基线、只验证一个主要假设、通过 Spike/定向回归，
+再用相同测试镜像比较 cycles/commits/IPC/事件，并记录尚未验证的 FPGA
+Fmax、面积和功耗风险。禁止只凭仿真 IPC 宣称最终性能提升。
+
+文档必须描述当前已经实现的 RTL，不能把路线图中的 ROB、重命名、IQ、LSQ 或双发射目标写成已经完成。

@@ -9,11 +9,13 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <regex>
 
 #include "Vstudent_top.h"
 #include "verilated.h"
 #include "verilated_vcd_c.h"
+#include "retire_protocol.hpp"
+#include "sim_config.hpp"
+#include "signature_check.hpp"
 
 // 仿真参考模型 Spike 头文件
 #include <riscv/mmu.h>
@@ -26,9 +28,13 @@
 
 static sim_t* spike_sim = nullptr;
 static processor_t* spike_cpu = nullptr;
+static mycpu::verify::SimConfig sim_config;
 
 static uint64_t commit_count = 0;
 static uint64_t current_cycle = 0;
+static uint64_t retire_empty_cycles = 0;
+static uint64_t retire_single_cycles = 0;
+static uint64_t retire_dual_cycles = 0;
 
 static bool no_difftest = false;
 static bool ecall_exit  = false;
@@ -142,6 +148,7 @@ static constexpr uint32_t DATASET_DRAM_BASE = 0x80100000u;
 struct CommitRecord {
     uint64_t commit_id = 0;
     uint64_t cycle = 0;
+    uint32_t lane = 0;
 
     uint32_t rtl_pc = 0;
     uint32_t rtl_inst = 0;
@@ -199,6 +206,15 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " ipc=" << ratio_or_zero(committed, cycles)
               << " cpi=" << ratio_or_zero(cycles, committed)
               << "\n";
+    std::cout << "[RETIRE-STATS] empty_cycles=" << retire_empty_cycles
+              << " single_cycles=" << retire_single_cycles
+              << " dual_cycles=" << retire_dual_cycles
+              << " dual_cycle_rate="
+              << ratio_or_zero(retire_dual_cycles * 100,
+                               retire_empty_cycles +
+                               retire_single_cycles +
+                               retire_dual_cycles)
+              << "%\n";
 
     std::cout << "[BP-STATS] total=" << bp_total
               << " correct=" << bp_correct_total
@@ -332,6 +348,7 @@ static void print_commit_line(const CommitRecord& rec, const char* prefix = "[Co
     std::cout << prefix << " "
               << "#" << std::dec << rec.commit_id
               << " cycle=" << rec.cycle
+              << " lane=" << rec.lane
               << " RTL_PC=" << hex32(rec.rtl_pc)
               << " RTL_INST=" << hex32(rec.rtl_inst);
 
@@ -371,14 +388,19 @@ static void print_history()
         std::cerr << "#"
                   << std::dec << rec.commit_id
                   << " cycle=" << rec.cycle
+                  << " lane=" << rec.lane
                   << " RTL_PC=" << hex32(rec.rtl_pc)
-                  << " RTL_INST=" << hex32(rec.rtl_inst)
-                  << " | SPIKE_PC=" << hex32(rec.spike_pc);
+                  << " RTL_INST=" << hex32(rec.rtl_inst);
 
-        if (rec.spike_inst_valid) {
-            std::cerr << " SPIKE_INST=" << hex32(rec.spike_inst);
+        if (!no_difftest) {
+            std::cerr << " | SPIKE_PC=" << hex32(rec.spike_pc);
+            if (rec.spike_inst_valid) {
+                std::cerr << " SPIKE_INST=" << hex32(rec.spike_inst);
+            } else {
+                std::cerr << " SPIKE_INST=<unknown>";
+            }
         } else {
-            std::cerr << " SPIKE_INST=<unknown>";
+            std::cerr << " | RTL_ONLY";
         }
 
         if (rec.wen && rec.waddr != 0) {
@@ -437,6 +459,34 @@ static void print_difftest_context()
     print_history();
     print_sim_stats(current_cycle + 1, commit_count);
 
+    close_wave();
+    std::exit(1);
+}
+
+static void maybe_exit_on_signature(bool rd_wen,
+                                    uint32_t rd,
+                                    uint32_t rd_wdata)
+{
+    const mycpu::verify::SignatureCheck check =
+        mycpu::verify::check_signature_write(
+            sim_config, rd_wen, rd, rd_wdata);
+
+    if (check.status == mycpu::verify::SignatureStatus::not_observed) {
+        return;
+    }
+
+    if (check.status == mycpu::verify::SignatureStatus::passed) {
+        std::cout << "\n[SIGNATURE PASSED] reg=x" << std::dec << check.reg
+                  << " value=" << hex32(check.value) << "\n";
+        print_sim_stats(current_cycle + 1, commit_count);
+        close_wave();
+        std::exit(0);
+    }
+
+    std::cerr << "\n[SIGNATURE FAILED] reg=x" << std::dec << check.reg
+              << " value=" << hex32(check.value)
+              << " expected=" << hex32(check.expected) << "\n";
+    print_sim_stats(current_cycle + 1, commit_count);
     close_wave();
     std::exit(1);
 }
@@ -606,13 +656,15 @@ extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_tak
     }
 }
 
-extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
+static void process_retire_packet(const mycpu::verify::RetirePacket& packet,
+                                  uint32_t lane)
 {
-    uint32_t u_inst = static_cast<uint32_t>(inst);
-    uint32_t u_pc   = static_cast<uint32_t>(pc);
+    uint32_t u_inst = packet.inst;
+    uint32_t u_pc   = packet.pc;
 
-    uint32_t reg_waddr = static_cast<uint32_t>(waddr) & 0x1fu;
-    uint32_t reg_wdata = static_cast<uint32_t>(wdata);
+    uint32_t reg_waddr = static_cast<uint32_t>(packet.rd) & 0x1fu;
+    uint32_t reg_wdata = packet.rd_wdata;
+    bool wen = packet.rd_wen;
 
     // ------------------------------------------------------------
     // 1. 逐条提交记录默认关闭；仅在 +trace 时打印。
@@ -697,6 +749,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     CommitRecord rec;
     rec.commit_id = commit_count;
     rec.cycle = current_cycle;
+    rec.lane = lane;
     rec.rtl_pc = u_pc;
     rec.rtl_inst = u_inst;
     rec.wen = (wen != 0);
@@ -714,6 +767,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
         check_dataset_final_idle_loop(rec);
 
         commit_count++;
+        maybe_exit_on_signature(wen, reg_waddr, reg_wdata);
 
         if (wen && reg_waddr == 31) {
             uint32_t value = reg_wdata;
@@ -798,6 +852,60 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     check_dataset_final_idle_loop(rec);
 
     commit_count++;
+    maybe_exit_on_signature(wen, reg_waddr, reg_wdata);
+}
+
+extern "C" void difftest_commit_cycle(
+    char lane0_valid, int lane0_pc, int lane0_inst,
+    char lane0_wen, char lane0_waddr, int lane0_wdata, char lane0_trap,
+    char lane1_valid, int lane1_pc, int lane1_inst,
+    char lane1_wen, char lane1_waddr, int lane1_wdata, char lane1_trap)
+{
+    mycpu::verify::RetireBundle bundle{};
+    bundle[0] = {
+        lane0_valid != 0,
+        static_cast<uint32_t>(lane0_pc),
+        static_cast<uint32_t>(lane0_inst),
+        lane0_wen != 0,
+        static_cast<uint8_t>(lane0_waddr),
+        static_cast<uint32_t>(lane0_wdata),
+        lane0_trap != 0,
+    };
+    bundle[1] = {
+        lane1_valid != 0,
+        static_cast<uint32_t>(lane1_pc),
+        static_cast<uint32_t>(lane1_inst),
+        lane1_wen != 0,
+        static_cast<uint8_t>(lane1_waddr),
+        static_cast<uint32_t>(lane1_wdata),
+        lane1_trap != 0,
+    };
+
+    const std::string protocol_error =
+        mycpu::verify::validate_retire_bundle(bundle);
+    if (!protocol_error.empty()) {
+        CommitRecord rec;
+        rec.commit_id = commit_count;
+        rec.cycle = current_cycle;
+        fail_and_exit("Retirement protocol violation: " + protocol_error, rec);
+    }
+
+    const uint32_t width =
+        static_cast<uint32_t>(bundle[0].valid) +
+        static_cast<uint32_t>(bundle[1].valid);
+    if (width == 0) {
+        retire_empty_cycles++;
+    } else if (width == 1) {
+        retire_single_cycles++;
+    } else {
+        retire_dual_cycles++;
+    }
+
+    for (uint32_t lane = 0; lane < bundle.size(); ++lane) {
+        if (bundle[lane].valid) {
+            process_retire_packet(bundle[lane], lane);
+        }
+    }
 }
 
 // ============================================================
@@ -811,56 +919,29 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     // 解析参数
     // ------------------------------------------------------------
-    std::string elf_file_path;
-    std::string hex_file_path;
-    std::string dram_file_path;
-    uint64_t max_cycles = 10000000ull;
-    std::string vcd_dir = "tests/vcd";
+    sim_config = mycpu::verify::parse_sim_config(argc, argv);
 
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+    // Keep the existing globals as a compatibility layer while the remaining
+    // checker, reporter, and driver responsibilities are split in later steps.
+    // This assignment deliberately preserves their historical consumers and
+    // control-flow order.
+    no_difftest = sim_config.no_difftest;
+    ecall_exit = sim_config.ecall_exit;
+    difftest_context_count = sim_config.difftest_context_count;
+    dataset_mode = sim_config.dataset_mode;
+    dataset_flat_mmio = sim_config.dataset_flat_mmio;
+    no_wave = sim_config.no_wave;
+    wave_requested = sim_config.wave_requested;
+    detailed_commit_trace = sim_config.detailed_commit_trace;
+    progress_interval = sim_config.progress_interval;
+    next_progress_cycle = progress_interval;
+    history_size = sim_config.history_size;
 
-        if (arg == "+no_difftest") {
-            no_difftest = true;
-        } else if (arg == "+ecall_exit") {
-            ecall_exit = true;
-        } else if (arg.rfind("+difftest_context=", 0) == 0) {
-            std::string value = arg.substr(std::string("+difftest_context=").size());
-            difftest_context_count = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
-        } else if (arg == "+dataset_mode" || arg == "+v2_mode") {
-            dataset_mode = true;
-        } else if (arg == "+dataset_flat_mmio" || arg == "+v2_flat_mmio") {
-            dataset_flat_mmio = true;
-        } else if (arg == "+no_wave") {
-            no_wave = true;
-        } else if (arg == "+vcd" || arg == "+wave") {
-            wave_requested = true;
-        } else if (arg == "+trace") {
-            detailed_commit_trace = true;
-        } else if (arg.rfind("+max_cycles=", 0) == 0) {
-            std::string value = arg.substr(std::string("+max_cycles=").size());
-            max_cycles = std::strtoull(value.c_str(), nullptr, 0);
-        } else if (arg.rfind("+progress_interval=", 0) == 0) {
-            std::string value = arg.substr(std::string("+progress_interval=").size());
-            progress_interval = std::strtoull(value.c_str(), nullptr, 0);
-            if (progress_interval == 0) progress_interval = 10000000ull;
-            next_progress_cycle = progress_interval;
-        } else if (arg.rfind("+history_size=", 0) == 0) {
-            std::string value = arg.substr(std::string("+history_size=").size());
-            history_size = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
-            if (history_size == 0) history_size = 200;
-        } else if (arg.rfind("+hex_file=", 0) == 0) {
-            hex_file_path = arg.substr(std::string("+hex_file=").size());
-        } else if (arg.rfind("+dram_file=", 0) == 0) {
-            dram_file_path = arg.substr(std::string("+dram_file=").size());
-        } else if (arg.rfind("+vcd_dir=", 0) == 0) {
-            vcd_dir = arg.substr(std::string("+vcd_dir=").size());
-        } else if (!arg.empty() && arg[0] != '+') {
-            if (elf_file_path.empty()) {
-                elf_file_path = arg;
-            }
-        }
-    }
+    const std::string& elf_file_path = sim_config.elf_file_path;
+    const std::string& hex_file_path = sim_config.hex_file_path;
+    const std::string& dram_file_path = sim_config.dram_file_path;
+    const uint64_t max_cycles = sim_config.max_cycles;
+    const std::string& vcd_dir = sim_config.vcd_dir;
 
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
@@ -953,7 +1034,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     if (!no_difftest) {
         cfg_t cfg;
-        cfg.isa = "rv32im_zicsr_zifencei_zbb_zbc_zbkx";
+        cfg.isa = "rv32im_zicsr_zifencei";
         cfg.priv = "MSU";
         cfg.start_pc.set_global(0x80000000);
         cfg.mem_layout.push_back(mem_cfg_t(0x80000000, 256ull << 20));

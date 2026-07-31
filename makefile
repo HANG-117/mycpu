@@ -7,16 +7,19 @@
 #   make sim                          仅构建 Verilator 仿真器，不主动重新生成 C 测试
 #   make prepare_tests                仅编译 tests/src 下的 C 测试并转换 hex
 #
-#   make run                          运行单个测试，默认 TEST=floatemu，默认开启 Spike 差分
+#   make run                          运行单个测试，默认 TEST=pipeline，默认开启 Spike 差分
 #   make run TEST=branch              运行 tests/elf/branch 对应测试
 #   make run TEST=branch DIFFTEST=0   运行单测但关闭 Spike 差分
-#   make run_all                      运行 tests/elf 下全部测试并生成统计
+#   make run_all                      运行清单中的 C + RV32UI 测试并生成统一报告
 #
-#   make import_rv32ui                编译/导入 rv32ui，并一键运行 42 个 rv32ui 测试点
+#   make import_rv32ui                编译/导入并运行当前启用的 40 个 rv32ui 测试点
 #   make run_rv32ui                   只运行已导入的 rv32ui-p-* 测试点
 #
-#   make run_csr                      运行 csr_test 下 Zicsr、ecall、mret、trap 专项测试
+#   make run_csr                      运行 CSR 清单；签名出现即结束，失败才保留完整日志
 #   make clean_csr                    清理 csr_test 生成物和日志
+#   make test_rob                     运行自主 16 项双宽 ROB 模块定向测试
+#   make test_regfile_commit          运行双退休/中断桥接寄存器堆写口测试
+#   make ooo_smoke                    运行退休协议、ROB、寄存器堆和 pipeline 冒烟
 #
 #   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
 #   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
@@ -30,6 +33,7 @@
 #   DATASET_MAX_CYCLES=<N>            设置 dataset 最大仿真周期
 #   DATASET_PROGRESS_INTERVAL=<N>     设置 dataset 进度打印间隔
 #   DATASET_HISTORY_SIZE=<N>          设置 dataset 失败历史窗口大小
+#   DATASET_REPORT_KEEP=<N>           每种 dataset 模式保留最近 N 次日志，默认 2
 # ==============================================================================
 
 SHELL := /bin/bash
@@ -40,7 +44,7 @@ SIM_DIR    = ./sim
 OBJ_DIR    = ./obj_dir
 SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
 
-TEST ?= led_test
+TEST ?= pipeline
 DIFFTEST ?= 1
 
 ifeq ($(DIFFTEST),0)
@@ -67,14 +71,18 @@ DATASET_PREPARE    = $(DATASET_DIR)/prepare.py
 DATASET_MAX_CYCLES ?= 5000000000
 DATASET_PROGRESS_INTERVAL ?= 10000000
 DATASET_HISTORY_SIZE ?= 200
-DATASET_REPORT_DIR ?= $(DATASET_DIR)/reports
+DATASET_REPORT_DIR ?= regression/reports/dataset
+LEGACY_DATASET_REPORT_DIR = $(DATASET_DIR)/reports
+DATASET_REPORT_KEEP ?= 2
+DATASET_REPORT_PRUNE = $(SIM_DIR)/prune_dataset_reports.py
 
 # --- RTL 与 C 源文件查找 ---
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
 
 V_TOP_FILE    = $(RTL_DIR)/soc/student_top.sv
 V_EXTRA_FILES = $(RTL_DIR)/soc/clint_timer.sv
-V_PKG_FILES   = $(sort $(wildcard $(RTL_DIR)/package/*.sv))
+V_PKG_FILES   = $(RTL_DIR)/package/cpu_rob_pkg.sv \
+	$(filter-out $(RTL_DIR)/package/cpu_rob_pkg.sv,$(sort $(wildcard $(RTL_DIR)/package/*.sv)))
 
 V_RTL_DEPS = \
 	$(sort $(wildcard $(RTL_DIR)/package/*.sv)) \
@@ -83,7 +91,9 @@ V_RTL_DEPS = \
 	$(sort $(wildcard $(RTL_DIR)/soc/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/ram/*.sv))
 
-C_SRC = $(SIM_DIR)/sim_main.cpp
+C_SRC = $(SIM_DIR)/sim_main.cpp \
+	$(SIM_DIR)/sim_config.cpp
+C_HEADERS = $(wildcard $(SIM_DIR)/*.hpp)
 
 # --- Spike 依赖路径 ---
 SPIKE_PATH = /usr/local
@@ -96,6 +106,7 @@ VFLAGS += --top-module $(TOP_MODULE)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))
 VFLAGS += -Wno-fatal
 VFLAGS += --trace
+VFLAGS += --assert
 VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
@@ -103,7 +114,49 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
-        regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2
+        regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
+        test_sim_config test_retire_protocol test_rob test_regfile_commit ooo_smoke \
+        prune_dataset_reports test_report_prune perf_baseline
+
+test_report_prune:
+	python3 -m unittest tests/test_prune_dataset_reports.py
+
+prune_dataset_reports:
+	@mkdir -p $(DATASET_REPORT_DIR)
+	@python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) \
+		--keep $(DATASET_REPORT_KEEP)
+
+test_retire_protocol:
+	$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(SIM_DIR) \
+		tests/retire_protocol_test.cpp -o /tmp/mycpu_retire_protocol_test
+	/tmp/mycpu_retire_protocol_test
+
+test_sim_config:
+	$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(SIM_DIR) \
+		$(SIM_DIR)/sim_config.cpp tests/sim_config_test.cpp \
+		-o /tmp/mycpu_sim_config_test
+	/tmp/mycpu_sim_config_test
+
+test_rob:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_rob --Mdir /tmp/mycpu_rob_obj \
+		$(RTL_DIR)/package/cpu_retire_pkg.sv \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
+		$(RTL_DIR)/core/rob.sv tests/tb_rob.sv
+	/tmp/mycpu_rob_obj/Vtb_rob
+
+test_regfile_commit:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_regfile_commit --Mdir /tmp/mycpu_regfile_commit_obj \
+		$(RTL_DIR)/core/riscv_regfile.sv \
+		$(RTL_DIR)/core/regfile.sv tests/tb_regfile_commit.sv
+	/tmp/mycpu_regfile_commit_obj/Vtb_regfile_commit
+
+ooo_smoke:
+	@python3 regression/scripts/run_regression.py --profile smoke
+
+perf_baseline:
+	@python3 regression/scripts/run_regression.py --profile performance
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -111,6 +164,7 @@ test_dcache:
 		$(RTL_DIR)/soc/dram_backend.sv tests/tb_dcache.sv
 	vvp dcache_tb.vvp
 	iverilog -g2012 -DVERILATOR -s tb_mem_stage_dcache -o mem_dcache_tb.vvp \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
 		$(RTL_DIR)/package/cpu_ex_pkg.sv $(RTL_DIR)/package/cpu_mem_pkg.sv \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/core/mem_stage.sv \
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
@@ -130,7 +184,7 @@ build: prepare_tests $(SIM_EXEC)
 
 sim: $(SIM_EXEC)
 
-$(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC)
+$(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC) $(C_HEADERS)
 	@echo "-------------------------------------------------------"
 	@echo "=> [1/2] Building Verilator simulation model..."
 	@echo "-------------------------------------------------------"
@@ -143,21 +197,21 @@ run: build $(SIM_EXEC)
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
 run_all:
-	@python3 run_all.py
+	@python3 regression/scripts/run_regression.py --profile run_all
 
 run_rv32ui:
-	@python3 run_all.py --prefix rv32ui-p- --expected-count 42 --stats run_rv32ui_stats.csv
+	@python3 regression/scripts/run_regression.py --profile rv32ui
 
 import_rv32ui:
 	@python3 tests/import_rv32ui.py
 	@$(MAKE) run_rv32ui
 
 run_csr:
-	@$(MAKE) -C csr_test run_all
+	@python3 regression/scripts/run_regression.py --profile csr
 
-# Independent unified regression framework.  Existing test targets remain unchanged.
+# Canonical full profile; the other public targets are profile aliases above.
 regression:
-	@python3 regression/scripts/run_regression.py
+	@python3 regression/scripts/run_regression.py --profile full
 
 # CoreMark correctness adapter.  It is separately runnable and disabled in the
 # default regression configuration because its fixed-iteration run may be long.
@@ -184,6 +238,7 @@ prepare_dataset:
 
 run_core_diff: sim prepare_dataset
 	@mkdir -p $(DATASET_REPORT_DIR)
+	@python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) --keep $(DATASET_REPORT_KEEP)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	LOG="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.log"; \
 	REPORT="$(DATASET_REPORT_DIR)/run_core_diff_$${TS}.summary.txt"; \
@@ -269,10 +324,12 @@ run_core_diff: sim prepare_dataset
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
 	echo "-------------------------------------------------------"; \
+	python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) --keep $(DATASET_REPORT_KEEP) || true; \
 	exit $$RUN_RESULT
 
 run_dataset: sim prepare_dataset
 	@mkdir -p $(DATASET_REPORT_DIR)
+	@python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) --keep $(DATASET_REPORT_KEEP)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	LOG="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.log"; \
 	REPORT="$(DATASET_REPORT_DIR)/run_dataset_$${TS}.summary.txt"; \
@@ -363,6 +420,7 @@ run_dataset: sim prepare_dataset
 	echo "=> Log    : $$LOG"; \
 	echo "=> Report : $$REPORT"; \
 	echo "-------------------------------------------------------"; \
+	python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) --keep $(DATASET_REPORT_KEEP) || true; \
 	exit $$RUN_RESULT
 
 clean:
@@ -382,6 +440,7 @@ clean_dataset:
 	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
 	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
 	rm -rf $(DATASET_REPORT_DIR)
+	rm -rf $(LEGACY_DATASET_REPORT_DIR)
 
 # Official-v2 compatibility names.  Keep the established dataset targets as
 # the implementation so existing scripts and reports continue to work.

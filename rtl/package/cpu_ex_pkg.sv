@@ -3,6 +3,7 @@ package cpu_ex_pkg;
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
+        cpu_rob_pkg::rob_tag_t rob_tag;
         logic [4:0]  rd;
         logic [31:0] imm;
 
@@ -57,8 +58,6 @@ package cpu_ex_pkg;
         logic        div;
         logic        div_signed;
         logic        div_rem;
-        logic        bitmanip;
-        logic [2:0]  bitmanip_op;
 
         logic        csr;
         logic [2:0]  csr_op;
@@ -76,6 +75,7 @@ package cpu_ex_pkg;
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
+        cpu_rob_pkg::rob_tag_t rob_tag;
         logic [4:0]  rd;
         logic [31:0] imm;
         logic [31:0] alu_result;

@@ -33,11 +33,12 @@ _start:
     csrw mstatus, t0
 
 wait_irq:
-    li   t6, 2000
+    # x31 is reserved as the structured test signature register.
+    li   t5, 2000
 wait_loop:
     bnez s0, pass
-    addi t6, t6, -1
-    bnez t6, wait_loop
+    addi t5, t5, -1
+    bnez t5, wait_loop
     j fail1
 
 trap_entry:

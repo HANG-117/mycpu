@@ -328,6 +328,7 @@ module ex1_stage(
     
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
+    assign data_o.rob_tag       = data_i.rob_tag;
     assign data_o.rd            = data_i.rd;
     assign data_o.imm           = data_i.imm;
 
@@ -386,8 +387,6 @@ module ex1_stage(
     assign ctrl_o.div           = ctrl_i.div;
     assign ctrl_o.div_signed    = ctrl_i.div_signed;
     assign ctrl_o.div_rem       = ctrl_i.div_rem;
-    assign ctrl_o.bitmanip      = ctrl_i.bitmanip;
-    assign ctrl_o.bitmanip_op   = ctrl_i.bitmanip_op;
 
     assign ctrl_o.csr           = ctrl_i.csr;
     assign ctrl_o.csr_op        = ctrl_i.csr_op;

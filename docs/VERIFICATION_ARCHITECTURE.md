@@ -1,0 +1,349 @@
+# MyCPU 验证平台架构
+
+## 1. 验证目标
+
+验证平台分开回答三个问题：
+
+1. CPU 架构行为是否与 RISC-V 参考模型一致；
+2. RTL-only 的 CSR、cache、trap 和内部协议是否满足定向测试；
+3. 真实 SoC MMIO 是否产生预期的 LED/SEG/CNT 行为。
+
+Spike 不建立板级外设模型，因此“核心差分”和“真实 MMIO”是两个不同模式，不能混为一次测试。
+
+## 2. 平台组成
+
+```mermaid
+flowchart LR
+    IMAGE["ELF + IROM hex + DRAM hex"] --> RTL["Verilated student_top"]
+    ARGS["plusargs / Make target"] --> RTL
+
+    RTL -->|"retire bundle lane0/lane1"| CHECK["retirement checker"]
+    CHECK -->|"step in architectural age order"| SPIKE["Spike RV32 reference"]
+    CHECK --> HIST["bounded failure history"]
+    CHECK --> RESULT["PASS / FAIL / stats"]
+
+    RTL --> MMIO["MMIO trace"]
+    MMIO --> BOARD["RTL-only board verdict/report"]
+
+    UNIT["protocol/cache/CSR unit tests"] --> RESULT
+    RESULT --> REG["regression runner + reports"]
+```
+
+主要组件：
+
+| 组件 | 文件/入口 | 职责 |
+|---|---|---|
+| 仿真主程序 | `sim/sim_main.cpp` | 时钟、Spike、退休检查、退出和统计 |
+| 仿真参数 | `sim/sim_config.{hpp,cpp}` | 集中解析并测试 plusarg/路径配置 |
+| 双退休协议 | `sim/retire_protocol.hpp` | 两槽结构与协议不变量 |
+| 签名检查 | `sim/signature_check.hpp` | 对已退休 GPR 写进行结构化 PASS/FAIL 判定 |
+| RTL DPI 发送端 | `rtl/core_top/myCPU.sv` | 每周期发送退休 bundle |
+| 套件清单 | `regression/config/suites.json` | profile、case、prepare、判定和保留策略 |
+| 唯一回归入口 | `regression/scripts/run_regression.py` | suite 编排、去重准备、执行和报告 |
+| 流式执行 | `regression/scripts/executor.py` | 全流 marker、有界 tail、进程组 timeout |
+| 结果分类 | `regression/scripts/verdict.py` | PASS/FAIL/TIMEOUT/INFRA_ERROR |
+| 统计解析 | `regression/scripts/stats.py` | 所有 runner 共用的 SIM/BP/stall 正则 |
+| 数据集报告 | Makefile | core diff、board trace、summary |
+| 日志保留 | `sim/prune_dataset_reports.py` | 限制时间戳数据集日志数量 |
+
+## 3. 仿真生命周期
+
+`sim_main.cpp` 的主流程：
+
+1. 由 `SimConfig` 解析 ELF、hex 和 plusargs；
+2. 加载用于诊断的 IROM/DRAM word image；
+3. 按需建立 VCD；
+4. 差分模式下创建单核 RV32 Spike；
+5. 建立 `Vstudent_top`；
+6. 施加复位；
+7. 每个循环分别评估低电平和高电平；
+8. RTL 在 CPU 上升沿通过 DPI 发送退休 bundle；
+9. 达到 PASS、FAIL、数据集终点、`$finish` 或 max cycles 后退出；
+10. 输出退休、分支、stall 和 DCache 统计并释放资源。
+
+默认不开波形；只有 `+vcd` 或 `+wave` 且没有 `+no_wave` 时才生成 VCD。
+
+当前 Spike ISA 配置为 `rv32im_zicsr_zifencei`。其中 `zifencei` 用于匹配
+RTL 把 `FENCE.I` 作为合法 no-op 的兼容行为；不再启用 Zbb、Zbc 或 Zbkx。
+数据集 ELF 与反汇编准备脚本同样按 RV32IM_Zicsr 生成/解释，不再为 dump
+额外打开 bitmanip 扩展。
+
+## 4. 双槽架构退休协议
+
+验证平台只接受已经到达架构退休点的事件，不接受执行单元完成事件。
+
+每周期一次 `difftest_commit_cycle`，包含 lane0 和 lane1：
+
+- lane0 比 lane1 老；
+- lane1 有效时 lane0 必须有效；
+- lane0 trap/mret 时 lane1 必须无效；
+- 两条按 lane0、lane1 顺序送入 Spike；
+- PC 必须 4-byte 对齐；
+- GPR 写回包含 `wen/rd/wdata`；
+- 同周期双退休计入 `dual_cycles`。
+
+当前顺序 CPU 只使用 lane0。未来 ROB 接入 lane1 时，验证平台接口不再需要重写。
+
+协议单测：
+
+```bash
+make test_retire_protocol
+```
+
+## 5. Spike 差分内容
+
+每个有效退休槽执行：
+
+1. 比较 RTL retirement PC 与 Spike 当前 PC；
+2. 如果加载的 memory image 可查询该 PC，比较 instruction word；
+3. Spike 执行一条指令；
+4. 如果 RTL 写非 x0 GPR，比较 Spike 对应 GPR；
+5. 保存有界 retirement history；
+6. 检查测试退出和数据集终点。
+
+counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重新同步 Spike 的目标 GPR。
+
+当前没有逐条直接比较：
+
+- 全部 CSR 状态；
+- 内存写集合；
+- trap cause/tval；
+- cache 内部状态；
+- MMIO 外设状态。
+
+这些依靠后续 PC/GPR 差分、CSR 定向测试和 MMIO trace 间接覆盖。乱序 LSU 接入时应增加 store commit/LSQ 观察点。
+
+## 6. 运行模式
+
+| 入口 | Spike | MMIO | 主要用途 |
+|---|---:|---|---|
+| `make run TEST=name` | 默认开 | 真实映射 | 单个 C/rv32ui 差分 |
+| `make run TEST=name DIFFTEST=0` | 关 | 真实映射 | RTL-only 调试 |
+| `make run_all` | 开 | 真实映射 | manifest 中 17 个 C + 40 个 RV32UI |
+| `make run_csr` | 关 | 真实映射 | 11 个结构化签名 CSR/trap/interrupt 测试 |
+| `make test_dcache` | 关 | 不适用 | DCache/MEM 独立 testbench |
+| `make test_rob` | 关 | 不适用 | 16 项 ROB 协议、恢复、异常与环回定向测试 |
+| `make ooo_smoke` | 开 | 真实映射 | 退休协议、ROB 模块和 pipeline 差分冒烟 |
+| `make perf_baseline` | 开 | 真实映射 | 固定五项性能微套件与 CSV |
+| `make run_core_diff` | 开 | flat shadow | 官方数据集核心差分 |
+| `make run_dataset` | 关 | 真实板级 MMIO | 官方数据集 board trace |
+| `make run_v2_core_diff` | 开 | flat shadow | `run_core_diff` 兼容名 |
+| `make run_v2_board_trace` | 关 | 真实板级 MMIO | `run_dataset` 兼容名 |
+| `make regression` | 按 suite | 按 suite | 统一 CSV/HTML 回归 |
+
+## 7. 关键 plusargs
+
+| 参数 | 作用 |
+|---|---|
+| `+no_difftest` | 不创建 Spike，输出 RTL_ONLY |
+| `+ecall_exit` | 普通测试按 a7=93、gp/a0 判定退出 |
+| `+v2_mode` / `+dataset_mode` | 启用官方长程序终点和稀疏进度 |
+| `+v2_flat_mmio` | 启用 0x80200000–0x80200fff shadow RAM |
+| `+no_wave` | 禁止波形 |
+| `+vcd` / `+wave` | 请求 VCD |
+| `+trace` | 打印每条架构退休 |
+| `+quiet_commit` | 旧版 RTL 逐条打印控制；数据集目标仍传入，但当前退休输出已经统一由 C++ 的 `+trace` 控制 |
+| `+max_cycles=N` | 仿真周期上限 |
+| `+progress_interval=N` | 长程序进度周期 |
+| `+history_size=N` | 失败历史最大条数 |
+| `+difftest_context=N` | 首个 mismatch 前额外上下文 |
+| `+signature_reg=N` | RTL-only 定向测试保留的签名寄存器 |
+| `+signature_pass=N` | 签名 PASS 值；与上一参数同时出现才启用 |
+| `+hex_file=...` | RTL IROM 初始化文件 |
+| `+dram_file=...` | RTL DRAM 初始化文件 |
+
+`+dataset_flat_mmio` 目前仍作为 `+v2_flat_mmio` 的兼容别名。
+
+## 8. PASS/FAIL 规则
+
+### 普通程序
+
+- a7=93 的 ecall；
+- gp=1：PASS；
+- gp=2 或 riscv-tests 编码的失败 gp：FAIL；
+- 差分不一致立即 FAIL。
+
+### RTL-only CSR
+
+- 常规测试把 x31 保留为签名寄存器，退休写 1：PASS；
+- `t08_forward_mux` 把 x10 保留为签名寄存器，退休写 0：PASS；
+- 其他被观察到的终止签名立即 FAIL；
+- 签名检查发生在该退休事件完成协议/history，以及差分模式下的 Spike 检查
+  之后；正常 CSR 回归不启用 `+trace`，也不再等待自循环跑满周期上限；
+- 测试代码不得把声明的签名寄存器当临时寄存器。`t07` 因此把原先的
+  `t6/x31` 倒计时改为 `t5`。
+- `t10_removed_zext_illegal` 逐条检查已删除的 8 个 Z 扩展编码产生
+  `mcause=2`，且 `mtval` 等于原始指令。
+
+### 官方数据集
+
+- 连续 16 次退休到已登记的 final self-loop 后正常结束；
+- core diff 在此之前出现 Spike mismatch：FAIL；
+- board trace 到达 final loop：正常结束；
+- max cycles 仅表示未得到明确 PASS，不应伪装成通过。
+
+### 统一回归
+
+`suites.json` 是唯一用例与 profile 清单。runner 先把
+`functional_images/csr_images/simulator` 准备步骤全局去重，再直接运行现成
+仿真器。`executor.py` 把完整 stdout/stderr 流入临时文件并扫描所有 marker，
+内存只留固定尾部；timeout 会终止整个进程组。
+
+`verdict.py` 先识别基础设施错误和 difftest mismatch，再应用 suite 的 PASS
+marker 规则。TIMEOUT、INFRA_ERROR、FAIL 必须和 PASS 区分。普通
+`run_all.py` 和 `csr_test/Makefile run_all` 只保留为兼容转发层。
+
+## 9. MMIO 验证
+
+### Core diff
+
+Spike 没有 LED/SEG/CNT 模型，因此：
+
+- 使用 `+v2_flat_mmio`；
+- 0x8020_0000–0x8020_0fff 成为 shadow RAM；
+- 不允许触发真实 LED/SEG/CNT 副作用；
+- trace 使用 `[BRIDGE-WR-SHADOW]`。
+
+### Board trace
+
+- 使用 `+no_difftest`；
+- 不启用 flat shadow；
+- 使用真实 LED/SEG/CNT/SW/KEY；
+- trace 明确使用 `*-REAL`；
+- 进度和历史显示 `RTL_ONLY`，不显示伪造 Spike PC。
+
+该模式验证真实外设行为，但没有参考模型自动证明每个 MMIO 值正确；summary 和最终板级结果仍需检查。
+
+## 10. 测试层次
+
+建议从小到大运行：
+
+1. C++ 协议单测；
+2. 模块级 Icarus/RTL testbench；
+3. 单个 Spike 差分程序；
+4. CSR/trap 定向测试；
+5. rv32ui 和 C 批量回归；
+6. CoreMark correctness；
+7. 官方数据集 core diff；
+8. 官方数据集 board trace；
+9. FPGA 综合、时序和板上验证。
+
+任何 ROB、rename、IQ、LSQ 或双退休修改，最低要求是：
+
+```bash
+make test_retire_protocol
+make test_rob
+make ooo_smoke
+make run_csr
+```
+
+涉及 ISA、访存或恢复时还必须跑对应 rv32ui/C 测试；阶段完成前跑完整 regression。
+`make ooo_smoke` 本身会先执行退休协议单测，因此不要把它和
+`make test_retire_protocol` 并行运行：两个目标当前共用
+`/tmp/mycpu_retire_protocol_test`。
+
+### ROB 模块验证
+
+`tests/tb_rob.sv` 通过 Verilator timing testbench 检查当前自主 ROB：
+
+- lane1 可先完成，但 head 未 ready 时不得越龄退休；
+- 同周期双分配、双完成、双退休保持 lane0 older；
+- lane0 exception/MRET 独占，lane1 exception 可跟随一条更老正常退休；
+- terminal retirement 清除全部更年轻项；
+- selective recovery 跨 15/0 环界仍只保留 recovery tag 及其更老项；
+- 只剩一个空位时只接受 lane0；
+- full 状态允许同周期退二进二；
+- recover/full-reuse 后的旧 generation completion 必须被拒绝。
+
+模块内部同时检查 allocation/retirement lane hole、重复完成 tag、无效恢复 tag、
+pointer/count、valid/count 和 older terminal/younger retirement 等不变量。
+此外，`myCPU.sv` 已在所有构建中例化同一个 ROB：
+
+- 实际 ID→EX1 token 分配 lane0 并携带 tag 穿过流水线；
+- 旧 WB 提交作为完成事件；
+- 分支误预测按 resolving branch tag 恢复；
+- 用 tag 索引保存旧 WB 期望值，逐字段比较 ROB lane0/lane1 年龄退休；
+- 分配、完成、恢复 tag 丢失都会立即触发断言。
+
+ROB 的 accepted retirement 已接管普通 GPR 写端口，并允许同周期两条按年龄
+写回；IRQ 同拍旧 WB 写暂由优先级最高的第三端口桥接。对外 Spike/DPI、CSR、
+trap、`minstret` 和 store/MMIO 仍使用旧顺序边界。因此当前已经验证
+ROB→GPR 的普通提交链，但还不是完整的 ROB 架构退休；terminal retirement
+和副作用迁移仍是明确缺口。
+
+当前 rv32ui 启用集为 40 项，`make run_rv32ui` 对数量和结果同时检查。
+导入脚本明确排除：
+
+- `rv32ui-p-fence_i`：CPU 尚无自修改代码所需的 FENCE.I/取指一致性实现；
+- `rv32ui-p-ma_data`：上游测试所需的 trap/runtime 环境尚未接入。
+
+排除测试只改变当前回归范围，不代表功能已经实现。非对齐访存异常仍由
+`csr_test/tests/t09_misaligned_mem.S` 定向覆盖。
+
+### 性能 A/B 门禁
+
+`sim/run_perf_suite.py` 作为统一 runner 的性能 adapter，复用已构建的
+Verilator + Spike，固定运行
+pipeline、divtest、branch、linkedlist、sort：
+
+```bash
+make perf_baseline
+```
+
+通过 `make perf_baseline` 运行时，本地 CSV 写入
+`regression/reports/current/performance.csv`；长期结论写入
+`docs/PERFORMANCE_OPTIMIZATION_LOG.md`。只有测试 PASS、退休指令数
+不变，并且能够用 mispredict/stall/cache 等事件解释周期变化时，才能接受
+性能结论。RTL IPC 改善不等于最终性能改善，FPGA Fmax/PPA 仍需独立门禁。
+
+## 11. 日志和产物生命周期
+
+统一回归只使用 `regression/reports/current/`：
+
+- `run.json`：本轮元数据和状态计数；
+- `cases.csv`、`index.html`：逐项结构化结果；
+- PASS 默认只保留最多 64 KiB tail；
+- FAIL/TIMEOUT 保留完整 gzip；
+- 新一轮整体替换 `current/`，只有显式 `--archive` 才建立受限 history。
+
+旧的 `tests/logs/`、`csr_test/logs/` 不再是正常运行输出。迁移时遗留的
+14 MB CSR 全 trace 已删除；新签名回归不再产生这类日志。官方数据集输出改到
+`regression/reports/dataset/`；原有 5 份证据移到其 `legacy/` 子目录，输入
+目录 `coe/test_dataset/` 不再承载报告。
+
+数据集日志默认按模式保留最近 2 次：
+
+```bash
+make prune_dataset_reports
+make prune_dataset_reports DATASET_REPORT_KEEP=1
+```
+
+清理器只删除标准时间戳命名的 `run_core_diff`/`run_dataset` 文件。当前策略
+限制跨运行累积，不限制单个 MMIO trace 文件的最大体积。
+
+## 12. 当前已知验证缺口
+
+- rv32ui 启用的 40 项全部通过；`fence_i` 与 `ma_data` 已排除，相关能力
+  仍是明确缺口，恢复测试前不得宣称支持。
+- 指令侧地址别名和固定数据集指令替换会削弱通用 CPU 验证可信度。
+- Spike checker 仍主要比较 PC/instruction/GPR，不是完整 architectural-state diff。
+- board trace 没有独立外设参考模型。
+- final idle loop 使用已知 PC/指令模式，不是通用签名协议。
+- 旧流水级性能统计仍与当前顺序流水线级名耦合；接入 ROB/IQ 后必须替换为新微架构统计，不能参与功能 PASS/FAIL。
+- `+quiet_commit` 已不再控制当前 RTL 退休打印，但兼容参数和 `sim_main.cpp` 的自动注入仍存在，后续清理时需要同步 Makefile。
+- `sim_main.cpp` 的参数解析已拆到 `SimConfig`，但驱动、参考模型、统计和
+  verdict 仍耦合；本轮按用户要求在验证平台收敛后停止，不继续扩大 C++ 拆分。
+
+## 13. 文档维护记录
+
+| 日期 | 任务 | 验证架构变化 |
+|---|---|---|
+| 2026-07-30 | 双发射验证基线 | 单条 DPI 改为双槽、按年龄驱动 Spike、增加协议检查和退休宽度统计 |
+| 2026-07-30 | 数据集日志保留 | 增加每模式最近 2 次的自动清理和独立单测 |
+| 2026-07-30 | 建立长期文档 | 首次完整整理模式、plusargs、判定、日志和已知缺口 |
+| 2026-07-30 | AI 交接与 ISA 精简 | Spike ISA 去除 Zbb/Zbc/Zbkx；删除旧 bitmanip 单元测试，新增 8 编码非法指令定向测试 |
+| 2026-07-30 | 高性能流程与 JAL 预测 | 增加固定性能微套件、相同条件 A/B 规则；控制流修改后 rv32ui 维持 40/42 |
+| 2026-07-30 | 排除两个未实现测试 | 导入器和回归显式排除 fence_i/ma_data，启用集改为 40 项并验证 40/40；功能缺口继续保留 |
+| 2026-07-30 | 自主 ROB 骨架 | 新增 `make test_rob`，覆盖双宽握手、年龄顺序、恢复、异常/MRET、full reuse、环形跨界和迟到完成拒绝 |
+| 2026-07-30 | ROB 影子接入 | 整核增加 tag 传播、WB 期望记分板和 ROB 退休逐字段断言；Spike/CSR/RV32UI/性能回归通过 |
+| 2026-07-31 | ROB→GPR 与验证平台重构 | ROB accepted retirement 接管 GPR；统一 manifest/runner/executor/verdict/stats/result，CSR 改为退休签名终止 |

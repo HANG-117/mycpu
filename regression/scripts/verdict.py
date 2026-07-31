@@ -47,6 +47,7 @@ DIFFTEST_FAILURE_PATTERNS = (
 FAILURE_PATTERNS = (
     "[test failed]",
     "[rtl-only] trap failure",
+    "[signature failed]",
     "some csr tests failed",
 )
 
@@ -54,7 +55,7 @@ FAILURE_PATTERNS = (
 def verdict_patterns() -> tuple[str, ...]:
     """Markers a streaming runner should retain even if they leave the tail."""
     return INFRA_PATTERNS + DIFFTEST_FAILURE_PATTERNS + FAILURE_PATTERNS + (
-        "[test passed]", "reached final idle loop",
+        "[test passed]", "[signature passed]", "reached final idle loop",
     )
 
 
@@ -97,6 +98,13 @@ def classify_log(text: str, exit_code: int | None, timed_out: bool, rule: str) -
         if exit_code != 0:
             return Verdict("FAIL", f"command exited with {exit_code}")
         return Verdict("FAIL", "missing final idle-loop marker")
+
+    if rule == "signature_marker":
+        if exit_code == 0 and "[signature passed]" in lowered:
+            return Verdict("PASS", "architectural signature matched")
+        if exit_code != 0:
+            return Verdict("FAIL", f"signature command exited with {exit_code}")
+        return Verdict("FAIL", "missing [SIGNATURE PASSED] marker")
 
     if exit_code == 0:
         return Verdict("PASS", "command completed")

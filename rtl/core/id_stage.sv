@@ -4,12 +4,14 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [31:0] reg_rdata2_i,
     input  logic        if_id_pred_taken_i,
     input  logic [31:0] if_id_pred_target_i,
+    input  cpu_rob_pkg::rob_tag_t rob_tag_i,
     input logic [1:0] current_priv_i,
 
     // ID 直接观察后续两个阶段的目的寄存器。只有结果不能及时前递时，
     // 才向 IF 发出 backpressure 并向 ID/EX 发送一个 bubble。
     input  logic        if_id_valid_i,
     input  logic        ex1_ready_i,
+    input  logic        dispatch_ready_i,
     input  logic        id_ex_valid_i,
     input  logic [4:0]  id_ex_rd_i,
     input  logic        id_ex_rd_valid_i,
@@ -17,7 +19,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic        id_ex_mul_i,
     input  logic        id_ex_div_i,
     input  logic        id_ex_csr_i,
-    input  logic        id_ex_bitmanip_i,
     input  logic        ex1_ex2_valid_i,
     input  logic [4:0]  ex1_ex2_rd_i,
     input  logic        ex1_ex2_rd_valid_i,
@@ -25,7 +26,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic        ex1_ex2_mul_i,
     input  logic        ex1_ex2_div_i,
     input  logic        ex1_ex2_csr_i,
-    input  logic        ex1_ex2_bitmanip_i,
     // 当前 EX2 的长延迟结果能否随握手进入 EX/MEM。Load 命中也先在
     // EX/MEM 锁存，避免 DCache probe 组合反馈到前端 ready/CE。
     input  logic        ex1_ex2_load_bypassable_i,
@@ -44,7 +44,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     output logic        raw_stall_mul_o,
     output logic        raw_stall_div_o,
     output logic        raw_stall_csr_o,
-    output logic        raw_stall_bitmanip_o,
     output logic        raw_stall_other_o,
     output logic        raw_stall_ex1_ex2_load_o
 );
@@ -70,8 +69,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_div;
     logic        dec_div_signed;
     logic        dec_div_rem;
-    logic        dec_bitmanip;
-    logic [2:0]  dec_bitmanip_op;
 
     logic [1:0]  dec_mem_size;
     logic        dec_mem_unsigned;
@@ -109,8 +106,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         dep_ex1_ex2_late = if_id_valid_i && ex1_ex2_valid_i &&
                             ex1_ex2_rd_valid_i &&
                             (ex1_ex2_load_i || ex1_ex2_mul_i ||
-                             ex1_ex2_div_i || ex1_ex2_csr_i ||
-                             ex1_ex2_bitmanip_i) &&
+                             ex1_ex2_div_i || ex1_ex2_csr_i) &&
                             (ex1_ex2_rd_i != 5'd0) &&
                             ((dec_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
                              (dec_uses_rs2 && (ex1_ex2_rd_i == rs2)));
@@ -125,25 +121,22 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign raw_stall_mul_o  = dep_id_ex && !id_ex_load_i && id_ex_mul_i;
     assign raw_stall_div_o  = dep_id_ex && !id_ex_load_i && !id_ex_mul_i && id_ex_div_i;
     assign raw_stall_csr_o  = dep_id_ex && !id_ex_load_i && !id_ex_mul_i && !id_ex_div_i && id_ex_csr_i;
-    assign raw_stall_bitmanip_o = dep_id_ex && !id_ex_load_i && !id_ex_mul_i &&
-                                  !id_ex_div_i && !id_ex_csr_i && id_ex_bitmanip_i;
     assign raw_stall_other_o = dep_id_ex && !id_ex_load_i && !id_ex_mul_i &&
-                               !id_ex_div_i && !id_ex_csr_i && !id_ex_bitmanip_i;
+                               !id_ex_div_i && !id_ex_csr_i;
     // A load consumer enters ID/EX speculatively.  EX1 either forwards the
     // registered L0 hit from EX2 or holds its own one-entry bank until MEM has
     // the result.  Only non-load late producers still need an ID bubble.
     assign raw_stall_o = raw_stall_mul_o ||
-                         raw_stall_div_o || raw_stall_csr_o ||
-                         raw_stall_bitmanip_o;
+                         raw_stall_div_o || raw_stall_csr_o;
     // Load 至少等待到 EX/MEM 的命中位/返回有效位已经寄存；MUL/DIV/CSR
     // 则在结果有效且 EX2 完成相邻级握手时即可解除相关。
     assign raw_stall_ex1_ex2_load_o =
                           (dep_ex1_ex2_late && !ex1_ex2_load_i &&
                            !ex1_ex2_load_bypassable_i);
-    assign allowin_o     = ex1_ready_i && !raw_stall_o &&
+    assign allowin_o     = ex1_ready_i && dispatch_ready_i && !raw_stall_o &&
                            (!dep_ex1_ex2_late || ex1_ex2_load_i ||
                             ex1_ex2_load_bypassable_i);
-    assign issue_valid_o = if_id_valid_i && !raw_stall_o &&
+    assign issue_valid_o = if_id_valid_i && dispatch_ready_i && !raw_stall_o &&
                            (!dep_ex1_ex2_late || ex1_ex2_load_i ||
                             ex1_ex2_load_bypassable_i);
 
@@ -166,8 +159,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .div_o             (dec_div),
         .div_signed_o      (dec_div_signed),
         .div_rem_o         (dec_div_rem),
-        .bitmanip_o        (dec_bitmanip),
-        .bitmanip_op_o     (dec_bitmanip_op),
 
         .mem_size_o        (dec_mem_size),
         .mem_unsigned_o    (dec_mem_unsigned),
@@ -201,6 +192,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
     assign id_data_o.pc            = data_i.pc;
     assign id_data_o.instr         = data_i.instr;
+    assign id_data_o.rob_tag       = rob_tag_i;
     assign id_data_o.rs1_val       = reg_rdata1_i;
     assign id_data_o.rs2_val       = reg_rdata2_i;
     assign id_data_o.pred_target   = data_i.pred_target;
@@ -246,8 +238,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.div             = dec_div;
         id_ctrl_o.div_signed      = dec_div_signed;
         id_ctrl_o.div_rem         = dec_div_rem;
-        id_ctrl_o.bitmanip        = dec_bitmanip;
-        id_ctrl_o.bitmanip_op     = dec_bitmanip_op;
 
         id_ctrl_o.mem_size        = dec_mem_size;
         id_ctrl_o.mem_unsigned    = dec_mem_unsigned;

@@ -154,21 +154,20 @@ def generate_irom_disassembly(elf_path: Path, dump_path: Path) -> bool:
         return False
 
     if "llvm" in objdump_path:
-        # LLVM 使用 --mattr
+        # LLVM 根据 ELF 的 RISC-V attributes 选择 RV32IM_Zicsr。
         cmd = [
             objdump_path,
             "-d",
-            "--mattr=+zba,+zbb,+zbc,+zbs,+zbkb,+zbkx",
             "-m", "riscv32",
             str(elf_path)
         ]
     else:
-        # GNU 使用 -M
+        # GNU 根据 ELF 的 RISC-V attributes 选择 ISA；这里只关闭别名。
         cmd = [
             objdump_path,
             "-D", "-S",
             "-m", "riscv",
-            "-M", "no-aliases,arch=rv32im_zba_zbb_zbc_zbs_zbkb_zbkx",
+            "-M", "no-aliases",
             str(elf_path)
         ]
 
