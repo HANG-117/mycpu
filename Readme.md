@@ -14,6 +14,8 @@ make run_all             # 17 个 C 测试 + 40 个 RV32UI
 make run_csr             # 11 个 CSR/trap/interrupt 签名测试
 make perf_baseline       # 固定五项性能基线
 make regression          # 统一 full profile
+make yosys_core          # sv2v + Yosys 全核 Xilinx-7 资源 A/B
+make yosys_module YOSYS_TOP=cpu_early_dcache_ctrl  # 模块 OOC A/B
 ```
 
 所有统一验证结果写入 `regression/reports/current/`，新一轮会整体替换上一轮，
@@ -39,8 +41,8 @@ mycpu/
 │   ├── config/           # 唯一 suite/profile manifest
 │   ├── scripts/          # runner、executor、verdict、stats、report
 │   └── reports/current/  # 可重建、默认不入库的当前结果
-├── coe/test_dataset/     # 官方 v2 输入与镜像准备
-├── fpga_build/           # Vivado 工程、IP 与约束
+├── coe/test_dataset/     # 官方 v2 输入（irom-v2/dram-v2）与镜像准备
+├── fpga_build/           # Yosys/Vivado 综合脚本、IP 与约束
 └── docs/                 # 架构、路线、决策、性能和修改记录
 ```
 

@@ -132,6 +132,9 @@ static uint64_t dcache_load_hit_total = 0;
 static uint64_t dcache_load_miss_total = 0;
 static uint64_t dcache_store_hit_total = 0;
 static uint64_t dcache_store_miss_total = 0;
+static uint64_t dcache_early_candidate_total = 0;
+static uint64_t dcache_early_blocked_total = 0;
+static uint64_t dcache_early_hit_total = 0;
 static uint64_t dcache_refill_wait_cycles = 0;
 static uint64_t dcache_mmio_bypass_total = 0;
 
@@ -271,6 +274,9 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " store_miss=" << dcache_store_miss_total
               << " refill_wait_cycles=" << dcache_refill_wait_cycles
               << " mmio_bypass=" << dcache_mmio_bypass_total
+              << " early_candidate=" << dcache_early_candidate_total
+              << " early_blocked=" << dcache_early_blocked_total
+              << " early_hit=" << dcache_early_hit_total
               << "\n";
     std::cout.unsetf(std::ios::floatfield);
 }
@@ -620,7 +626,10 @@ extern "C" void dcache_stat_step(char load_hit,
                                   char store_hit,
                                   char store_miss,
                                   char refill_wait,
-                                  char mmio_bypass)
+                                  char mmio_bypass,
+                                  char early_candidate,
+                                  char early_blocked,
+                                  char early_hit)
 {
     if (load_hit != 0) dcache_load_hit_total++;
     if (load_miss != 0) dcache_load_miss_total++;
@@ -628,6 +637,9 @@ extern "C" void dcache_stat_step(char load_hit,
     if (store_miss != 0) dcache_store_miss_total++;
     if (refill_wait != 0) dcache_refill_wait_cycles++;
     if (mmio_bypass != 0) dcache_mmio_bypass_total++;
+    if (early_candidate != 0) dcache_early_candidate_total++;
+    if (early_blocked != 0) dcache_early_blocked_total++;
+    if (early_hit != 0) dcache_early_hit_total++;
 }
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)

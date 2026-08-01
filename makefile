@@ -19,6 +19,7 @@
 #   make clean_csr                    清理 csr_test 生成物和日志
 #   make test_rob                     运行自主 16 项双宽 ROB 模块定向测试
 #   make test_regfile_commit          运行双退休/中断桥接寄存器堆写口测试
+#   make test_csr_retire_counter      运行ROB双退休minstret计数测试
 #   make ooo_smoke                    运行退休协议、ROB、寄存器堆和 pipeline 冒烟
 #
 #   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
@@ -57,16 +58,16 @@ ELF_FILE      = tests/elf/$(TEST)
 HEX_FILE      = tests/hex/$(TEST).irom.hex
 DRAM_HEX_FILE = tests/hex_ram/$(TEST).dram.hex
 
-# --- 官方数据集配置 ---
+# --- 官方 v2 数据集配置 ---
 DATASET_DIR        = coe/test_dataset
-DATASET_IROM_COE   = $(DATASET_DIR)/irom.coe
-DATASET_DRAM_COE   = $(DATASET_DIR)/dram.coe
-DATASET_IROM_HEX   = $(DATASET_DIR)/irom.hex
-DATASET_DRAM_HEX   = $(DATASET_DIR)/dram.hex
-DATASET_IROM_BIN   = $(DATASET_DIR)/irom.bin
-DATASET_DRAM_BIN   = $(DATASET_DIR)/dram.bin
-DATASET_ELF        = $(DATASET_DIR)/irom.elf
-DATASET_PREPARE    = $(DATASET_DIR)/prepare.py
+DATASET_IROM_COE   = $(DATASET_DIR)/irom-v2.coe
+DATASET_DRAM_COE   = $(DATASET_DIR)/dram-v2.coe
+DATASET_IROM_HEX   = $(DATASET_DIR)/irom-v2.hex
+DATASET_DRAM_HEX   = $(DATASET_DIR)/dram-v2.hex
+DATASET_IROM_BIN   = $(DATASET_DIR)/irom-v2.bin
+DATASET_DRAM_BIN   = $(DATASET_DIR)/dram-v2.bin
+DATASET_ELF        = $(DATASET_DIR)/v2.elf
+DATASET_PREPARE    = $(DATASET_DIR)/prepare_v2.py
 
 DATASET_MAX_CYCLES ?= 5000000000
 DATASET_PROGRESS_INTERVAL ?= 10000000
@@ -90,6 +91,21 @@ V_RTL_DEPS = \
 	$(sort $(wildcard $(RTL_DIR)/core_top/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/soc/*.sv)) \
 	$(sort $(wildcard $(RTL_DIR)/ram/*.sv))
+
+# Keep package order explicit for sv2v. The generated Verilog is a disposable
+# synthesis artifact under fpga_build/reports, never a source of truth.
+YOSYS_SV_SRCS = \
+	$(RTL_DIR)/package/cpu_rob_pkg.sv \
+	$(RTL_DIR)/package/cpu_csr_pkg.sv \
+	$(RTL_DIR)/package/cpu_ctrl_pkg.sv \
+	$(RTL_DIR)/package/cpu_ex_pkg.sv \
+	$(RTL_DIR)/package/cpu_id_pkg.sv \
+	$(RTL_DIR)/package/cpu_if_pkg.sv \
+	$(RTL_DIR)/package/cpu_mem_pkg.sv \
+	$(RTL_DIR)/package/cpu_retire_pkg.sv \
+	$(RTL_DIR)/core/core_defs.sv \
+	$(sort $(filter-out $(RTL_DIR)/core/core_defs.sv,$(wildcard $(RTL_DIR)/core/*.sv))) \
+	$(RTL_DIR)/core_top/myCPU.sv
 
 C_SRC = $(SIM_DIR)/sim_main.cpp \
 	$(SIM_DIR)/sim_config.cpp
@@ -115,8 +131,8 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
-        test_sim_config test_retire_protocol test_rob test_regfile_commit ooo_smoke \
-        prune_dataset_reports test_report_prune perf_baseline
+        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter ooo_smoke \
+        prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
 	python3 -m unittest tests/test_prune_dataset_reports.py
@@ -152,11 +168,37 @@ test_regfile_commit:
 		$(RTL_DIR)/core/regfile.sv tests/tb_regfile_commit.sv
 	/tmp/mycpu_regfile_commit_obj/Vtb_regfile_commit
 
+test_csr_retire_counter:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_csr_retire_counter --Mdir /tmp/mycpu_csr_retire_counter_obj \
+		$(RTL_DIR)/package/cpu_csr_pkg.sv \
+		$(RTL_DIR)/core/csr_file.sv tests/tb_csr_retire_counter.sv
+	/tmp/mycpu_csr_retire_counter_obj/Vtb_csr_retire_counter
+
 ooo_smoke:
 	@python3 regression/scripts/run_regression.py --profile smoke
 
 perf_baseline:
 	@python3 regression/scripts/run_regression.py --profile performance
+
+yosys_core:
+	@mkdir -p fpga_build/reports
+	sv2v --top=myCPU --write=fpga_build/reports/myCPU_sv2v.v -DSYNTHESIS \
+		-I$(RTL_DIR)/core $(YOSYS_SV_SRCS)
+	yosys -Q -q -q fpga_build/yosys_core.ys
+
+YOSYS_TOP ?= rob
+yosys_module:
+	@mkdir -p fpga_build/reports
+	sv2v --top=$(YOSYS_TOP) \
+		--write=fpga_build/reports/$(YOSYS_TOP)_sv2v.v -DSYNTHESIS \
+		-I$(RTL_DIR)/core $(YOSYS_SV_SRCS)
+	yosys -Q -q -q \
+		-p "read_verilog fpga_build/reports/$(YOSYS_TOP)_sv2v.v; \
+		hierarchy -check -top $(YOSYS_TOP); \
+		synth_xilinx -family xc7 -top $(YOSYS_TOP) -noiopad; \
+		tee -o fpga_build/reports/yosys_$(YOSYS_TOP)_stat.rpt stat -tech xilinx; \
+		check -noinit"
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
@@ -234,7 +276,7 @@ prepare_dataset:
 	@test -f $(DATASET_IROM_COE) || (echo "Missing $(DATASET_IROM_COE)" && exit 1)
 	@test -f $(DATASET_DRAM_COE) || (echo "Missing $(DATASET_DRAM_COE)" && exit 1)
 	@test -f $(DATASET_PREPARE)  || (echo "Missing $(DATASET_PREPARE)" && exit 1)
-	@cd $(DATASET_DIR) && python3 ./prepare.py
+	@cd $(DATASET_DIR) && python3 ./$(notdir $(DATASET_PREPARE))
 
 run_core_diff: sim prepare_dataset
 	@mkdir -p $(DATASET_REPORT_DIR)
@@ -438,7 +480,7 @@ clean_dataset:
 	@echo "=> Cleaning dataset generated files and reports..."
 	rm -f $(DATASET_IROM_HEX) $(DATASET_DRAM_HEX)
 	rm -f $(DATASET_IROM_BIN) $(DATASET_DRAM_BIN)
-	rm -f $(DATASET_DIR)/irom_image.S $(DATASET_DIR)/irom_link.ld $(DATASET_ELF)
+	rm -f $(DATASET_DIR)/v2_image.S $(DATASET_DIR)/v2_link.ld $(DATASET_DIR)/v2.dump $(DATASET_ELF)
 	rm -rf $(DATASET_REPORT_DIR)
 	rm -rf $(LEGACY_DATASET_REPORT_DIR)
 

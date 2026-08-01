@@ -137,6 +137,60 @@
 - 证据：full profile 75/75；连续两轮 performance 结果均为 7 文件、32 KiB，
   不随运行次数增长；执行器的早期 marker、跨 chunk、孙进程 timeout 有单测。
 
+## ADR-013：顶层只编排，跨级控制按职责封装
+
+- 状态：已采用。
+- 决策：`myCPU.sv` 保留流水级实例、相邻级握手和 SoC 顶层连线；把跨多个
+  流水级的重定向、特权控制、ROB 退休以及 Verilator 验证监控分别封装为
+  `cpu_redirect_ctrl.sv`、`cpu_privileged_ctrl.sv`、`cpu_retire_ctrl.sv` 和
+  `cpu_verification_monitor.sv`；早期 DCache 探测和旧 store 覆盖状态封装为
+  `cpu_early_dcache_ctrl.sv`。
+- 原因：这些逻辑各自维护独立的不变量。将其散落在顶层会使一次退休边界
+  迁移同时触碰预测、trap、DPI 和统计代码，增加双发射改造的耦合与审查成本。
+- 边界：这是保持时序和可观察行为不变的结构重构，不表示 CPU 已经实现乱序
+  执行或完整 ROB 架构退休。外部 DPI/Spike、CSR/trap/`minstret`、store/MMIO
+  仍处在旧 WB/MEM 过渡边界。
+- 约束：后续 GPR/CSR/trap/store 提交迁移优先收敛在退休/特权模块接口内；
+  不得重新把 ROB 记分板、DPI 或重定向优先级复制回顶层。
+- 证据：`myCPU.sv` 从 1342 行缩减到 805 行且不再包含过程块；`make sim`、
+  `make ooo_smoke`、
+  11 项 CSR 和 40 项 RV32UI 回归通过。重构中遗漏 L1 前端 flush 导出曾被
+  pipeline 冒烟捕获，补齐端口后恢复通过，证明该控制必须是显式模块接口。
+
+## ADR-014：minstret 消费架构退休数量而不是 WB 周期
+
+- 状态：已采用（terminal 路径仍有过渡桥接）。
+- 决策：`csr_file` 接收两位 `retire_count_i`，普通指令数量只能来自 ROB
+  accepted retirement；同步异常不计数，MRET 必须计数。
+- 规范依据：RISC-V 特权架构明确规定同步异常指令不退休，而 xRET 会退休；
+  因此以“WB valid 且不是 MRET”的旧条件计数既不能表达双退休，也不符合
+  xRET 语义。
+- 过渡边界：当前 MRET 和 interrupt 仍在旧 WB trap 边界清空 ROB，所以
+  `cpu_retire_ctrl` 暂时为 MRET 和 IRQ 边界当前指令补一条计数；同步异常不补。
+  trap terminal retirement 迁到 ROB head 后必须删除该桥接。
+- 不变量：单拍退休数量不得超过2；CSR显式写 `minstret/minstreth` 保持现有
+  写优先级；RV32低32位溢出必须正确进位到高32位。
+- 验证：新增独立计数器测试，并通过8项smoke、11项CSR和40项RV32UI。
+
+## ADR-015：L0 probe 只消费最新已就绪生产者，并采用两级地址加法
+
+- 状态：已采用，Vivado 时序待签核。
+- 问题：ID/EX 预计算 load 地址在 rs1 被后级同拍改写时会失效，原逻辑让可被
+  EX2/EXMEM/WB 前递解决的 load-use 仍等待主 DCache 路径。
+- 正确性决策：基址选择严格按 EX2、EX/MEM、WB、预计算值的年龄优先级；
+  最近生产者未 ready 时必须阻塞，不能越过它使用更老值；probe 与 EX1 store
+  overlay 共用同一修正地址。
+- 实现决策：EX2 fast bypass 保留独立地址加法器；EX/MEM 与 WB 先选择基址，
+  再共享第二个加法器。这样不在最敏感的 EX2 数据前增加共享 mux，同时少一条
+  32-bit carry chain。
+- 否决方案：64→128 项 L0 仅约 0.11% 周期收益；三个来源全共享一个加法器虽
+  缩小 OOC 模块，但全核 Yosys 从7937增至7986 LCs，均已回退。
+- 证据：性能总周期94918→88221、IPC 0.834468→0.897813；最终加法结构周期
+  不变。Yosys 全核 estimated LCs 7937→7685，cells 18123→17537；full
+  regression 76/76。
+- 风险：Yosys 不含目标器件布局布线延迟。只有 Vivado 同器件、同XDC的
+  post-route WNS/Fmax 能确认板级 IPS；Fmax 若下降超过7.056%，周期收益会被抵消。
+
 ## 关键问题处理索引
 
 | 问题 | 当前方法 | 后续方法 |
@@ -145,6 +199,7 @@
 | 分支误预测 | 后端 flush + predictor | branch mask/checkpoint，恢复 RAT/free list/GHR |
 | WAW/WAR | 顺序流水避免 | 显式重命名消除 |
 | RAW | 固定流水级前递 | PRF busy/tag + IQ wakeup/select |
+| load-use/L0早探测 | 最新已就绪producer前递；未就绪阻塞；EX2独立+老两级共享加法 | LSQ地址/数据ready与replay |
 | 双写回冲突 | ROB 两口 + IRQ bridge 年龄优先 | 双 CDB 仲裁或分 bank PRF 写口 |
 | store 副作用 | 顺序 MEM | SQ 等待 ROB commit |
 | MMIO | uncached 顺序访问 | ROB head 独占发起 |

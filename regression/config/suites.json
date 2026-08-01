@@ -30,6 +30,7 @@
       "retire_protocol",
       "rob",
       "regfile_commit",
+      "csr_retire_counter",
       "pipeline"
     ],
     "full": [
@@ -37,6 +38,7 @@
       "retire_protocol",
       "rob",
       "regfile_commit",
+      "csr_retire_counter",
       "c_tests",
       "rv32ui",
       "csr"
@@ -150,6 +152,13 @@
       "enabled": true,
       "kind": "command",
       "command": ["make", "test_regfile_commit"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "csr_retire_counter": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_csr_retire_counter"],
       "timeout_seconds": 120,
       "verdict": "exit_zero"
     },

@@ -103,6 +103,11 @@ PC/IF -> IF/ID -> ID -> ID/EX -> EX1 -> EX1/EX2
 - DCache L0 early probe；
 - 早期 store payload overlay。
 
+load 的 L0 probe 基址按“最新且已就绪的生产者”选择：EX2 fast bypass 优先，
+其次是 EX/MEM bypass，再其次是 WB。EX2 保留独立地址加法器；EX/MEM 与 WB
+共享第二个加法器。若最近生产者尚未给出 bypass，probe 必须阻塞，不能使用
+更老的值；同一个修正后地址也送入 EX1 store overlay 比较。
+
 这套逻辑属于顺序流水线。引入重命名和 IQ 后，应由物理寄存器 ready/tag 替代，不能继续扩展固定流水级比较网络。
 
 ### 4.4 分支预测与恢复
@@ -123,8 +128,10 @@ PC/IF -> IF/ID -> ID -> ID/EX -> EX1 -> EX1/EX2
 当前存在两个不同且必须明确区分的边界：
 
 - 旧 MEM/WB completion 每周期最多一条，继续驱动外部 DPI/Spike、CSR、
-  trap、`minstret` 和当前 store/MMIO 副作用；
+  trap 和当前 store/MMIO 副作用；
 - ROB accepted retirement 最多两条，已经驱动普通 GPR 的两个年龄有序写口。
+- `minstret` 已接收两位架构退休数量：普通指令来自 ROB accept；MRET 和旧
+  IRQ 边界当前指令在 terminal retirement 迁移前暂由显式桥接补计。
 
 IRQ 在旧 WB 同拍触发时，当前用寄存器堆第三写口临时桥接被中断指令的 GPR
 结果，写口年龄优先级为 IRQ bridge > ROB lane1 > ROB lane0。该桥接是过渡
@@ -172,9 +179,22 @@ ROB completion、EX1 前递、ID/EX 同拍修正，不能把“停止直接写 G
 
 ROB 保存未来精确提交所需的 GPR、物理目的寄存器、branch、store、CSR、MMIO
 与异常元数据。当前只完成普通 GPR 提交权迁移；对外退休包、CSR、同步异常、
-MRET、中断采样、`minstret`、store 和 MMIO 尚未迁到 ROB head。flush 最多在
+MRET、中断采样、store 和 MMIO 尚未迁到 ROB head。flush 最多在
 该拍接受两条已 ready 的更老指令，并用断言禁止静默丢失第三条 ready head；
 这仍是单发射过渡约束，不是完整 terminal retirement。
+
+### 4.7 CPU 顶层模块边界
+
+`myCPU.sv` 当前保留流水级实例、相邻握手和SoC端口，原先零散的
+跨级控制已收口为五个子系统：
+
+- `cpu_redirect_ctrl`：trap/mret、分支误预测和L1前端修正仲裁；
+- `cpu_privileged_ctrl`：CSR旁路、CSR文件、trap/MRET、interrupt与younger kill；
+- `cpu_retire_ctrl`：ROB分配/完成/恢复/退休、GPR写口和过渡退休适配；
+- `cpu_early_dcache_ctrl`：早期load探测依赖判定和旧store覆盖状态；
+- `cpu_verification_monitor`：仅仿真使用的DPI退休和性能监视。
+
+这次分层只改变RTL组织，没有增加新流水级、时序状态或修改地址映射。
 
 ## 5. 存储体系
 
@@ -216,6 +236,7 @@ MEM -> DCache -> dram request/response -> perip_bridge
 - 每行 4 个 32-bit word，即 16 B line；
 - tag/index/data 使用分布式 RAM 风格结构；
 - 64 项 word-granular L0 用于早期 load-use 命中；
+- L0 地址可消费 EX2/EXMEM/WB 的已就绪基址前递，未就绪依赖不发探测；
 - miss 通过 DRAM backend refill；
 - MMIO/CLINT 不进入 DCache。
 
@@ -296,3 +317,7 @@ MMIO、CSR、store 和中断必须保持顺序、精确、不可投机地产生�
 | 2026-07-30 | 自主 ROB 骨架 | 新增未接入活动数据通路的 16 项双宽 ROB 开发模块；当前 SoC 外部接口和顺序核行为不变 |
 | 2026-07-30 | ROB 影子接入 | 流水 token 增加 tag；Verilator 下接入单分配/WB 完成/分支恢复/年龄退休对照，综合和架构提交路径不变 |
 | 2026-07-31 | ROB→GPR 提交迁移与验证平台重构 | ROB 改为所有构建活动实例并接管普通 GPR 两槽提交；IRQ 暂用第三写口桥接；验证平台变化不改变 SoC 地址/MMIO |
+| 2026-07-31 | 官方 v2 测试迁移 | 无 CPU/SoC 架构变化；仅将验证镜像输入统一到 `coe/test_dataset` |
+| 2026-07-31 | myCPU 顶层封装 | 数据通路和时序不变；新增 redirect、privileged、retire、early-dcache、verification 五个明确子系统边界 |
+| 2026-07-31 | minstret 双宽退休计数 | minstret 普通路径改由 ROB accepted retirement 计数0/1/2；MRET/IRQ保留显式过渡桥接 |
+| 2026-07-31 | LSU早期探测与Yosys闭环 | L0 probe新增EX2/EXMEM/WB基址前递；EX2独立、EXMEM/WB共享地址加法器；SoC外部接口不变 |

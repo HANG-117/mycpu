@@ -130,7 +130,6 @@ module myCPU(
     logic [7:0]  bp_l1_chooser_idx;
     logic        bp_l1_if_id_match;
     logic        bp_l1_redirect_valid;
-    logic [31:0] bp_l1_redirect_target;
     logic        pc_redirect_valid;
     logic [31:0] pc_redirect_target;
     if_id_data_t if_id_data_for_id;
@@ -153,14 +152,13 @@ module myCPU(
     (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
     logic id_ex_early_load_addr_valid;
     logic early_dcache_probe_valid;
-    logic early_dcache_probe_dependency;
     logic early_dcache_probe_safe;
+    logic early_dcache_probe_candidate;
+    logic early_dcache_probe_blocked_dependency;
     (* keep = "true" *) logic        early_store_valid_q;
     (* keep = "true" *) logic [31:0] early_store_addr_q;
     (* keep = "true" *) logic [31:0] early_store_wdata_q;
     (* keep = "true" *) logic [3:0]  early_store_be_q;
-    logic [31:0] ex2_early_store_wdata;
-    logic [3:0]  ex2_early_store_be;
     logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
@@ -177,24 +175,10 @@ module myCPU(
     logic        wb_rd_wen;
     logic [31:0] wb_rd_wdata;
 
-    // 阶段 C 提交迁移：ROB 已进入所有构建，当前顺序 token 在 ID 分配、
-    // WB 完成，普通 GPR 只在 ROB 年龄退休时更新。CSR/trap 的控制边界仍在
-    // 旧 WB；异步中断当前指令使用一个明确的临时写回桥接。
+    // 阶段 C 提交迁移由 cpu_retire_ctrl 封装：顶层只保留 dispatch tag、
+    // 三个架构写口和临时的外部 WB 退休包。
     logic              rob_dispatch_ready;
     rob_tag_t          rob_alloc_tag0;
-    rob_alloc_bundle_t    rob_alloc;
-    logic [1:0]           rob_alloc_ready;
-    rob_tag_t             rob_alloc_tag1;
-    rob_complete_bundle_t rob_complete;
-    logic [1:0]           rob_complete_accept;
-    logic                 rob_recover_accept;
-    rob_retire_bundle_t   rob_retire;
-    logic [1:0]           rob_retire_accept;
-    retire_bundle_t       rob_retire_arch;
-    logic                 rob_empty;
-    logic                 rob_full;
-    logic [ROB_COUNT_WIDTH-1:0] rob_count;
-    rob_tag_t             rob_head_tag;
 
     logic        gpr_commit0_wen;
     logic [4:0]  gpr_commit0_rd;
@@ -205,65 +189,9 @@ module myCPU(
     logic        gpr_irq_bridge_wen;
     logic [4:0]  gpr_irq_bridge_rd;
     logic [31:0] gpr_irq_bridge_wdata;
+    logic [1:0]  rob_retire_count;
 
-`ifdef VERILATOR
-    logic [ROB_ENTRY_NUM-1:0] rob_expect_valid_q;
-    rob_tag_t                  rob_expect_tag_q [0:ROB_ENTRY_NUM-1];
-    logic [31:0]               rob_expect_pc_q [0:ROB_ENTRY_NUM-1];
-    logic [31:0]               rob_expect_instr_q [0:ROB_ENTRY_NUM-1];
-    logic                      rob_expect_rd_wen_q [0:ROB_ENTRY_NUM-1];
-    logic [4:0]                rob_expect_rd_q [0:ROB_ENTRY_NUM-1];
-    logic [31:0]               rob_expect_rd_wdata_q [0:ROB_ENTRY_NUM-1];
-
-    task automatic check_rob_retire_lane(
-        input rob_retire_lane_t lane,
-        input logic             lane_number
-    );
-        logic [ROB_INDEX_WIDTH-1:0] lane_index;
-        begin
-            lane_index = lane.tag[ROB_INDEX_WIDTH-1:0];
-            assert (rob_expect_valid_q[lane_index])
-                else $fatal(
-                    1,
-                    "ROB lane%0d retired without matching WB completion tag=0x%0h",
-                    lane_number, lane.tag
-                );
-            assert (
-                rob_expect_tag_q[lane_index] == lane.tag &&
-                rob_expect_pc_q[lane_index] == lane.pc &&
-                rob_expect_instr_q[lane_index] == lane.instr &&
-                rob_expect_rd_wen_q[lane_index] == lane.rd_wen &&
-                rob_expect_rd_q[lane_index] == lane.rd &&
-                rob_expect_rd_wdata_q[lane_index] == lane.rd_wdata
-            ) else $fatal(
-                1,
-                "ROB lane%0d differs from WB tag=%0h/%0h pc=%08h/%08h instr=%08h/%08h wen=%0b/%0b rd=%0d/%0d data=%08h/%08h",
-                lane_number,
-                rob_expect_tag_q[lane_index], lane.tag,
-                rob_expect_pc_q[lane_index], lane.pc,
-                rob_expect_instr_q[lane_index], lane.instr,
-                rob_expect_rd_wen_q[lane_index], lane.rd_wen,
-                rob_expect_rd_q[lane_index], lane.rd,
-                rob_expect_rd_wdata_q[lane_index], lane.rd_wdata
-            );
-        end
-    endtask
-`endif
-
-    // 对外 Spike/CSR/trap 退休事件仍由旧 WB 单槽产生；本轮只迁移了实际
-    // GPR 写口。等 terminal retirement 一并迁移后，这里才切换到 ROB bundle。
     retire_bundle_t retire_bundle;
-    always_comb begin
-        retire_bundle = '0;
-        retire_bundle.lane0.valid    = commit_en;
-        retire_bundle.lane0.pc       = mem_wb_data.pc;
-        retire_bundle.lane0.instr    = mem_wb_data.instr;
-        retire_bundle.lane0.rd_wen   = wb_rd_wen;
-        retire_bundle.lane0.rd       = wb_rd_addr;
-        retire_bundle.lane0.rd_wdata = wb_rd_wdata;
-        retire_bundle.lane0.trap     =
-            commit_en && (mem_wb_ctrl.exc_valid || mem_wb_ctrl.sys_mret);
-    end
 
     // ============================================================
     // 寄存器堆
@@ -303,49 +231,34 @@ module myCPU(
     logic [31:0] trap_redirect_pc;
     logic        trap_flush;
 
-    always_comb begin
-        redirect_valid  = 1'b0;
-        redirect_target = 32'b0;
-
-        // 陷入和 mret 仍然最高优先级
-        if (trap_redirect_valid) begin
-            redirect_valid  = 1'b1;
-            redirect_target = trap_redirect_pc;
-        end else if (mem_mispredict) begin
-            redirect_valid  = 1'b1;
-            redirect_target = mem_recovery_pc;
-        end
-    end
-
-    assign bp_l1_if_id_match =
-        bp_l1_valid && if_id_valid && (if_id_data.pc == bp_l1_pc);
-    assign bp_l1_redirect_valid =
-        bp_l1_if_id_match &&
-        ((bp_l1_pred_taken != if_id_pred_taken) ||
-         (bp_l1_pred_taken && (bp_l1_pred_target != if_id_data.pred_target)));
-    assign bp_l1_redirect_target =
-        bp_l1_pred_taken ? bp_l1_pred_target : (bp_l1_pc + 32'd4);
-
-    assign pc_redirect_valid =
-        redirect_valid || (!trap_flush && !mem_mispredict && bp_l1_redirect_valid);
-    assign pc_redirect_target =
-        redirect_valid ? redirect_target : bp_l1_redirect_target;
-
-    always_comb begin
-        if_id_data_for_id = if_id_data;
-        if_id_pred_taken_for_id = if_id_pred_taken;
-
-        if (bp_l1_if_id_match) begin
-            if_id_data_for_id.pred_target      = bp_l1_pred_target;
-            if_id_data_for_id.local_pht_state  = bp_l1_local_pht_state;
-            if_id_data_for_id.global_pht_state = bp_l1_global_pht_state;
-            if_id_data_for_id.chooser_state    = bp_l1_chooser_state;
-            if_id_data_for_id.local_pht_idx    = bp_l1_local_pht_idx;
-            if_id_data_for_id.global_pht_idx   = bp_l1_global_pht_idx;
-            if_id_data_for_id.chooser_idx      = bp_l1_chooser_idx;
-            if_id_pred_taken_for_id            = bp_l1_pred_taken;
-        end
-    end
+    cpu_redirect_ctrl u_cpu_redirect_ctrl (
+        .trap_redirect_valid_i    (trap_redirect_valid),
+        .trap_redirect_pc_i       (trap_redirect_pc),
+        .trap_flush_i             (trap_flush),
+        .mem_mispredict_i         (mem_mispredict),
+        .mem_recovery_pc_i        (mem_recovery_pc),
+        .bp_l1_valid_i            (bp_l1_valid),
+        .bp_l1_pc_i               (bp_l1_pc),
+        .bp_l1_pred_taken_i       (bp_l1_pred_taken),
+        .bp_l1_pred_target_i      (bp_l1_pred_target),
+        .bp_l1_local_pht_state_i  (bp_l1_local_pht_state),
+        .bp_l1_global_pht_state_i (bp_l1_global_pht_state),
+        .bp_l1_chooser_state_i    (bp_l1_chooser_state),
+        .bp_l1_local_pht_idx_i    (bp_l1_local_pht_idx),
+        .bp_l1_global_pht_idx_i   (bp_l1_global_pht_idx),
+        .bp_l1_chooser_idx_i      (bp_l1_chooser_idx),
+        .if_id_valid_i            (if_id_valid),
+        .if_id_data_i             (if_id_data),
+        .if_id_pred_taken_i       (if_id_pred_taken),
+        .redirect_valid_o         (redirect_valid),
+        .redirect_target_o        (redirect_target),
+        .pc_redirect_valid_o      (pc_redirect_valid),
+        .pc_redirect_target_o     (pc_redirect_target),
+        .bp_l1_if_id_match_o      (bp_l1_if_id_match),
+        .bp_l1_redirect_valid_o   (bp_l1_redirect_valid),
+        .if_id_data_o             (if_id_data_for_id),
+        .if_id_pred_taken_o       (if_id_pred_taken_for_id)
+    );
 
     // ============================================================
     // 提交 / 退休
@@ -359,208 +272,72 @@ module myCPU(
     assign lsu_stall_w  = mem_stall_w;
     
     // ============================================================
-    // 中断返回 PC
+    // 特权控制与退休子系统
     // ============================================================
-    // 异步中断发生在“指令边界”，mepc 应该是当前提交指令之后
-    // 真正要执行的下一条 PC：普通指令：pc + 4；跳转成立的分支 / 无条件跳转：actual_target
-    logic [31:0] commit_next_pc;
-    assign commit_next_pc = mem_wb_data.next_pc;
-
-    // ============================================================
-    // 控制状态寄存器（CSR）/ 陷入信号
-    // ============================================================
-    logic [31:0] csr_rdata_raw;
     logic [31:0] csr_rdata_bypass;
     logic        csr_illegal_raw;
-
-    logic [31:0] mtvec;
-    logic [31:0] mepc;
-    logic        irq_pending;
-    logic [31:0] irq_cause;
     logic        trap_kill_younger;
+    logic        trap_is_irq;
+    logic [1:0] current_priv;
+    cpu_privileged_ctrl u_cpu_privileged_ctrl (
+        .clk_i                  (cpu_clk),
+        .rst_i                  (cpu_rst),
+        .ex1_ex2_valid_i        (ex1_ex2_valid),
+        .ex1_ex2_data_i         (ex1_ex2_data),
+        .ex1_ex2_ctrl_i         (ex1_ex2_ctrl),
+        .ex_mem_valid_i         (ex_mem_valid),
+        .ex_mem_data_i          (ex_mem_data),
+        .ex_mem_ctrl_i          (ex_mem_ctrl),
+        .mem_wb_valid_i         (mem_wb_valid),
+        .mem_wb_data_i          (mem_wb_data),
+        .mem_wb_ctrl_i          (mem_wb_ctrl),
+        .wb_complete_valid_i    (commit_en),
+        .retire_count_i         (rob_retire_count),
+        .irq_soft_i             (irq_soft_i),
+        .irq_timer_i            (irq_timer_i),
+        .irq_ext_i              (irq_ext_i),
+        .csr_rdata_o            (csr_rdata_bypass),
+        .csr_illegal_o          (csr_illegal_raw),
+        .current_priv_o         (current_priv),
+        .trap_kill_younger_o    (trap_kill_younger),
+        .trap_is_irq_o          (trap_is_irq),
+        .trap_redirect_valid_o  (trap_redirect_valid),
+        .trap_redirect_pc_o     (trap_redirect_pc),
+        .trap_flush_o           (trap_flush)
+    );
 
-    // Independent of commit_en/commit_stall/trap_flush: an older WB trap
-    // candidate must suppress a younger MEM request without feeding the LSU
-    // stall back into its own commit decision.
-    assign trap_kill_younger = commit_en &&
-                               (mem_wb_ctrl.exc_valid ||
-                                mem_wb_ctrl.sys_mret ||
-                                irq_pending);
-
-    always_comb begin
-        rob_alloc = '0;
-        rob_alloc.lane0.valid =
-            id_issue_valid && ex1_allowin &&
-            !redirect_valid && !trap_flush;
-        rob_alloc.lane0.pc        = id_data.pc;
-        rob_alloc.lane0.instr     = id_data.instr;
-        rob_alloc.lane0.rd_wen    =
-            id_ctrl.rd_valid && (id_data.rd != 5'd0);
-        rob_alloc.lane0.rd        = id_data.rd;
-        rob_alloc.lane0.is_branch = id_ctrl.branch || id_ctrl.jump;
-        rob_alloc.lane0.is_store  = id_ctrl.store;
-        rob_alloc.lane0.is_csr    = id_ctrl.csr;
-        rob_alloc.lane0.is_mret   = id_ctrl.sys_mret;
-
-        rob_complete = '0;
-        // trap/interrupt/mret currently end the ROB window because the
-        // architectural trap controller still lives on the old WB boundary.
-        rob_complete.lane0.valid =
-            commit_en && !trap_flush;
-        rob_complete.lane0.tag = mem_wb_data.rob_tag;
-        rob_complete.lane0.rd_wdata = wb_rd_wdata;
-        rob_complete.lane0.branch_mispredict = 1'b0;
-        rob_complete.lane0.recovery_pc = mem_wb_data.next_pc;
-        rob_complete.lane0.store_addr = mem_wb_data.alu_result;
-        rob_complete.lane0.csr_write =
-            mem_wb_ctrl.csr && mem_wb_ctrl.csr_write;
-        rob_complete.lane0.csr_addr = mem_wb_data.csr_addr;
-        rob_complete.lane0.csr_wdata = mem_wb_data.csr_wdata;
-    end
-
-    assign rob_dispatch_ready = rob_alloc_ready[0];
-    rob u_rob (
-        .clk                    (cpu_clk),
-        .rst                    (cpu_rst),
-        .flush_i                (trap_flush),
-        .alloc_i                (rob_alloc),
-        .alloc_ready_o          (rob_alloc_ready),
-        .alloc_tag0_o           (rob_alloc_tag0),
-        .alloc_tag1_o           (rob_alloc_tag1),
-        .complete_i             (rob_complete),
-        .complete_accept_o      (rob_complete_accept),
+    cpu_retire_ctrl u_cpu_retire_ctrl (
+        .clk_i                  (cpu_clk),
+        .rst_i                  (cpu_rst),
+        .id_issue_valid_i       (id_issue_valid),
+        .ex1_allowin_i          (ex1_allowin),
+        .id_data_i              (id_data),
+        .id_ctrl_i              (id_ctrl),
+        .redirect_valid_i       (redirect_valid),
+        .trap_flush_i           (trap_flush),
+        .wb_complete_valid_i    (commit_en),
+        .wb_data_i              (mem_wb_data),
+        .wb_ctrl_i              (mem_wb_ctrl),
+        .wb_rd_wen_i            (wb_rd_wen),
+        .wb_rd_i                (wb_rd_addr),
+        .wb_rd_wdata_i          (wb_rd_wdata),
         .recover_valid_i        (mem_mispredict),
         .recover_tag_i          (ex_mem_data.rob_tag),
-        .recover_accept_o       (rob_recover_accept),
-        .retire_capacity_i      (2'd2),
-        .retire_accept_o        (rob_retire_accept),
-        .retire_o               (rob_retire),
-        .retire_bundle_o        (rob_retire_arch),
-        .empty_o                (rob_empty),
-        .full_o                 (rob_full),
-        .entry_count_o          (rob_count),
-        .head_tag_o             (rob_head_tag)
+        .trap_is_irq_i          (trap_is_irq),
+        .dispatch_ready_o       (rob_dispatch_ready),
+        .dispatch_tag_o         (rob_alloc_tag0),
+        .gpr_commit0_wen_o      (gpr_commit0_wen),
+        .gpr_commit0_rd_o       (gpr_commit0_rd),
+        .gpr_commit0_wdata_o    (gpr_commit0_wdata),
+        .gpr_commit1_wen_o      (gpr_commit1_wen),
+        .gpr_commit1_rd_o       (gpr_commit1_rd),
+        .gpr_commit1_wdata_o    (gpr_commit1_wdata),
+        .gpr_irq_bridge_wen_o   (gpr_irq_bridge_wen),
+        .gpr_irq_bridge_rd_o    (gpr_irq_bridge_rd),
+        .gpr_irq_bridge_wdata_o (gpr_irq_bridge_wdata),
+        .retire_count_o         (rob_retire_count),
+        .external_retire_o      (retire_bundle)
     );
-
-    logic        trap_enter;
-    logic        trap_is_irq;
-    logic [31:0] trap_pc;
-    logic [31:0] trap_cause;
-    logic [31:0] trap_tval;
-    logic        trap_mret;
-
-    logic [1:0] current_priv;
-
-    // 中断源不再在 core 内部 tie 0，改由 SoC 输入。
-    // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
-
-    // 控制状态寄存器（CSR）旁路：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
-    // 拆 EX 后，CSR 真正执行点在 EX2，
-    // 所以 bypass 判断必须看 EX1/EX2，而不是 ID/EX。
-    always_comb begin
-        csr_rdata_bypass = csr_rdata_raw;
-
-        if (ex1_ex2_valid &&
-            ex1_ex2_ctrl.csr &&
-            ex_mem_valid &&
-            ex_mem_ctrl.csr_write &&
-            (ex_mem_data.csr_addr == ex1_ex2_data.csr_addr) &&
-            (ex1_ex2_data.csr_addr != CSR_SATP)) begin
-
-            csr_rdata_bypass = ex_mem_data.csr_wdata;
-
-        end else if (ex1_ex2_valid &&
-                    ex1_ex2_ctrl.csr &&
-                    mem_wb_valid &&
-                    mem_wb_ctrl.csr_write &&
-                    (mem_wb_data.csr_addr == ex1_ex2_data.csr_addr) &&
-                    (ex1_ex2_data.csr_addr != CSR_SATP)) begin
-
-            csr_rdata_bypass = mem_wb_data.csr_wdata;
-        end
-    end
-
-    csr_file u_csr_file (
-        .clk            (cpu_clk),
-        .rst            (cpu_rst),
-
-        .csr_raddr_i    (ex1_ex2_data.csr_addr),
-        .csr_rdata_o    (csr_rdata_raw),
-        .csr_illegal_o  (csr_illegal_raw),
-
-        .csr_we_i       (commit_en && mem_wb_ctrl.csr && mem_wb_ctrl.csr_write && !mem_wb_ctrl.exc_valid),
-        .csr_waddr_i    (mem_wb_data.csr_addr),
-        .csr_wdata_i    (mem_wb_data.csr_wdata),
-
-        .current_priv_o (current_priv),
-
-        .trap_enter_i   (trap_enter),
-        .trap_is_irq_i  (trap_is_irq),
-        .trap_pc_i      (trap_pc),
-        .trap_cause_i   (trap_cause),
-        .trap_tval_i    (trap_tval),
-
-        .mret_i         (trap_mret),
-
-        .commit_i       (commit_en && !mem_wb_ctrl.exc_valid && !mem_wb_ctrl.sys_mret),
-
-        .msip_i         (irq_soft_i),
-        .mtip_i         (irq_timer_i),
-        .meip_i         (irq_ext_i),
-
-        .mtvec_o        (mtvec),
-        .mepc_o         (mepc),
-        .irq_pending_o  (irq_pending),
-        .irq_cause_o    (irq_cause)
-    );
-
-    trap_ctrl u_trap_ctrl (
-        .commit_valid_i   (commit_en),
-        .commit_pc_i      (mem_wb_data.pc),
-        .commit_next_pc_i (commit_next_pc),
-
-        .exc_valid_i      (mem_wb_ctrl.exc_valid),
-        .exc_cause_i      (mem_wb_ctrl.exc_cause),
-        .exc_tval_i       (mem_wb_ctrl.exc_tval),
-
-        .sys_mret_i       (mem_wb_ctrl.sys_mret),
-
-        .irq_pending_i    (irq_pending),
-        .irq_cause_i      (irq_cause),
-
-        .mtvec_i          (mtvec),
-        .mepc_i           (mepc),
-
-        .trap_enter_o     (trap_enter),
-        .trap_is_irq_o    (trap_is_irq),
-        .trap_pc_o        (trap_pc),
-        .trap_cause_o     (trap_cause),
-        .trap_tval_o      (trap_tval),
-
-        .mret_o           (trap_mret),
-
-        .redirect_valid_o (trap_redirect_valid),
-        .redirect_pc_o    (trap_redirect_pc),
-
-        .flush_o          (trap_flush)
-    );
-
-    // 普通 GPR 的架构写入只来自 ROB retirement fire。lane1 比 lane0 年轻，
-    // regfile 在同址时让 lane1 覆盖 lane0。旧 trap_ctrl 尚在 WB 取中断，
-    // 因而被中断的当前普通指令还没有进入 ROB ready 状态；port2 临时补上
-    // 这一次写回，并以“当前指令最年轻”的优先级覆盖两个 older lane。
-    assign gpr_commit0_wen   = rob_retire_accept[0] &&
-                               rob_retire.lane0.rd_wen;
-    assign gpr_commit0_rd    = rob_retire.lane0.rd;
-    assign gpr_commit0_wdata = rob_retire.lane0.rd_wdata;
-    assign gpr_commit1_wen   = rob_retire_accept[1] &&
-                               rob_retire.lane1.rd_wen;
-    assign gpr_commit1_rd    = rob_retire.lane1.rd;
-    assign gpr_commit1_wdata = rob_retire.lane1.rd_wdata;
-    assign gpr_irq_bridge_wen = trap_flush && trap_is_irq &&
-                                wb_rd_wen && (wb_rd_addr != 5'd0);
-    assign gpr_irq_bridge_rd = wb_rd_addr;
-    assign gpr_irq_bridge_wdata = wb_rd_wdata;
 
     // ============================================================
     // 程序计数器（PC）
@@ -724,7 +501,9 @@ module myCPU(
         .wb_wdata_i        (wb_rd_wdata),
         .early_load_hit_i  (early_dcache_probe_hit),
         .early_load_rdata_i(early_dcache_probe_rdata),
-        .early_load_addr_i (id_ex_early_load_addr),
+        // Use the same WB-corrected address as the L0 probe so the EX2/EX-MEM
+        // store overlays compare against exactly the word that was probed.
+        .early_load_addr_i (early_dcache_probe_addr),
         .early_load_probe_safe_i(early_dcache_probe_safe),
         .fwd_ex2_lsu_base_i(ex1_ex2_data.alu_a),
         .fwd_ex2_lsu_offset_i(ex1_ex2_data.alu_b),
@@ -844,64 +623,41 @@ module myCPU(
 
     assign perip_wen = mem_perip_wen;
 
-    // A dedicated, physically local replica of the EX/MEM store payload feeds
-    // the early load path.  Do not reuse ex_mem_data here: the old netlist did
-    // so, and Vivado routed that broad bus through address forwarding, the L0
-    // RAM and finally back to EX1/EX2 (7.9 ns, 19 levels).  This small register
-    // bank is captured alongside EX/MEM and has only one local consumer.
-    always_comb begin
-        unique case (ex_ctrl.mem_size)
-            2'b00: begin
-                ex2_early_store_be = 4'b0001 << ex_data.alu_result[1:0];
-                ex2_early_store_wdata = {4{ex_data.rs2_val[7:0]}};
-            end
-            2'b01: begin
-                ex2_early_store_be = 4'b0011 <<
-                                     {ex_data.alu_result[1], 1'b0};
-                ex2_early_store_wdata = {2{ex_data.rs2_val[15:0]}};
-            end
-            default: begin
-                ex2_early_store_be = 4'b1111;
-                ex2_early_store_wdata = ex_data.rs2_val;
-            end
-        endcase
-    end
-
-    always_ff @(posedge cpu_clk) begin
-        if (cpu_rst) begin
-            early_store_valid_q <= 1'b0;
-        end else if (redirect_valid || trap_flush) begin
-            early_store_valid_q <= 1'b0;
-        end else if (mem_allowin) begin
-            early_store_valid_q <= ex2_result_valid && ex_ctrl.store &&
-                                   !ex_ctrl.exc_valid;
-            early_store_addr_q  <= ex_data.alu_result;
-            early_store_wdata_q <= ex2_early_store_wdata;
-            early_store_be_q    <= ex2_early_store_be;
-        end
-    end
-
-    // Probe only from the address already resident beside ID/EX.  If rs1 still
-    // needs a downstream forwarding stage, skip the optimization and let
-    // MEM perform the authoritative cache access.  Stores in EX2/EX-MEM are
-    // overlaid locally inside EX1, avoiding both stale L0 data and the former
-    // forwarded-address-to-L0 critical path.
-    assign early_dcache_probe_addr = id_ex_early_load_addr;
-    assign early_dcache_probe_dependency =
-                         (ex1_ex2_valid && ex1_ex2_ctrl.rd_valid &&
-                          (ex1_ex2_data.rd != 5'd0) &&
-                          (ex1_ex2_data.rd == id_ex_data.rs1)) ||
-                         (ex_mem_valid && ex_mem_ctrl.rd_valid &&
-                          (ex_mem_data.rd != 5'd0) &&
-                          (ex_mem_data.rd == id_ex_data.rs1)) ||
-                         (mem_wb_valid && mem_wb_ctrl.rd_valid &&
-                          (mem_wb_data.rd != 5'd0) &&
-                          (mem_wb_data.rd == id_ex_data.rs1));
-    assign early_dcache_probe_safe = id_ex_valid && id_ex_ctrl.load &&
-                                     id_ex_early_load_addr_valid &&
-                                     !early_dcache_probe_dependency &&
-                                     (early_dcache_probe_addr[31:18] == 14'h2004);
-    assign early_dcache_probe_valid = early_dcache_probe_safe;
+    cpu_early_dcache_ctrl u_cpu_early_dcache_ctrl (
+        .clk_i                         (cpu_clk),
+        .rst_i                         (cpu_rst),
+        .redirect_valid_i              (redirect_valid),
+        .trap_flush_i                  (trap_flush),
+        .mem_allowin_i                 (mem_allowin),
+        .ex2_result_valid_i            (ex2_result_valid),
+        .ex_data_i                     (ex_data),
+        .ex_ctrl_i                     (ex_ctrl),
+        .id_ex_valid_i                 (id_ex_valid),
+        .id_ex_data_i                  (id_ex_data),
+        .id_ex_ctrl_i                  (id_ex_ctrl),
+        .id_ex_early_load_addr_i       (id_ex_early_load_addr),
+        .id_ex_early_load_addr_valid_i (id_ex_early_load_addr_valid),
+        .ex1_ex2_valid_i               (ex1_ex2_valid),
+        .ex1_ex2_data_i                (ex1_ex2_data),
+        .ex1_ex2_ctrl_i                (ex1_ex2_ctrl),
+        .ex2_bypass_valid_i            (ex2_fast_bypass_valid),
+        .ex2_bypass_value_i            (ex2_fast_bypass_value),
+        .ex_mem_valid_i                (ex_mem_valid),
+        .ex_mem_data_i                 (ex_mem_data),
+        .ex_mem_ctrl_i                 (ex_mem_ctrl),
+        .wb_wen_i                      (wb_rd_wen),
+        .wb_rd_i                       (wb_rd_addr),
+        .wb_wdata_i                    (wb_rd_wdata),
+        .early_probe_safe_o            (early_dcache_probe_safe),
+        .early_probe_candidate_o       (early_dcache_probe_candidate),
+        .early_probe_blocked_dependency_o(early_dcache_probe_blocked_dependency),
+        .early_probe_valid_o           (early_dcache_probe_valid),
+        .early_probe_addr_o            (early_dcache_probe_addr),
+        .early_store_valid_o           (early_store_valid_q),
+        .early_store_addr_o            (early_store_addr_q),
+        .early_store_wdata_o           (early_store_wdata_q),
+        .early_store_be_o              (early_store_be_q)
+    );
 
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
@@ -1022,321 +778,42 @@ module myCPU(
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
 
-`ifdef VERILATOR
-    // 旧 WB 仍是本阶段的完成 oracle。用 tag 保存它产生的结果，并在
-    // retire fire 时逐字段检查；trap flush 当拍暴露的 older lanes 也必须
-    // 先通过检查，随后才清除被取消窗口。
-    always_ff @(posedge cpu_clk) begin
-        if (cpu_rst) begin
-            rob_expect_valid_q <= '0;
-        end else begin
-            if (rob_alloc.lane0.valid) begin
-                assert (rob_alloc_ready[0])
-                    else $fatal(1, "ROB rejected an issued ID token");
-            end
-
-            if (mem_mispredict) begin
-                assert (rob_recover_accept)
-                    else $fatal(1, "ROB lost resolving branch tag");
-            end
-
-            if (rob_complete.lane0.valid) begin
-                assert (rob_complete_accept[0])
-                    else $fatal(1, "ROB rejected live WB completion tag");
-
-                assert (
-                    !rob_expect_valid_q[
-                        mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                    ] ||
-                    (rob_retire_accept[0] &&
-                     rob_retire.lane0.tag == mem_wb_data.rob_tag) ||
-                    (rob_retire_accept[1] &&
-                     rob_retire.lane1.tag == mem_wb_data.rob_tag)
-                ) else $fatal(1, "ROB expected slot reused before retirement");
-
-                rob_expect_valid_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= 1'b1;
-                rob_expect_tag_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= mem_wb_data.rob_tag;
-                rob_expect_pc_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= mem_wb_data.pc;
-                rob_expect_instr_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= mem_wb_data.instr;
-                rob_expect_rd_wen_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= wb_rd_wen && (wb_rd_addr != 5'd0);
-                rob_expect_rd_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= wb_rd_addr;
-                rob_expect_rd_wdata_q[
-                    mem_wb_data.rob_tag[ROB_INDEX_WIDTH-1:0]
-                ] <= wb_rd_wdata;
-            end
-
-            if (rob_retire_accept[0]) begin
-                check_rob_retire_lane(rob_retire.lane0, 1'b0);
-                rob_expect_valid_q[
-                    rob_retire.lane0.tag[ROB_INDEX_WIDTH-1:0]
-                ] <= 1'b0;
-            end
-
-            if (rob_retire_accept[1]) begin
-                check_rob_retire_lane(rob_retire.lane1, 1'b1);
-                rob_expect_valid_q[
-                    rob_retire.lane1.tag[ROB_INDEX_WIDTH-1:0]
-                ] <= 1'b0;
-            end
-
-            if (gpr_irq_bridge_wen) begin
-                assert (commit_en && trap_flush && trap_is_irq &&
-                        !mem_wb_ctrl.exc_valid && !mem_wb_ctrl.sys_mret)
-                    else $fatal(1, "GPR interrupt bridge escaped IRQ commit boundary");
-            end
-
-            if (trap_flush)
-                rob_expect_valid_q <= '0;
-        end
-    end
-`endif
-
-    `ifdef ENABLE_DIFFTEST
-    import "DPI-C" function void difftest_commit_cycle(
-        input byte lane0_valid,
-        input int  lane0_pc,
-        input int  lane0_inst,
-        input byte lane0_wen,
-        input byte lane0_waddr,
-        input int  lane0_wdata,
-        input byte lane0_trap,
-        input byte lane1_valid,
-        input int  lane1_pc,
-        input int  lane1_inst,
-        input byte lane1_wen,
-        input byte lane1_waddr,
-        input int  lane1_wdata,
-        input byte lane1_trap
+    // Simulation-only protocol checks and performance statistics are isolated
+    // from the functional top-level wiring.
+    cpu_verification_monitor u_cpu_verification_monitor (
+        .clk_i                       (cpu_clk),
+        .rst_i                       (cpu_rst),
+        .retire_i                    (retire_bundle),
+        .commit_valid_i              (commit_en),
+        .mem_result_fire_i           (mem_result_fire),
+        .ex_mem_data_i               (ex_mem_data),
+        .ex_mem_ctrl_i               (ex_mem_ctrl),
+        .trap_flush_i                (trap_flush),
+        .lsu_stall_i                 (lsu_stall_w),
+        .mul_stall_i                 (mul_stall),
+        .div_stall_i                 (div_stall),
+        .mem_mispredict_i            (mem_mispredict),
+        .if_id_valid_i               (if_id_valid),
+        .ex1_allowin_i               (ex1_allowin),
+        .raw_stall_id_ex_i           (raw_stall_id_ex),
+        .raw_stall_id_ex_load_i      (raw_stall_id_ex_load),
+        .raw_stall_id_ex_mul_i       (raw_stall_id_ex_mul),
+        .raw_stall_id_ex_div_i       (raw_stall_id_ex_div),
+        .raw_stall_id_ex_csr_i       (raw_stall_id_ex_csr),
+        .raw_stall_id_ex_other_i     (raw_stall_id_ex_other),
+        .raw_stall_ex1_ex2_load_i    (raw_stall_ex1_ex2_load),
+        .dcache_load_hit_i           (dcache_load_hit),
+        .dcache_load_miss_i          (dcache_load_miss),
+        .dcache_store_hit_i          (dcache_store_hit),
+        .dcache_store_miss_i         (dcache_store_miss),
+        .dcache_refill_wait_i        (dcache_refill_wait),
+        .early_probe_candidate_i     (early_dcache_probe_candidate),
+        .early_probe_blocked_i       (early_dcache_probe_blocked_dependency),
+        .early_probe_hit_i           (early_dcache_probe_hit),
+        .trap_kill_younger_i         (trap_kill_younger),
+        .dram_req_valid_i            (dram_req_valid),
+        .dram_req_write_i            (dram_req_write),
+        .perip_wen_i                 (perip_wen)
     );
-
-    import "DPI-C" function void branch_stat_step(
-        input int pc,
-        input int inst,
-        input byte is_jump,
-        input byte actual_taken,
-        input byte mispredict
-    );
-
-    import "DPI-C" function void stall_stat_step(
-        input byte raw_stall,
-        input byte load_wait_stall,
-        input byte mul_wait_stall,
-        input byte div_wait_stall,
-        input byte branch_flush,
-        input byte trap_flush,
-        input byte committed,
-        input byte raw_id_ex,
-        input byte raw_id_ex_load,
-        input byte raw_id_ex_mul,
-        input byte raw_id_ex_div,
-        input byte raw_id_ex_csr,
-        input byte raw_id_ex_forwardable,
-        input byte raw_ex1_ex2_load
-    );
-
-    import "DPI-C" function void load_potential_stat_step(
-        input byte load_event,
-        input byte dram_load,
-        input byte mmio_load,
-        input byte consecutive_load,
-        input byte repeat_addr,
-        input byte stride4,
-        input byte stride8,
-        input byte stride16,
-        input byte same_stride,
-        input byte store_same_prev_load_word
-    );
-
-    import "DPI-C" function void dcache_stat_step(
-        input byte load_hit,
-        input byte load_miss,
-        input byte store_hit,
-        input byte store_miss,
-        input byte refill_wait,
-        input byte mmio_bypass
-    );
-
-    wire stat_trap_flush       = trap_flush;
-    wire stat_load_wait_stall  = !stat_trap_flush && lsu_stall_w;
-    wire stat_mul_wait_stall   = !stat_trap_flush && !lsu_stall_w && mul_stall;
-    wire stat_div_wait_stall   = !stat_trap_flush && !lsu_stall_w && !mul_stall && div_stall;
-    wire stat_branch_flush     = !stat_trap_flush && !lsu_stall_w && !mul_stall && !div_stall && mem_mispredict;
-    wire stat_no_global_stall  = !stat_trap_flush &&
-                                 !lsu_stall_w &&
-                                 !mul_stall &&
-                                 !div_stall &&
-                                 !mem_mispredict;
-    // RAW bubble 现由 id_stage.issue_valid_o=0 注入，不再依赖 ID/EX flush。
-    wire stat_raw_stall        = stat_no_global_stall && if_id_valid &&
-                                 ex1_allowin && raw_stall_id_ex;
-
-    logic        stat_prev_load_valid;
-    logic [31:0] stat_prev_load_addr;
-    logic        stat_prev_stride_valid;
-    logic [31:0] stat_prev_stride;
-    logic        stat_prev_mem_was_load;
-
-    wire        stat_mem_event   = mem_result_fire &&
-                                   (ex_mem_ctrl.load || ex_mem_ctrl.store) &&
-                                   !ex_mem_ctrl.exc_valid &&
-                                   !trap_flush;
-    wire        stat_load_event  = stat_mem_event && ex_mem_ctrl.load;
-    wire        stat_store_event = stat_mem_event && ex_mem_ctrl.store;
-    wire [31:0] stat_mem_addr    = ex_mem_data.alu_result & 32'hffff_fffc;
-    wire [31:0] stat_load_stride = stat_mem_addr - stat_prev_load_addr;
-    wire        stat_load_dram   = (stat_mem_addr >= 32'h8010_0000) &&
-                                   (stat_mem_addr <  32'h8014_0000);
-    wire        stat_load_mmio   = (stat_mem_addr[31:12] == 20'h80200);
-    wire        stat_repeat_addr = stat_prev_load_valid &&
-                                   (stat_mem_addr == stat_prev_load_addr);
-    wire        stat_stride4     = stat_prev_load_valid &&
-                                   (stat_load_stride == 32'd4);
-    wire        stat_stride8     = stat_prev_load_valid &&
-                                   (stat_load_stride == 32'd8);
-    wire        stat_stride16    = stat_prev_load_valid &&
-                                   (stat_load_stride == 32'd16);
-    wire        stat_same_stride = stat_prev_load_valid &&
-                                   stat_prev_stride_valid &&
-                                   (stat_load_stride == stat_prev_stride);
-    wire        stat_store_same_prev_load_word =
-                                   stat_store_event &&
-                                   stat_prev_load_valid &&
-                                   (stat_mem_addr == stat_prev_load_addr);
-
-    always_ff @(posedge cpu_clk) begin
-        if (cpu_rst) begin
-            stat_prev_load_valid  <= 1'b0;
-            stat_prev_load_addr   <= 32'd0;
-            stat_prev_stride_valid <= 1'b0;
-            stat_prev_stride      <= 32'd0;
-            stat_prev_mem_was_load <= 1'b0;
-        end else begin
-            if (stat_load_event) begin
-                load_potential_stat_step(
-                    8'd1,
-                    {7'b0, stat_load_dram},
-                    {7'b0, stat_load_mmio},
-                    {7'b0, stat_prev_mem_was_load},
-                    {7'b0, stat_repeat_addr},
-                    {7'b0, stat_stride4},
-                    {7'b0, stat_stride8},
-                    {7'b0, stat_stride16},
-                    {7'b0, stat_same_stride},
-                    8'd0
-                );
-
-                stat_prev_stride_valid <= stat_prev_load_valid;
-                stat_prev_stride       <= stat_load_stride;
-                stat_prev_load_valid   <= 1'b1;
-                stat_prev_load_addr    <= stat_mem_addr;
-            end
-
-            if (stat_store_same_prev_load_word) begin
-                load_potential_stat_step(
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd0,
-                    8'd1
-                );
-            end
-
-            if (stat_mem_event) begin
-                stat_prev_mem_was_load <= stat_load_event;
-            end
-        end
-    end
-
-    always_ff @(posedge cpu_clk) begin
-        if (!cpu_rst) begin
-            // A refill that began before an asynchronous interrupt may finish,
-            // but a younger architectural store must never escape the kill.
-            assert (!(trap_kill_younger &&
-                      ((dram_req_valid && dram_req_write) || perip_wen)))
-                else $fatal(1, "Younger memory side effect escaped WB trap kill");
-
-            stall_stat_step(
-                {7'b0, stat_raw_stall},
-                {7'b0, stat_load_wait_stall},
-                {7'b0, stat_mul_wait_stall},
-                {7'b0, stat_div_wait_stall},
-                {7'b0, stat_branch_flush},
-                {7'b0, stat_trap_flush},
-                {7'b0, commit_en},
-                {7'b0, stat_raw_stall && raw_stall_id_ex},
-                {7'b0, stat_raw_stall && raw_stall_id_ex_load},
-                {7'b0, stat_raw_stall && raw_stall_id_ex_mul},
-                {7'b0, stat_raw_stall && raw_stall_id_ex_div},
-                {7'b0, stat_raw_stall && raw_stall_id_ex_csr},
-                {7'b0, stat_no_global_stall && raw_stall_id_ex_other},
-                {7'b0, stat_raw_stall && raw_stall_ex1_ex2_load}
-            );
-
-            dcache_stat_step(
-                {7'b0, dcache_load_hit},
-                {7'b0, dcache_load_miss},
-                {7'b0, dcache_store_hit},
-                {7'b0, dcache_store_miss},
-                {7'b0, dcache_refill_wait},
-                {7'b0, stat_mem_event && stat_load_mmio}
-            );
-        end
-    end
-
-    always_ff @(posedge cpu_clk) begin
-        if (mem_result_fire &&
-            (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-            !trap_flush) begin
-            branch_stat_step(
-                ex_mem_data.pc,
-                ex_mem_data.instr,
-                {7'b0, ex_mem_ctrl.jump},
-                {7'b0, ex_mem_data.actual_taken},
-                {7'b0, ex_mem_data.mispredict}
-            );
-        end
-    end
-
-    always_ff @(posedge cpu_clk) begin
-        if (!cpu_rst) begin
-            // 双发射验证协议：退休槽必须按架构年龄排序。当前顺序核只驱动
-            // lane 0；未来 ROB 可直接把第二个退休项接到 lane 1。
-            difftest_commit_cycle(
-                {7'b0, retire_bundle.lane0.valid},
-                retire_bundle.lane0.pc,
-                retire_bundle.lane0.instr,
-                {7'b0, retire_bundle.lane0.rd_wen},
-                {3'b0, retire_bundle.lane0.rd},
-                retire_bundle.lane0.rd_wdata,
-                {7'b0, retire_bundle.lane0.trap},
-                {7'b0, retire_bundle.lane1.valid},
-                retire_bundle.lane1.pc,
-                retire_bundle.lane1.instr,
-                {7'b0, retire_bundle.lane1.rd_wen},
-                {3'b0, retire_bundle.lane1.rd},
-                retire_bundle.lane1.rd_wdata,
-                {7'b0, retire_bundle.lane1.trap}
-            );
-        end
-    end
-
-`endif
 
 endmodule

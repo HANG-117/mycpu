@@ -22,8 +22,9 @@ module csr_file import cpu_csr_pkg::*; (
     // mret。mret = 从 machine trap handler 返回。
     input  logic        mret_i,
 
-    // 退休计数
-    input  logic        commit_i,
+    // ROB accepted retirement count. Synchronous exceptions are excluded by
+    // the retirement controller; MRET is a retired instruction and included.
+    input  logic [1:0]  retire_count_i,
 
     // 中断源
     input  logic        msip_i,
@@ -231,8 +232,8 @@ module csr_file import cpu_csr_pkg::*; (
         end else begin
             mcycle <= mcycle + 64'd1;
 
-            if (commit_i) begin
-                minstret <= minstret + 64'd1;
+            if (retire_count_i != 2'd0) begin
+                minstret <= minstret + 64'(retire_count_i);
             end
 
             if (csr_we_i) begin

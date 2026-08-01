@@ -1,0 +1,10 @@
+# Reproducible out-of-context synthesis for the current myCPU core.
+# Run from the repository root through `make yosys_core`.
+
+read_verilog fpga_build/reports/myCPU_sv2v.v
+
+hierarchy -check -top myCPU
+synth_xilinx -family xc7 -top myCPU -flatten -noiopad
+
+tee -o fpga_build/reports/yosys_core_stat.rpt stat -hierarchy -tech xilinx
+check -noinit

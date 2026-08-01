@@ -48,7 +48,11 @@ module id_ex_reg import cpu_id_pkg::*;(
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs1)) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
-                    early_load_addr_valid_o <= 1'b0;
+                    // WB data is already the architecturally selected value on
+                    // this edge. Recompute the sideband instead of discarding
+                    // it and forcing an avoidable main-DCache hit cycle.
+                    early_load_addr_o <= wb_wdata_i + id_data_i.imm;
+                    early_load_addr_valid_o <= valid_i;
                 end
                 if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs2))
@@ -60,7 +64,8 @@ module id_ex_reg import cpu_id_pkg::*;(
                 // operands from architectural writeback while it waits.
                 if (wb_rd_i == id_ex_data_o.rs1) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
-                    early_load_addr_valid_o <= 1'b0;
+                    early_load_addr_o <= wb_wdata_i + id_ex_data_o.imm;
+                    early_load_addr_valid_o <= 1'b1;
                 end
                 if (wb_rd_i == id_ex_data_o.rs2)
                     id_ex_data_o.rs2_val <= wb_wdata_i;

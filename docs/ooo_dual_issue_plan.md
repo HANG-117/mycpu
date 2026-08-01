@@ -101,12 +101,15 @@
 
 - 已有固定五项 `make perf_baseline`；
 - 已保存 direct-JAL 修改前/后数据；
-- 当前加权 IPC 基线为 0.834468；
+- 当前五项基线为 88221 cycles / 79206 commits / weighted IPC 0.897813；
+- L0 load probe 已能消费EX2/EXMEM/WB最新已就绪基址，未就绪生产者保持阻塞；
+- Yosys/sv2v 综合入口已建立，最终早期地址结构为EX2独立、EXMEM/WB共享
+  加法器；全核Xilinx-7 estimated LCs为7685，真实Fmax仍待Vivado；
 - rv32ui 当前启用 40 项且 40/40 通过；另有 2 项因功能/环境未实现而排除；
 - 16 项 ROB、模块定向测试和全构建活动接入已完成；
 - 当前 token 已携带 tag，ID 分配、普通 WB completion、分支恢复、年龄退休
   对照和普通 GPR 两槽提交已打通；
-- 统一验证平台 full profile 当前 75/75，性能基线保持 0.834468。
+- 统一验证平台 full profile 当前 76/76。
 
 ### 阶段 B：双宽前端，但仍单发射、顺序退休
 
@@ -154,11 +157,13 @@
 - ROB 年龄退休结果与旧 WB 保存的期望逐字段比较，支持恢复积压后的 lane1；
 - 修复了 head=15、recover=1 的环形距离扩位错误，并增加精确回归；
 - ROB accepted retirement 驱动 GPR lane0/lane1；IRQ 同拍写暂由第三端口桥接；
+- `minstret` 普通路径已按 ROB accepted retirement 的0/1/2条计数，MRET/IRQ
+  在完整 terminal retirement 接管前保留显式过渡补计；
 - capacity/offer/fire、flush 保留老 ready、重复完成和 x0 归一均有模块测试。
 
 尚未完成：
 
-- CSR、trap、`minstret`、store/MMIO 仍由旧 WB/MEM 顺序边界提交；
+- CSR写、trap、store/MMIO 仍由旧 WB/MEM 顺序边界提交；
 - trap/interrupt/MRET 尚未由 ROB terminal retirement 完整接管；
 - lane1 尚未接入整核退休与 Spike。
 
@@ -271,8 +276,7 @@ tests/
 
 ## 7. 当前下一步
 
-用户已要求在本轮验证平台收敛后停止；没有新指令时不要自动继续 CPU 改造。
-未来若恢复阶段 C，仍不直接双 ALU：
+用户已经重新授权以IPS为第一目标继续CPU优化。进入阶段C时仍不直接双ALU：
 
 1. CSR、同步异常、MRET、中断逐类迁移并补精确退休定向测试；
 2. store/MMIO 提交迁移必须单独验证副作用时序；

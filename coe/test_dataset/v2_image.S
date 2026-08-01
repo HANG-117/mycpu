@@ -4,4 +4,4 @@ _start:
 .incbin "irom-v2.bin"
 
 .section .data, "aw", @progbits
-.incbin "dram.bin"
+.incbin "dram-v2.bin"

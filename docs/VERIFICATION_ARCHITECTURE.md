@@ -36,8 +36,10 @@ flowchart LR
 | 仿真主程序 | `sim/sim_main.cpp` | 时钟、Spike、退休检查、退出和统计 |
 | 仿真参数 | `sim/sim_config.{hpp,cpp}` | 集中解析并测试 plusarg/路径配置 |
 | 双退休协议 | `sim/retire_protocol.hpp` | 两槽结构与协议不变量 |
+| 退休计数单测 | `tests/tb_csr_retire_counter.sv` | 检查 `minstret` 的0/1/2退休、写优先和64位进位 |
 | 签名检查 | `sim/signature_check.hpp` | 对已退休 GPR 写进行结构化 PASS/FAIL 判定 |
-| RTL DPI 发送端 | `rtl/core_top/myCPU.sv` | 每周期发送退休 bundle |
+| RTL DPI 发送端 | `rtl/core/cpu_verification_monitor.sv` | 每周期发送退休 bundle并采集性能事件 |
+| 退休控制适配 | `rtl/core/cpu_retire_ctrl.sv` | ROB年龄退休、GPR写口、旧WB对外退休过渡边界 |
 | 套件清单 | `regression/config/suites.json` | profile、case、prepare、判定和保留策略 |
 | 唯一回归入口 | `regression/scripts/run_regression.py` | suite 编排、去重准备、执行和报告 |
 | 流式执行 | `regression/scripts/executor.py` | 全流 marker、有界 tail、进程组 timeout |
@@ -45,6 +47,7 @@ flowchart LR
 | 统计解析 | `regression/scripts/stats.py` | 所有 runner 共用的 SIM/BP/stall 正则 |
 | 数据集报告 | Makefile | core diff、board trace、summary |
 | 日志保留 | `sim/prune_dataset_reports.py` | 限制时间戳数据集日志数量 |
+| 开源综合门禁 | `make yosys_core` / `make yosys_module` | sv2v 展开 SystemVerilog，Yosys 做 Xilinx-7 资源与映射 A/B |
 
 ## 3. 仿真生命周期
 
@@ -125,8 +128,10 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `make test_rob` | 关 | 不适用 | 16 项 ROB 协议、恢复、异常与环回定向测试 |
 | `make ooo_smoke` | 开 | 真实映射 | 退休协议、ROB 模块和 pipeline 差分冒烟 |
 | `make perf_baseline` | 开 | 真实映射 | 固定五项性能微套件与 CSV |
-| `make run_core_diff` | 开 | flat shadow | 官方数据集核心差分 |
-| `make run_dataset` | 关 | 真实板级 MMIO | 官方数据集 board trace |
+| `make yosys_core` | 不适用 | 不适用 | 扁平化 myCPU 的 Xilinx-7 资源趋势报告 |
+| `make yosys_module YOSYS_TOP=name` | 不适用 | 不适用 | 指定模块 OOC 资源 A/B |
+| `make run_core_diff` | 开 | flat shadow | `coe/test_dataset/irom-v2.coe` 官方 v2 核心差分 |
+| `make run_dataset` | 关 | 真实板级 MMIO | 同一官方 v2 的 board trace |
 | `make run_v2_core_diff` | 开 | flat shadow | `run_core_diff` 兼容名 |
 | `make run_v2_board_trace` | 关 | 真实板级 MMIO | `run_dataset` 兼容名 |
 | `make regression` | 按 suite | 按 suite | 统一 CSV/HTML 回归 |
@@ -177,6 +182,10 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 
 ### 官方数据集
 
+- 唯一活动输入位于 `coe/test_dataset/`：`irom-v2.coe`、
+  `dram-v2.coe`和 `prepare_v2.py`；
+- 生成物为 `irom-v2.hex`、`dram-v2.hex`和 `v2.elf`；
+- 同目录中的旧 `irom.coe/dram.coe` 不再被 v2/core-diff 目标引用；
 - 连续 16 次退休到已登记的 final self-loop 后正常结束；
 - core diff 在此之前出现 Spike mismatch：FAIL；
 - board trace 到达 final loop：正常结束；
@@ -257,7 +266,7 @@ make run_csr
 
 模块内部同时检查 allocation/retirement lane hole、重复完成 tag、无效恢复 tag、
 pointer/count、valid/count 和 older terminal/younger retirement 等不变量。
-此外，`myCPU.sv` 已在所有构建中例化同一个 ROB：
+此外，`myCPU.sv` 在所有构建中通过 `cpu_retire_ctrl.sv` 例化同一个 ROB：
 
 - 实际 ID→EX1 token 分配 lane0 并携带 tag 穿过流水线；
 - 旧 WB 提交作为完成事件；
@@ -266,8 +275,9 @@ pointer/count、valid/count 和 older terminal/younger retirement 等不变量�
 - 分配、完成、恢复 tag 丢失都会立即触发断言。
 
 ROB 的 accepted retirement 已接管普通 GPR 写端口，并允许同周期两条按年龄
-写回；IRQ 同拍旧 WB 写暂由优先级最高的第三端口桥接。对外 Spike/DPI、CSR、
-trap、`minstret` 和 store/MMIO 仍使用旧顺序边界。因此当前已经验证
+写回；IRQ 同拍旧 WB 写暂由优先级最高的第三端口桥接。`minstret` 普通路径
+已按 ROB accept 数量计数，MRET/IRQ仍有过渡补计；对外 Spike/DPI、CSR写、
+trap 和 store/MMIO 仍使用旧顺序边界。因此当前已经验证
 ROB→GPR 的普通提交链，但还不是完整的 ROB 架构退休；terminal retirement
 和副作用迁移仍是明确缺口。
 
@@ -295,6 +305,18 @@ make perf_baseline
 `docs/PERFORMANCE_OPTIMIZATION_LOG.md`。只有测试 PASS、退休指令数
 不变，并且能够用 mispredict/stall/cache 等事件解释周期变化时，才能接受
 性能结论。RTL IPC 改善不等于最终性能改善，FPGA Fmax/PPA 仍需独立门禁。
+
+当前 DCache 统计还输出 `early_candidate`、`early_blocked`、`early_hit`：计数
+只在 EX1 token 实际推进时采样，避免把停顿期间同一候选重复累计。它们用于
+判断 L0 未命中究竟来自容量、数据未就绪还是正常 miss，不参与功能 PASS。
+
+### 开源综合 A/B
+
+`make yosys_core` 先用 sv2v 处理 package/packed struct，再以 `myCPU` 为顶层
+执行 Xilinx-7 扁平映射；`make yosys_module YOSYS_TOP=<module>` 用于模块级
+OOC 对比。生成的 SV 和统计报告固定覆盖 `fpga_build/reports/`，不建立历史
+日志。Yosys 的资源/逻辑映射适合快速筛选方案，但没有目标器件布局布线延迟；
+最终 WNS、Fmax、面积和功耗仍以相同器件/XDC/实现策略的 Vivado 报告为准。
 
 ## 11. 日志和产物生命周期
 
@@ -332,7 +354,9 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 - 旧流水级性能统计仍与当前顺序流水线级名耦合；接入 ROB/IQ 后必须替换为新微架构统计，不能参与功能 PASS/FAIL。
 - `+quiet_commit` 已不再控制当前 RTL 退休打印，但兼容参数和 `sim_main.cpp` 的自动注入仍存在，后续清理时需要同步 Makefile。
 - `sim_main.cpp` 的参数解析已拆到 `SimConfig`，但驱动、参考模型、统计和
-  verdict 仍耦合；本轮按用户要求在验证平台收敛后停止，不继续扩大 C++ 拆分。
+  verdict 仍耦合；本轮没有继续扩大 C++ 拆分。
+- Yosys 映射后的全核 `ltp` 会把寄存器反馈误报为组合环路，不能作为当前
+  Fmax 证据；Vivado 尚未配置，当前只有资源趋势，没有 post-route 时序签核。
 
 ## 13. 文档维护记录
 
@@ -347,3 +371,7 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-07-30 | 自主 ROB 骨架 | 新增 `make test_rob`，覆盖双宽握手、年龄顺序、恢复、异常/MRET、full reuse、环形跨界和迟到完成拒绝 |
 | 2026-07-30 | ROB 影子接入 | 整核增加 tag 传播、WB 期望记分板和 ROB 退休逐字段断言；Spike/CSR/RV32UI/性能回归通过 |
 | 2026-07-31 | ROB→GPR 与验证平台重构 | ROB accepted retirement 接管 GPR；统一 manifest/runner/executor/verdict/stats/result，CSR 改为退休签名终止 |
+| 2026-07-31 | 官方 v2 测试迁移 | v2 输入和生成脚本迁入 `coe/test_dataset`；core diff/board trace 统一读取 `irom-v2/dram-v2/v2.elf` |
+| 2026-07-31 | myCPU 顶层封装 | DPI、退休影子检查和性能统计迁入独立monitor；early-dcache仅结构迁移，验证协议、marker和判定不变 |
+| 2026-07-31 | minstret 双宽退休计数 | smoke/full 增加csr_retire_counter门禁；验证0/1/2计数、显式写优先和RV32跨半部进位 |
+| 2026-07-31 | LSU早期探测与Yosys闭环 | 新增early candidate/blocked/hit归因及可重复综合入口；full更新为76/76，报告固定覆盖不累积 |

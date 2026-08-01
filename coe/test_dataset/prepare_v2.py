@@ -8,13 +8,13 @@
 #   3. 供 Spike difftest 加载的 v2.elf
 #
 # 默认输入：
-#   coe/withMext_fixed/irom-v2.coe
-#   coe/withMext_fixed/dram.coe
+#   coe/test_dataset/irom-v2.coe
+#   coe/test_dataset/dram-v2.coe
 #
 # 默认输出：
-#   coe/withMext_fixed/irom-v2.hex
-#   coe/withMext_fixed/dram.hex
-#   coe/withMext_fixed/v2.elf
+#   coe/test_dataset/irom-v2.hex
+#   coe/test_dataset/dram-v2.hex
+#   coe/test_dataset/v2.elf
 # ==============================================================================
 
 from pathlib import Path
@@ -90,7 +90,7 @@ def build_elf(out_dir: Path, irom_bin: Path, dram_bin: Path, out_elf: Path):
         '.incbin "irom-v2.bin"\n'
         '\n'
         '.section .data, "aw", @progbits\n'
-        '.incbin "dram.bin"\n',
+        '.incbin "dram-v2.bin"\n',
         encoding="utf-8"
     )
 
@@ -128,13 +128,13 @@ def main():
     out_dir = Path(__file__).resolve().parent
 
     irom_coe = out_dir / "irom-v2.coe"
-    dram_coe = out_dir / "dram.coe"
+    dram_coe = out_dir / "dram-v2.coe"
 
     irom_hex = out_dir / "irom-v2.hex"
-    dram_hex = out_dir / "dram.hex"
+    dram_hex = out_dir / "dram-v2.hex"
 
     irom_bin = out_dir / "irom-v2.bin"
-    dram_bin = out_dir / "dram.bin"
+    dram_bin = out_dir / "dram-v2.bin"
 
     out_elf = out_dir / "v2.elf"
 

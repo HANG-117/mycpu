@@ -25,6 +25,205 @@
 
 ---
 
+## 2026-07-31：LSU 早期探测前递与 Yosys 实现成本闭环
+
+### 目的
+
+以 IPS 为第一目标，先减少顺序流水中 load-use 等待，再安装开源综合工具检查
+新增前递逻辑的 FPGA 实现成本；每次只保留同时通过 Spike、固定性能集和综合
+A/B 的方案。
+
+### 主要修改
+
+- `id_ex_reg.sv` 在 WB 同拍改写 load 基址寄存器时，不再简单作废预计算地址，
+  而是用 `wb_wdata + imm` 修正；
+- `cpu_early_dcache_ctrl.sv` 允许从 EX2 fast bypass、EX/MEM bypass 和 WB 取得
+  已就绪的最新基址，未就绪生产者仍阻止 L0 probe；修正后的 probe 地址同时
+  送给 EX1 的 store overlay，避免探测地址与覆盖地址不一致；
+- `cpu_verification_monitor.sv` 与 `sim_main.cpp` 新增 `early_candidate`、
+  `early_blocked`、`early_hit` 计数，用实际事件解释周期变化；
+- 安装 Yosys 0.67 与 sv2v 0.0.13，新增 `make yosys_core` 和可参数化的
+  `make yosys_module YOSYS_TOP=<module>`；报告固定覆盖写入
+  `fpga_build/reports/`，不保留无界历史；
+- Homebrew 首次安装后的自动清理移除了 RISC-V GCC 动态依赖；已恢复
+  `gmp/isl/libmpc/mpfr`，并关闭后续安装清理后用真实 RV32 编译探针复验；
+- `ex1_stage.sv` 的文件调试块补齐 `SYNTHESIS` 隔离；
+- 根据综合结果，把三个地址加法器改成“两级结构”：EX2 保留独立直接加法器，
+  EX/MEM 与 WB 共享第二个加法器。
+
+### 性能 A/B
+
+相同五项镜像、相同 Spike 配置，退休指令均为 79206：
+
+| 项目 | 修改前 | 修改后 | 变化 |
+|---|---:|---:|---:|
+| 总周期 | 94918 | 88221 | -6697（-7.056%） |
+| weighted IPC | 0.834468 | 0.897813 | +7.591% |
+| sort 周期 | 78422 | 72519 | -7.527% |
+| linkedlist 周期 | 5938 | 5324 | -10.340% |
+| divtest 周期 | 2232 | 2071 | -7.213% |
+| sort load-wait | 6064 | 1961 | -67.662% |
+
+最终两级加法器重构前后仿真周期完全相同，仍为 88221；它改善的是实现成本，
+不把面积变化冒充为 IPC 收益。
+
+### 综合 A/B 与否决记录
+
+- `cpu_early_dcache_ctrl` OOC：180 → 128 estimated LCs，CARRY4 24 → 16；
+- 全核 Xilinx-7 扁平映射：7937 → 7685 estimated LCs（-3.18%），
+  cells 18123 → 17537（-3.23%）；
+- 否决 128 项 L0：总周期仅减少 0.11%，不足以证明额外 RAM/索引风险合理；
+- 否决“所有来源共享一个加法器”：OOC 虽缩小，但全核增至 7986 LCs；
+- 删除 Yosys 映射后失真的 `ltp` 输出：它把寄存器反馈识别成大量环路并生成
+  约 49 MB 无效报告。当前 Yosys 结论只用于逻辑规模和映射趋势，不能代替
+  Vivado post-route WNS/Fmax。
+
+### 验证结果
+
+- `make sim`：通过；
+- `make perf_baseline`：5/5，88221 cycles、79206 commits、IPC 0.897813；
+- `make regression`：76/76；
+- `make yosys_core`：通过，最终 7685 estimated LCs；
+- `make yosys_module YOSYS_TOP=cpu_early_dcache_ctrl`：通过；
+- `riscv64-unknown-elf-gcc -march=rv32im_zicsr -mabi=ilp32` 编译探针：通过，
+  输出32位RISC-V ELF；
+- 未运行官方 v2 长测或 Vivado place/route；`make test_dcache` 仍受本机缺少
+  Icarus Verilog 限制，完整集成 memstress/load/store 已由 full regression 覆盖。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、高性能流程、ADR、
+  性能日志、乱序路线和 `agent.md` 已同步。
+
+---
+
+## 2026-07-31：minstret 迁移到双宽架构退休计数
+
+### 目的
+
+消除 `minstret` 每拍只接收旧 WB 单比特 `commit_i` 的限制，使计数器按 ROB
+实际接受的架构退休条数增加，并为未来同周期双退休建立可验证接口。
+
+### 主要修改
+
+- `cpu_retire_ctrl.sv` 新增两位 `retire_count_o`：普通指令来自 ROB accepted
+  retirement，异常项不计数；MRET 和旧 IRQ 边界当前指令在 terminal retirement
+  完整迁移前使用显式过渡桥接；
+- `cpu_privileged_ctrl.sv` 与 `csr_file.sv` 将单比特 `commit_i` 改为两位
+  `retire_count_i`，`minstret` 每拍可增加 0、1 或 2；
+- 新增 `tb_csr_retire_counter.sv` 和 `make test_csr_retire_counter`，覆盖单退休、
+  双退休、零退休、显式写优先以及 RV32 低半部向高半部进位；
+- smoke/full manifest 增加 `csr_retire_counter` 门禁。
+
+### 规范依据与边界
+
+- RISC-V 特权规范定义：同步异常指令不退休，因此不增加 `minstret`；xRET
+  会退休，因此必须计数；
+- 本轮只迁移退休计数，CSR 写、trap/interrupt 控制和外部 DPI 仍未迁到 ROB
+  head。MRET/IRQ 计数桥接必须随 terminal retirement 迁移一并删除。
+
+### 验证结果
+
+- `make test_csr_retire_counter`：通过；
+- `make ooo_smoke`：8/8；
+- `make run_csr`：11/11（13 个编排步骤）；
+- `make run_rv32ui`：40/40（41 个编排步骤）；
+- `make sim`：通过，无新增 implicit signal 告警；
+- 未运行完整 v2 长测、完整 full regression、FPGA 综合或时序。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、
+  `CPU_DESIGN_DECISIONS.md`、`ooo_dual_issue_plan.md` 和 `agent.md` 已同步。
+
+---
+
+## 2026-07-31：myCPU 顶层控制逻辑模块化封装
+
+### 目的
+
+减少 `myCPU.sv` 中交错的ROB、CSR/trap、重定向和仿真监视逻辑，让顶层只
+描述流水级连接与子系统边界，同时保持周期、接口和架构行为不变。
+
+### 主要修改
+
+- 新增 `cpu_retire_ctrl.sv`：封装ROB分配、WB完成、分支恢复、两槽GPR退休
+  写口、IRQ临时桥接、旧WB对外退休适配和Verilator影子断言；
+- 新增 `cpu_privileged_ctrl.sv`：封装CSR读旁路、`csr_file`、`trap_ctrl`、
+  interrupt采样和younger memory kill；
+- 新增 `cpu_redirect_ctrl.sv`：封装trap/mret、后端mispredict和前端L1修正的
+  优先级，以及IF/ID预测元数据覆盖；
+- 新增 `cpu_verification_monitor.sv`：封装DPI退休、branch/stall/cache/load
+  统计与trap期间外部副作用断言；
+- 新增 `cpu_early_dcache_ctrl.sv`：封装早期load探测安全判定及局部store覆盖
+  状态，保持原有物理局部性约束；
+- `myCPU.sv` 从1342行收敛到805行，顶层不再包含`always_comb/always_ff`，
+  流水级实例和相邻握手仍留在顶层；
+- 封装不改变当前“ROB只接管普通GPR，CSR/trap/store/MMIO仍在旧边界”的
+  过渡架构。
+
+### 验证结果
+
+- `make sim`：通过；仅保留原有timescale、IROM索引宽度等告警；
+- `make ooo_smoke`：7/7通过；
+- `make run_csr`：13个编排步骤全部通过，11项CSR/trap/interrupt测试通过；
+- `make run_rv32ui`：40/40通过；
+- 初次封装遗漏导出L1 `front_flush`，`pipeline`在分支循环中出现PC分歧；补充
+  `bp_l1_redirect_valid_o` 后重新构建及上述回归全部通过。
+
+### 未解决问题
+
+- 本轮是结构重构，没有把CSR/trap/store/MMIO迁移到ROB退休；
+- 没有运行完整v2长测、FPGA综合或时序；
+- 三写口IRQ桥接和旧WB对外退休适配仍是后续阶段C需要消除的过渡路径。
+
+### 架构文档同步
+
+- `SOC_ARCHITECTURE.md` 已记录五个新子系统边界；
+- `VERIFICATION_ARCHITECTURE.md` 已把DPI发送端改为独立monitor；
+- `CPU_DESIGN_DECISIONS.md` 新增顶层模块边界决策，`agent.md` 同步交接状态。
+
+---
+
+## 2026-07-31：官方 v2 测试迁入 test_dataset 并修正 core diff 输入
+
+### 目的
+
+修复 `run_core_diff` 误用另一套 `coe/test_dataset/irom.coe` 镜像的问题，
+让 core diff、board trace 和两个 `run_v2_*` 入口统一使用官方 irom-v2。
+
+### 主要修改
+
+- 将 `coe/withMext_fixed/` 中的官方 v2 输入、生成脚本和已有镜像移动到
+  `coe/test_dataset/`，保持 `irom-v2.*`、`dram-v2.*`、`v2.*` 的明确命名；
+- `prepare_v2.py` 改为在新目录读取 `irom-v2.coe`、`dram-v2.coe`，并生成
+  对应的 BIN/HEX 与 `v2.elf`；
+- Makefile 的 `DATASET_*` 变量和 `prepare_dataset` 全部切换到这套 v2 文件；
+- `clean_dataset/clean_v2` 同步清理新位置的 v2 生成文件；
+- 旧的 `irom.coe/dram.coe` 输入暂时保留在 `coe/test_dataset/`，但不再被
+  `run_core_diff`、`run_dataset` 或 `run_v2_*` 使用。
+
+### 验证结果
+
+- `make prepare_dataset`：通过，生成 2216-word IROM、14-word DRAM 和
+  `coe/test_dataset/v2.elf`；
+- `make run_core_diff DATASET_MAX_CYCLES=10000 DATASET_PROGRESS_INTERVAL=5000
+  DATASET_HISTORY_SIZE=30`：运行至周期上限，7345 条退休均与 Spike 一致，
+  未再出现原错误镜像在 `0x80003058` 触发的 XPERM4/illegal trap 分歧；
+- 本次短测只证明输入迁移和前 10000 周期差分正确，不等价于官方 v2 完整通过。
+
+### 未解决问题
+
+- 尚未重新运行完整 v2 core diff 和耗时约十亿周期的 board trace；
+- 旧通用 `irom.coe/dram.coe` 仍保留，后续确认无引用后可单独归档或删除。
+
+### 架构文档同步
+
+- CPU/SoC RTL 架构无变化；`SOC_ARCHITECTURE.md` 已记录无架构变化；
+- `VERIFICATION_ARCHITECTURE.md` 已记录 v2 输入的唯一位置、文件名和短测证据。
+
+---
+
 ## 2026-07-30：乱序双发射验证基线与 CPU 退休接口
 
 ### 目的

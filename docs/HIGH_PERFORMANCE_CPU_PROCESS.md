@@ -201,6 +201,13 @@ Fmax 与验证复杂度可接受。
 
 没有综合数据时必须标注“PPA 尚未验证”。
 
+本项目当前采用两级实现门禁：
+
+- Yosys + sv2v：每轮快速检查 Xilinx-7 逻辑规模、RAM/DSP/carry 推断和同脚本
+  A/B；报告固定覆盖，不把映射后失真的 `ltp` 当作真实时序；
+- Vivado：以目标器件、XDC 和实现策略完成 post-route WNS/Fmax、LUT/FF/BRAM/
+  DSP 及功耗签核。Yosys 通过不能替代这一层。
+
 ### P9：接受、回退和记录
 
 接受要求：
@@ -265,16 +272,23 @@ Fmax 与验证复杂度可接受。
 - 接入过程暴露并修复了 15→1 环形恢复距离位宽错误，也明确了分支恢复积压
   后 ROB 即使单发射也可能同拍接受两项；
 - ROB accepted retirement 已接管普通 GPR lane0/lane1 写口，IRQ 暂用第三
-  写口桥接；性能基线保持 94918 cycles / 79206 commits；
+  写口桥接；
+- `minstret` 普通路径已改为消费 ROB accepted retirement 的0/1/2条计数，
+  并用独立单测覆盖双退休和RV32跨半部进位；MRET/IRQ计数仍有过渡桥接；
 - 验证平台已统一 manifest、prepare、runner、verdict、stats 和 current
-  result，full profile 75/75。
+  result，full profile 76/76；
+- LSU早期L0 probe已接入EX2/EXMEM/WB的已就绪基址前递，五项基线更新为
+  88221 cycles / 79206 commits / weighted IPC 0.897813；相对旧基线周期减少
+  7.056%，真实IPS仍取决于Vivado Fmax；
+- 已配置Yosys 0.67 + sv2v 0.0.13。早期地址加法采用EX2独立、EXMEM/WB共享
+  的两级结构，全核Xilinx-7 estimated LCs 7937→7685；Vivado时序待签核。
 
 下一结构里程碑：
 
-用户已要求本轮验证平台收敛后停止，不自动开始下一项 CPU 修改。未来恢复时：
+长期乱序双发射目标已恢复推进，下一阶段按以下顺序执行：
 
 1. CSR、同步异常、MRET 和中断分开迁移，补 terminal retirement 整核测试；
 2. store/MMIO 继续保守，单独证明未退休指令没有外部副作用；
 3. 对外 `retire_bundle_t` 切到 ROB，并完成第一次真实双退休 Spike 差分；
-4. 综合检查三写口过渡寄存器堆的 Fmax/PPA；
+4. 用Yosys先筛查三写口过渡寄存器堆资源，再用Vivado签核Fmax/PPA；
 5. 双退休稳定后再开始 RAT/PRF。

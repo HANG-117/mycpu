@@ -62,11 +62,13 @@ module ex1_stage(
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
+`ifndef SYNTHESIS
     integer mul_debug_fd;
 
     initial begin
         mul_debug_fd = $fopen("mul_debug.log", "w");
     end
+`endif
 
     // A consumer may enter ID/EX speculatively behind an EX2 load.  Once the
     // load's hit bit is registered in EX/MEM, a hit forwards immediately; a
@@ -265,6 +267,7 @@ module ex1_stage(
             ex_rs2_val = wb_wdata_i;
     end
 
+`ifndef SYNTHESIS
     // Simulation-only observability for the failing CoreMark MUL path.
     // This block has no assignments, so it cannot affect RTL behavior.
     always @(*) begin
@@ -278,6 +281,7 @@ module ex1_stage(
                      fwd_ex2_valid_i, fwd_ex_mem_valid_i, fwd_mem_wb_valid_i);
         end
     end
+`endif
 
     // ============================================================
     // ALU operand prepare
