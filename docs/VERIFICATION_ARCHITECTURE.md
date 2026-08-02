@@ -147,7 +147,8 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 |---|---|
 | `+no_difftest` | 不创建 Spike，输出 RTL_ONLY |
 | `+ecall_exit` | 普通测试按 a7=93、gp/a0 判定退出 |
-| `+v2_mode` / `+dataset_mode` | 启用官方长程序终点和稀疏进度 |
+| `+v2_mode` | 启用官方 v2 长程序，并只接受 `0x80000014/0x0000006f` 连续16次作为终点 |
+| `+dataset_mode` | 旧数据集兼容模式；保留历史终点候选和稀疏进度 |
 | `+dataset_patch_jal` | 仅官方数据集目标启用固定 PC JAL 替换；普通镜像不传 |
 | `+v2_flat_mmio` | 启用 0x80200000–0x80200fff shadow RAM |
 | `+no_wave` | 禁止波形 |
@@ -165,7 +166,8 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `+hex_file=...` | RTL IROM 初始化文件 |
 | `+dram_file=...` | RTL DRAM 初始化文件 |
 
-`+dataset_flat_mmio` 目前仍作为 `+v2_flat_mmio` 的兼容别名。
+旧 `+dataset_flat_mmio` 不再启用 shadow RAM，避免历史脚本误把 board trace 或
+综合语义切成平坦内存；核心差分必须显式传 `+v2_flat_mmio`。
 
 ## 8. PASS/FAIL 规则
 
@@ -225,15 +227,21 @@ Spike 没有 LED/SEG/CNT 模型，因此：
 - 使用 `+v2_flat_mmio`；
 - 0x8020_0000–0x8020_0fff 成为 shadow RAM；
 - 不允许触发真实 LED/SEG/CNT 副作用；
+- 启动打印 `[V2-MMIO] Flat shadow enabled ...`；
 - trace 使用 `[BRIDGE-WR-SHADOW]`。
 
 ### Board trace
 
 - 使用 `+no_difftest`；
 - 不启用 flat shadow；
+- 启动打印 `[V2-MMIO] Flat shadow disabled, using real board MMIO`；
 - 使用真实 LED/SEG/CNT/SW/KEY；
 - trace 明确使用 `*-REAL`；
 - 进度和历史显示 `RTL_ONLY`，不显示伪造 Spike PC。
+
+两个官方 v2 模式都只在 `PC=0x80000014`、`INST=0x0000006f` 连续出现16次后
+输出 `[V2 REACHED FINAL IDLE LOOP]` 并正常退出；summary 同时兼容旧
+`[DATASET REACHED FINAL IDLE LOOP]` 日志。
 
 该模式验证真实外设行为，但没有参考模型自动证明每个 MMIO 值正确；summary 和最终板级结果仍需检查。
 
@@ -450,3 +458,5 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-08-02 | 单项非阻塞Load完成槽 | `tb_mem_stage_dcache`增加miss detach、年轻ALU越过和旧tag返回门禁；性能5/5、full 79/79。报告仍覆盖写current，失败Store-buffer原型未进入活动验证架构；本阶段未重跑v2长测 |
 | 2026-08-02 | pending Load存活查询与迟到响应丢弃 | `tb_rob`增加分支恢复/终止退休live-tag门禁，`tb_mem_stage_dcache`增加killed response drop；性能5/5为94314/79206/0.839812，full 79/79；报告结构与有界生命周期无变化 |
 | 2026-08-02 | miss detach收益门禁与v2 A/B | `tb_mem_stage_dcache`强制enable继续覆盖detach协议；整机仅在EX2有年轻非Load时detach。短性能5/5为94300/79206/0.839936，full 79/79；v2 Spike PASS为472692801/380344568/0.804634。refill按line放宽L0实验使linkedlist FAIL并已回退 |
+| 2026-08-02 | v2硬约束审计 | `+v2_mode`与旧dataset兼容模式分离，官方v2终点收紧为唯一PC/指令；统一`[V2-MMIO]`、`[V2 REACHED...]`与RTL_ONLY输出。参数单测及全核lint通过，完整Spike构建因本机缺少`riscv/mmu.h`未执行 |
+| 2026-08-02 | 乱序单发射 checkpoint 00 | 新增逐步骤实施日志和绿色checkpoint规则；现有测试判定、报告目录与退休差分协议无变化，Spike构建缺口继续显式保留 |

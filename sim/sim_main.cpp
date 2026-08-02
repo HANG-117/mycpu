@@ -47,6 +47,7 @@ static size_t difftest_context_count = 0;
 //   - 每隔 progress_interval 个周期打印一条进度
 //   - 不匹配时打印最近 history_size 条提交记录
 static bool dataset_mode = false;
+static bool v2_mode = false;
 static bool no_wave = false;
 static bool wave_requested = false;
 static bool vcd_enabled = false;
@@ -59,24 +60,29 @@ static bool detailed_commit_trace = false;
 // 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
 static bool dataset_flat_mmio = false;
 
-// Dataset final idle-loop candidates:
-//   - official irom-v2 commonly ends at 0x80000014: 0x0000006f
+// Long-program final idle-loop candidates:
+//   - official irom-v2 must end at 0x80000014: 0x0000006f
 //   - src2/test_dataset image currently ends at 0x80000010: 0x0000006f
 //   - coe/test_dataset image currently ends at 0x80000018: 0x0000006f
-// Require the same self-loop to be observed continuously before stopping.
+// +v2_mode accepts only the official address. Legacy +dataset_mode keeps the
+// historical candidates. Both require one self-loop continuously 16 times.
 static bool     dataset_finish_requested = false;
 static uint32_t dataset_final_idle_seen  = 0;
 static uint32_t dataset_final_idle_pc_seen = 0;
 
 static constexpr uint32_t DATASET_FINAL_IDLE_INST         = 0x0000006fu;
 static constexpr uint32_t DATASET_FINAL_IDLE_STABLE_COUNT = 16u;
-static constexpr uint32_t DATASET_FINAL_IDLE_PC_OLD       = 0x80000014u;
+static constexpr uint32_t V2_FINAL_IDLE_PC                = 0x80000014u;
 static constexpr uint32_t DATASET_FINAL_IDLE_PC_SRC2      = 0x80000010u;
 static constexpr uint32_t DATASET_FINAL_IDLE_PC_COE       = 0x80000018u;
 
 static bool is_dataset_final_idle_pc(uint32_t pc)
 {
-    return (pc == DATASET_FINAL_IDLE_PC_OLD) ||
+    if (v2_mode) {
+        return pc == V2_FINAL_IDLE_PC;
+    }
+
+    return (pc == V2_FINAL_IDLE_PC) ||
            (pc == DATASET_FINAL_IDLE_PC_SRC2) ||
            (pc == DATASET_FINAL_IDLE_PC_COE);
 }
@@ -456,7 +462,7 @@ static void print_history()
             std::cerr << " | RTL_WRITE x" << std::dec << rec.waddr
                       << "=" << hex32(rec.rtl_wdata);
 
-            if (rec.spike_wdata_valid) {
+            if (!no_difftest && rec.spike_wdata_valid) {
                 std::cerr << " SPIKE_x" << std::dec << rec.waddr
                           << "=" << hex32(rec.spike_wdata);
             }
@@ -575,7 +581,8 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
         dataset_final_idle_seen++;
 
         if (dataset_final_idle_seen == 1) {
-            std::cout << "[DATASET] Final idle loop observed first time at cycle="
+            std::cout << (v2_mode ? "[V2]" : "[DATASET]")
+                      << " Final idle loop observed first time at cycle="
                       << std::dec << rec.cycle
                       << ", commit=" << rec.commit_id
                       << ", PC=" << hex32(rec.rtl_pc)
@@ -584,17 +591,20 @@ static void check_dataset_final_idle_loop(const CommitRecord& rec)
 
         if (dataset_final_idle_seen >= DATASET_FINAL_IDLE_STABLE_COUNT) {
             std::cout << "\n======================================\n";
-            std::cout << "[DATASET REACHED FINAL IDLE LOOP]\n";
+            std::cout << (v2_mode ? "[V2 REACHED FINAL IDLE LOOP]\n"
+                                  : "[DATASET REACHED FINAL IDLE LOOP]\n");
             std::cout << "PC=" << hex32(rec.rtl_pc)
                       << " INST=" << hex32(rec.rtl_inst) << "\n";
-            std::cout << "accepted_final_idle_pcs="
-                      << hex32(DATASET_FINAL_IDLE_PC_SRC2) << ","
-                      << hex32(DATASET_FINAL_IDLE_PC_OLD) << ","
-                      << hex32(DATASET_FINAL_IDLE_PC_COE) << "\n";
+            if (!v2_mode) {
+                std::cout << "accepted_final_idle_pcs="
+                          << hex32(DATASET_FINAL_IDLE_PC_SRC2) << ","
+                          << hex32(V2_FINAL_IDLE_PC) << ","
+                          << hex32(DATASET_FINAL_IDLE_PC_COE) << "\n";
+            }
             std::cout << "stable_count=" << std::dec << dataset_final_idle_seen << "\n";
             std::cout << "cycle=" << rec.cycle << "\n";
             std::cout << "commit_count=" << rec.commit_id << "\n";
-            std::cout << "dataset_flat_mmio="
+            std::cout << (v2_mode ? "v2_flat_mmio=" : "dataset_flat_mmio=")
                       << (dataset_flat_mmio ? "enabled" : "disabled") << "\n";
             std::cout << "======================================\n";
 
@@ -1021,6 +1031,7 @@ int main(int argc, char** argv)
     ecall_exit = sim_config.ecall_exit;
     difftest_context_count = sim_config.difftest_context_count;
     dataset_mode = sim_config.dataset_mode;
+    v2_mode = sim_config.v2_mode;
     dataset_flat_mmio = sim_config.dataset_flat_mmio;
     no_wave = sim_config.no_wave;
     wave_requested = sim_config.wave_requested;
@@ -1039,7 +1050,7 @@ int main(int argc, char** argv)
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
                   << "[+no_difftest] [+ecall_exit] [+difftest_context=N] "
-                  << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
+                  << "[+dataset_mode|+v2_mode] [+v2_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;
@@ -1072,11 +1083,13 @@ int main(int argc, char** argv)
     }
 
     if (dataset_mode) {
-        std::cout << "[DATASET] Long official test mode enabled\n";
-        std::cout << "[DATASET] dataset_flat_mmio="
+        const char* mode_prefix = v2_mode ? "[V2]" : "[DATASET]";
+        std::cout << mode_prefix << " Long official test mode enabled\n";
+        std::cout << mode_prefix << " "
+                  << (v2_mode ? "v2_flat_mmio=" : "dataset_flat_mmio=")
                   << (dataset_flat_mmio ? "enabled" : "disabled")
                   << "  (enabled=core_diff, disabled=dataset/real-MMIO)\n";
-        std::cout << "[DATASET] max_cycles=" << std::dec << max_cycles
+        std::cout << mode_prefix << " max_cycles=" << std::dec << max_cycles
                   << ", progress_interval=" << progress_interval
                   << ", history_size=" << history_size << "\n";
     }
@@ -1197,7 +1210,9 @@ int main(int argc, char** argv)
               << commit_count << std::endl;
 
     if (dataset_finish_requested) {
-        std::cout << "[SIM] Stopped because official dataset final idle loop was reached.\n";
+        std::cout << (v2_mode
+                          ? "[SIM] Stopped because official v2 final idle loop was reached.\n"
+                          : "[SIM] Stopped because official dataset final idle loop was reached.\n");
     }
 
     if (ticks >= max_cycles) {

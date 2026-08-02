@@ -5,8 +5,8 @@
 // 说明：
 //   - 0x8020_xxxx 是板级 MMIO 区：SW/KEY/SEG/LED/CNT。
 //   - Spike 没有这些外设模型，会把这段地址当作普通内存。
-//   - Verilator +dataset_flat_mmio 会启用 0x8020_0000~0x8020_0fff
-//     影子 RAM，用于核心差分模式。
+//   - Verilator +v2_flat_mmio 会启用 0x8020_0000~0x8020_0fff 影子 RAM，
+//     用于核心差分模式；其他模式一律使用真实板级 MMIO。
 //   - 普通数据集板级轨迹和 FPGA 综合/上板都使用真实 MMIO。
 //////////////////////////////////////////////////////////////////////////////////
 
@@ -89,19 +89,16 @@ module perip_bridge(
     integer dataset_init_i;
 
     initial begin
-        // v2_flat_mmio is the canonical switch.  dataset_flat_mmio remains an
-        // input-compatible alias for reports/scripts created on this branch.
-        dataset_flat_mmio_en = $test$plusargs("v2_flat_mmio") ||
-                               $test$plusargs("dataset_flat_mmio");
+        dataset_flat_mmio_en = $test$plusargs("v2_flat_mmio");
 
         for (dataset_init_i = 0; dataset_init_i < 1024; dataset_init_i = dataset_init_i + 1) begin
             dataset_flat_mmio_mem[dataset_init_i] = 32'd0;
         end
 
         if (dataset_flat_mmio_en) begin
-            $display("[DATASET-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
+            $display("[V2-MMIO] Flat shadow enabled for 0x80200000..0x80200fff");
         end else begin
-            $display("[DATASET-MMIO] Flat shadow disabled, using real board MMIO");
+            $display("[V2-MMIO] Flat shadow disabled, using real board MMIO");
         end
     end
 

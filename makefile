@@ -380,7 +380,6 @@ run_core_diff: sim prepare_dataset
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
 		+dataset_patch_jal \
-		+dataset_flat_mmio \
 		+v2_mode \
 		+v2_flat_mmio \
 		+quiet_commit \
@@ -408,7 +407,7 @@ run_core_diff: sim prepare_dataset
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "V2 REACHED FINAL IDLE LOOP|DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : PASSED"; \
 			echo "Reason            : official dataset reached final idle loop without mismatch"; \
 		elif grep -q -E "Difftest Error|Mismatch|mismatch|FAILED|TEST FAILED" "$$LOG"; then \
@@ -501,7 +500,7 @@ run_dataset: sim prepare_dataset
 		echo "Log file          : $$LOG"; \
 		echo ""; \
 		echo "-------------------- Result ------------------------"; \
-		if grep -q -E "DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
+		if grep -q -E "V2 REACHED FINAL IDLE LOOP|DATASET REACHED FINAL IDLE LOOP|TEST PASSED" "$$LOG"; then \
 			echo "RESULT            : REACHED FINAL IDLE LOOP"; \
 			echo "Reason            : official dataset reached its final self-loop in real-MMIO simulation"; \
 		elif grep -q -E "Max cycles reached|max_cycles|MAX CYCLES" "$$LOG"; then \

@@ -1391,3 +1391,47 @@ MMIO和精确退休正确。
 - 当前活动版本正确且优于无条件detach，但尚未恢复原v2性能，更未达到IPC 0.9；
 - 下一阶段等待窗口必须让多条年轻ready指令真正越过阻塞项，并优先解决单完成口
   仲裁与L0/refill一致性，v2长测正式升级为性能A/B必跑项。
+
+## 2026-08-02：v2硬约束与当前发射状态审计
+
+### 修改与结论
+
+- `SimConfig`单独记录显式`+v2_mode`；该模式只接受
+  `PC=0x80000014/INST=0x0000006f`连续16次，旧`+dataset_mode`仍保留历史兼容；
+- shadow RAM仅由Verilator下的`+v2_flat_mmio`启用；移除
+  `+dataset_flat_mmio`的启用能力和Makefile传参，防止旧别名绕过板级MMIO硬约束；
+- v2终点、外设桥启动信息和Makefile summary统一识别`[V2 ...]`标记；
+  `print_history`在RTL-only模式显式禁止Spike写回字段；
+- 审计活动RTL确认：当前为单dispatch、每拍最多单选择发射，含一个
+  blocked-token槽，可让一条年轻ready简单ALU越过未就绪老token。这是有限乱序
+  过渡机制，不是具备RAT/PRF/通用IQ/LSQ的完整乱序单发射。
+
+### 验证与遗留
+
+- `sim_config.cpp + sim_config_test.cpp`以`-Wall -Wextra -Werror`编译运行：PASS；
+- Verilator全核`--lint-only`：PASS；保留既有TIMESCALEMOD与IROM端口位宽告警；
+- `make -B sim`：未完成，本机MSYS2环境缺少`/usr/local/include/riscv/mmu.h`，
+  因此没有生成可运行Spike仿真器，也没有重跑full或官方v2长测；
+- CPU/SoC数据通路本轮无修改；当前单项blocked-token槽还缺独立定向测试及可信
+  A/B证据，后续必须先补门禁，再扩展RAT/PRF、多项IQ与独立LSQ。
+
+## 2026-08-02：乱序单发射正式实施——checkpoint 00 基线封存
+
+### 操作
+
+- 对照 RSD、RIDECORE 和 BOOM 确定小步接入顺序，新增
+  `docs/OOO_IMPLEMENTATION_JOURNAL.md` 记录每步目标、命令、实际结果、风险和
+  checkpoint；外部项目仅用于职责划分和不变量参考，不移植其多发射 RTL；
+- 发现并用 `git rebase --quit` 清除了 2026-07-27 遗留、且目标分支与当前 HEAD
+  不一致的 rebase 元数据；操作前后 HEAD 和工作区文件集合不变；
+- 从 `33c5a0d` 建立本地 `ooo-single-issue` 分支，后续绿色门禁以独立提交封存，
+  不自动推送远端。
+
+### 验证和遗留
+
+- `make test_sim_config`：PASS；全核 Verilator lint：PASS，仅有既有 timescale/
+  IROM 位宽告警；限定变更文件的 `git diff --check`：退出码 0；
+- 本步骤仅建立流程与存档边界，CPU/SoC 和验证判定架构无变化；
+- 完整 Spike 构建仍受本机缺少 `/usr/local/include/riscv/mmu.h` 阻塞，进入活动
+  rename 数据通路前必须恢复该门禁；本地存档标签为
+  `checkpoint-00-v2-baseline`。

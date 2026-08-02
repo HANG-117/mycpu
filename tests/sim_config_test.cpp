@@ -110,7 +110,9 @@ void test_complete_argument_set()
     expect(config.signature_exit_enabled(),
            "enable signature exit when both values exist");
     expect(config.dataset_mode, "parse +dataset_mode");
-    expect(config.dataset_flat_mmio, "parse +dataset_flat_mmio");
+    expect(!config.v2_mode, "+dataset_mode does not select strict v2 finish");
+    expect(!config.dataset_flat_mmio,
+           "legacy +dataset_flat_mmio does not enable v2 shadow RAM");
     expect(config.wave_requested, "parse +wave");
     expect(config.vcd_enabled(), "enable requested VCD");
     expect(config.detailed_commit_trace, "parse +trace");
@@ -136,6 +138,7 @@ void test_v2_aliases_and_wave_override()
     });
 
     expect(config.dataset_mode, "parse +v2_mode alias");
+    expect(config.v2_mode, "record explicit +v2_mode");
     expect(config.dataset_flat_mmio, "parse +v2_flat_mmio alias");
     expect(config.wave_requested, "parse +vcd alias");
     expect(config.no_wave, "parse +no_wave");

@@ -3,9 +3,11 @@
 ## 1. 文档范围
 
 本文描述仓库当前 RTL 的实际结构，不把乱序单发射路线图中的未实现模块写成现状。
-当前 CPU 是 RV32IM_Zicsr 六级、双取指、双槽译码观察/单 dispatch/单发射、
-顺序发射内核。它已经允许 cacheable load 按 ROB 年龄对更老 store 做地址/字节
-消歧和完整覆盖转发，但尚无 RAT/PRF、IQ、LSQ 或通用乱序执行。
+当前 CPU 是 RV32IM_Zicsr 六级、双取指、双槽译码观察/单 dispatch/单选择发射
+的过渡内核。主路径仍按序，但活动 RTL 已有一个 blocked-token 槽：最老指令因
+源未就绪阻塞时，可以暂存该 token，并让一条已就绪的年轻简单 ALU 指令从直接
+路径先发射。因此它已有非常有限的乱序旁路，但尚无 RAT/PRF、通用 IQ、LSQ 或
+可扩展的乱序执行，不能称为完整乱序单发射核。
 GPR、CSR、trap/MRET/interrupt、`minstret` 和对外退休事件已经由 ROB 年龄
 退休端提交；store/MMIO 由无异常 ROB head 通过带 tag 的 MEM sink 精确发出。
 `FENCE`/`FENCE.I` 当前作为合法 no-op 兼容，不具备 ICache 一致性语义。
@@ -106,8 +108,9 @@ instruction 和预测训练元数据，满队列对 PC 施加反压。
 - load/store 地址形成和对齐检查。
 
 长延迟单元通过 ready/valid 反压 EX2。当前所有构建已经接入 ROB 作为年龄
-顺序完成/提交容器，但仍没有保留站、物理寄存器、重命名或乱序发射队列；
-执行本身仍是单发射顺序流水，见 4.6。
+顺序完成/提交容器，并有一个只保存 blocked token 的最小发射槽；每拍仍最多
+选择一条指令。该槽不是通用保留站，当前仍没有物理寄存器、重命名、通用 IQ
+或独立 LSQ，见 4.6。
 
 ### 4.3 相关性与前递
 
@@ -131,6 +134,12 @@ ID/EX；未完成源不阻塞dispatch，而是在EX1按精确tag等待EX2、EX/M
 result port。ID/EX被下游阻塞时会粘住已返回值，因此producer随后退休也不会
 丢失结果。slot已恢复/复用而generation不匹配时禁止供值。引入重命名和IQ后，
 这套过渡tag将演进为物理寄存器ready/tag，而不是继续扩大架构rd比较网络。
+
+`cpu_blocked_issue_slot` 保存一个因源未就绪而从 ID/EX 溢出的老 token，按 ROB
+generation tag 监听单一 MEM/WB 完成广播。槽内老 token 未就绪期间，一条已
+就绪的年轻简单 ALU token 可以继续走直接路径；槽内 token 就绪后优先选择它。
+该机制只形成深度一、类别受限的乱序发射，不支持从多项窗口中 oldest-ready
+选择，也没有 load/store 投机、通用完成仲裁或重命名恢复。
 
 lane1 当前通过项目原有 `decoder` 的第二实例得到 rs1/rs2/rd、真实源使用位、
 ALU/load/store/branch/jump/M/CSR/SYSTEM/illegal 分类。`cpu_pair_decode` 比较
@@ -351,7 +360,7 @@ MEM -> DCache -> dram request/response -> perip_bridge
 | `0x8020_0040` | LED |
 | `0x8020_0050` | CNT |
 
-Verilator 的 `+v2_flat_mmio`/兼容别名 `+dataset_flat_mmio` 会把
+Verilator 的 `+v2_flat_mmio` 会把
 `[0x8020_0000, 0x8020_1000)` 替换为 shadow RAM。综合和真实板级模式不会启用该 RAM。
 
 ## 7. 外设桥
@@ -427,3 +436,5 @@ MMIO、CSR、store 和中断必须保持顺序、精确、不可投机地产生�
 | 2026-08-02 | 单项非阻塞Load完成槽 | MEM增加一个tagged pending-load槽：冷miss可脱离EX/MEM，年轻非访存token可先通过，旧Load随后按tag完成；refill期间禁止年轻L0快照。dispatch/issue仍按序单宽，尚无IQ/RAT/PRF/独立LSQ |
 | 2026-08-02 | pending Load存活查询与迟到响应丢弃 | ROB增加exact-generation live-tag查询，并纳入同拍分支恢复及终止退休；被杀pending槽保持tombstone直到匹配DCache响应被吞掉。SoC外部接口、地址和MMIO架构无变化 |
 | 2026-08-02 | 有收益工作感知的miss detach | pending槽只在EX2已有年轻非Load token时接收miss；无年轻工作时保留原直接等待路径。L0 refill安全门禁保持全局保守，SoC外部接口无变化 |
+| 2026-08-02 | v2硬约束与当前发射状态审计 | 本轮代码未改变CPU/SoC数据通路；文档补记活动RTL已有一项blocked-token有限乱序旁路，但仍非完整RAT/PRF/IQ/LSQ乱序核 |
+| 2026-08-02 | 乱序单发射 checkpoint 00 | 仅建立实施日志、工作分支与存档流程；CPU/SoC 数据通路和外部接口无架构变化 |

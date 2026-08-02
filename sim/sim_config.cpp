@@ -48,10 +48,12 @@ SimConfig parse_sim_config(int argc, char* const argv[])
                 arg.substr(std::string("+signature_pass=").size());
             config.signature_pass =
                 static_cast<uint32_t>(parse_u64(value));
-        } else if (arg == "+dataset_mode" || arg == "+v2_mode") {
+        } else if (arg == "+dataset_mode") {
             config.dataset_mode = true;
-        } else if (arg == "+dataset_flat_mmio" ||
-                   arg == "+v2_flat_mmio") {
+        } else if (arg == "+v2_mode") {
+            config.dataset_mode = true;
+            config.v2_mode = true;
+        } else if (arg == "+v2_flat_mmio") {
             config.dataset_flat_mmio = true;
         } else if (arg == "+no_wave") {
             config.no_wave = true;

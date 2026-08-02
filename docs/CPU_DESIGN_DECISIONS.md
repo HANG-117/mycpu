@@ -465,3 +465,20 @@
 - 否决：试图只阻塞“与refill相同16B line”的L0 probe时，linkedlist提前以
   1943 commits失败，证明L0哈希替换/同拍更新危险域尚未被该比较完整描述；已
   回退为refill期间全局禁止L0快照。
+
+## ADR-028：乱序单发射采用影子重命名和分阶段激活
+
+- 状态：已决定，RTL 尚未实现。
+- 参考：RSD 的 RenameLogic/ActiveList/Scheduler/LoadStoreUnit 用于划分职责；
+  RIDECORE 用于交叉检查 Verilog/FPGA 边界；BOOM 用于核对 rename、ROB、IQ、
+  LSU 和恢复不变量。MyCPU 不复制外部 RTL，也不继承其多发射宽度。
+- 决策：先为现有 blocked-token 槽补定向测试；随后建立 48 项 PRF、单端口
+  RAT/RRAT/free-list/busy table，并先以 shadow 模式检查映射守恒，不改变架构
+  结果。shadow 通过后才接通顺序 issue，再将单项槽替换为参数化 IQ。
+- IQ 起步深度为 4，选择规则为最老 ready 且端口兼容，每拍最多一项；深度保持
+  参数化，只有 occupancy/full 事件和 FPGA PPA 证据支持时才向目标 12 项扩展。
+- 恢复第一版不为每个分支复制整张 RAT/free-list；使用小 ROB 上的存活项扫描
+  重建投机映射，恢复期间暂停 rename。待正确性和性能证明扫描成为瓶颈后，再
+  比较分支 checkpoint。
+- 接受门禁：每个活动切换点必须通过模块定向、全核 lint、Spike/CSR/full/v2
+  同镜像回归；失败实验记录后不得进入绿色 checkpoint。
