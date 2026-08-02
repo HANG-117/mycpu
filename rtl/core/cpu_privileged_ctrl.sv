@@ -13,6 +13,18 @@ module cpu_privileged_ctrl (
     input  cpu_mem_pkg::mem_wb_ctrl_t     mem_wb_ctrl_i,
     input  logic                          wb_complete_valid_i,
     input  logic [1:0]                    retire_count_i,
+    input  logic                          retire_boundary_valid_i,
+    input  logic [31:0]                   retire_boundary_pc_i,
+    input  logic [31:0]                   retire_boundary_next_pc_i,
+    input  logic                          retire_boundary_exc_valid_i,
+    input  logic [31:0]                   retire_boundary_exc_cause_i,
+    input  logic [31:0]                   retire_boundary_exc_tval_i,
+    input  logic                          retire_boundary_mret_i,
+    input  logic                          csr_commit_valid_i,
+    input  logic [11:0]                   csr_commit_addr_i,
+    input  logic [31:0]                   csr_commit_wdata_i,
+    input  logic                          rob_csr_bypass_valid_i,
+    input  logic [31:0]                   rob_csr_bypass_value_i,
 
     input  logic                          irq_soft_i,
     input  logic                          irq_timer_i,
@@ -21,6 +33,7 @@ module cpu_privileged_ctrl (
     output logic [31:0]                   csr_rdata_o,
     output logic                          csr_illegal_o,
     output logic [1:0]                    current_priv_o,
+    output logic                          irq_pending_o,
     output logic                          trap_kill_younger_o,
     output logic                          trap_is_irq_o,
     output logic                          trap_redirect_valid_o,
@@ -56,13 +69,26 @@ module cpu_privileged_ctrl (
                      (mem_wb_data_i.csr_addr == ex1_ex2_data_i.csr_addr) &&
                      (ex1_ex2_data_i.csr_addr != CSR_SATP)) begin
             csr_rdata_o = mem_wb_data_i.csr_wdata;
+        end else if (ex1_ex2_valid_i && ex1_ex2_ctrl_i.csr &&
+                     rob_csr_bypass_valid_i &&
+                     (ex1_ex2_data_i.csr_addr != CSR_SATP)) begin
+            csr_rdata_o = rob_csr_bypass_value_i;
+        end else if (ex1_ex2_valid_i && ex1_ex2_ctrl_i.csr &&
+                     csr_commit_valid_i &&
+                     (csr_commit_addr_i == ex1_ex2_data_i.csr_addr) &&
+                     (ex1_ex2_data_i.csr_addr != CSR_SATP)) begin
+            csr_rdata_o = csr_commit_wdata_i;
         end
     end
 
-    assign trap_kill_younger_o = wb_complete_valid_i &&
-                                  (mem_wb_ctrl_i.exc_valid ||
-                                   mem_wb_ctrl_i.sys_mret ||
-                                   irq_pending);
+    // A synchronous terminal instruction is known at WB one cycle before its
+    // ROB-head trap transition.  Kill a younger MEM token immediately, then
+    // use the ROB retirement boundary for the architectural redirect/state.
+    assign trap_kill_younger_o =
+        (wb_complete_valid_i &&
+         (mem_wb_ctrl_i.exc_valid || mem_wb_ctrl_i.sys_mret)) ||
+        trap_flush_o;
+    assign irq_pending_o = irq_pending;
 
     csr_file u_csr_file (
         .clk            (clk_i),
@@ -70,10 +96,9 @@ module cpu_privileged_ctrl (
         .csr_raddr_i    (ex1_ex2_data_i.csr_addr),
         .csr_rdata_o    (csr_rdata_raw),
         .csr_illegal_o  (csr_illegal_o),
-        .csr_we_i       (wb_complete_valid_i && mem_wb_ctrl_i.csr &&
-                         mem_wb_ctrl_i.csr_write && !mem_wb_ctrl_i.exc_valid),
-        .csr_waddr_i    (mem_wb_data_i.csr_addr),
-        .csr_wdata_i    (mem_wb_data_i.csr_wdata),
+        .csr_we_i       (csr_commit_valid_i),
+        .csr_waddr_i    (csr_commit_addr_i),
+        .csr_wdata_i    (csr_commit_wdata_i),
         .current_priv_o (current_priv_o),
         .trap_enter_i   (trap_enter),
         .trap_is_irq_i  (trap_is_irq_o),
@@ -92,13 +117,13 @@ module cpu_privileged_ctrl (
     );
 
     trap_ctrl u_trap_ctrl (
-        .commit_valid_i   (wb_complete_valid_i),
-        .commit_pc_i      (mem_wb_data_i.pc),
-        .commit_next_pc_i (mem_wb_data_i.next_pc),
-        .exc_valid_i      (mem_wb_ctrl_i.exc_valid),
-        .exc_cause_i      (mem_wb_ctrl_i.exc_cause),
-        .exc_tval_i       (mem_wb_ctrl_i.exc_tval),
-        .sys_mret_i       (mem_wb_ctrl_i.sys_mret),
+        .commit_valid_i   (retire_boundary_valid_i),
+        .commit_pc_i      (retire_boundary_pc_i),
+        .commit_next_pc_i (retire_boundary_next_pc_i),
+        .exc_valid_i      (retire_boundary_exc_valid_i),
+        .exc_cause_i      (retire_boundary_exc_cause_i),
+        .exc_tval_i       (retire_boundary_exc_tval_i),
+        .sys_mret_i       (retire_boundary_mret_i),
         .irq_pending_i    (irq_pending),
         .irq_cause_i      (irq_cause),
         .mtvec_i          (mtvec),

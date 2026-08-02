@@ -15,8 +15,8 @@ module mem_wb_reg (
     // ==========================================
     input  wire        valid_i,          // 输入指令是否有效
     output logic       valid_o,          // 输出指令是否有效
-    // token 尚未退休。valid_o 在停顿期间保留，供 EX1 的 WB 前递使用；
-    // consume_i 仅关闭该 token 的一次性架构提交。
+    // token 尚未向 ROB 报告完成。valid_o 在停顿期间保留，供 EX1 的 WB
+    // 前递使用；consume_i 只关闭该 token 的一次性 completion 脉冲。
     output logic       commit_pending_o,
 
     // ==========================================
@@ -63,6 +63,10 @@ module mem_wb_reg (
 
             if (result_update_en) begin
                 data_o.alu_result  <= data_i.alu_result;
+                data_o.store_addr  <= data_i.store_addr;
+                data_o.store_wdata <= data_i.store_wdata;
+                data_o.store_be    <= data_i.store_be;
+                data_o.store_is_mmio <= data_i.store_is_mmio;
                 data_o.dram_rdata  <= data_i.dram_rdata;
                 data_o.perip_rdata <= data_i.perip_rdata;
                 data_o.mul_result  <= data_i.mul_result;
@@ -82,8 +86,9 @@ module mem_wb_reg (
                 shadow_mem_wb_rd_valid <= ctrl_i.rd_valid;
             end
 
-            // Branch redirect keeps the resolving branch; a WB trap consumes
-            // the old token and kills the younger MEM result in this cycle.
+            // Branch redirect keeps the resolving branch.  A terminal WB
+            // completion consumes the old token and kills the younger MEM
+            // result before the ROB-head trap transition on the next edge.
             if (trap_flush_i) begin
                 valid_o <= 1'b0;
             end else if (ex2_allowin_i) begin

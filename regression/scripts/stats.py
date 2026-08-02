@@ -27,6 +27,23 @@ STAT_FIELDS = (
     "jump_total",
     "jump_mispredict",
     "jump_accuracy",
+    "fetch_groups",
+    "fetch_instructions",
+    "fetch_lane1",
+    "fetch_lane1_rate",
+    "fetch_backpressure",
+    "fetch_l1_corrections",
+    "pair_observed",
+    "pair_raw",
+    "pair_waw",
+    "pair_control",
+    "pair_serialized",
+    "pair_dual_candidates",
+    "pair_candidate_rate",
+    "issue_window_spills",
+    "issue_window_bypass_issues",
+    "issue_window_blocked_issues",
+    "issue_window_wait_cycles",
     "stall_raw",
     "stall_load_wait",
     "stall_mul",
@@ -74,6 +91,28 @@ _BP_JUMP = re.compile(
     r"correct=\d+\s+mispredict=(?P<jump_mispredict>\d+)\s+"
     r"accuracy=(?P<jump_accuracy>[0-9.]+)%"
 )
+_FETCH = re.compile(
+    r"\[FETCH-STATS\]\s+groups=(?P<fetch_groups>\d+)\s+"
+    r"instructions=(?P<fetch_instructions>\d+)\s+"
+    r"lane1=(?P<fetch_lane1>\d+)\s+"
+    r"lane1_rate=(?P<fetch_lane1_rate>[0-9.]+)%\s+"
+    r"backpressure=(?P<fetch_backpressure>\d+)\s+"
+    r"l1_corrections=(?P<fetch_l1_corrections>\d+)"
+)
+_PAIR_DECODE = re.compile(
+    r"\[PAIR-DECODE-STATS\]\s+observed=(?P<pair_observed>\d+)\s+"
+    r"raw=(?P<pair_raw>\d+)\s+waw=(?P<pair_waw>\d+)\s+"
+    r"control=(?P<pair_control>\d+)\s+"
+    r"serialized=(?P<pair_serialized>\d+)\s+"
+    r"dual_candidates=(?P<pair_dual_candidates>\d+)\s+"
+    r"candidate_rate=(?P<pair_candidate_rate>[0-9.]+)%"
+)
+_ISSUE_WINDOW = re.compile(
+    r"\[ISSUE-WINDOW-STATS\]\s+spills=(?P<issue_window_spills>\d+)\s+"
+    r"bypass_issues=(?P<issue_window_bypass_issues>\d+)\s+"
+    r"blocked_issues=(?P<issue_window_blocked_issues>\d+)\s+"
+    r"wait_cycles=(?P<issue_window_wait_cycles>\d+)"
+)
 _STALL = re.compile(
     r"\[STALL-STATS\]\s+raw=(?P<stall_raw>\d+)\s+"
     r"load_wait=(?P<stall_load_wait>\d+)\s+"
@@ -110,6 +149,9 @@ _PATTERNS = (
     _BP_STATS,
     _BP_COND,
     _BP_JUMP,
+    _FETCH,
+    _PAIR_DECODE,
+    _ISSUE_WINDOW,
     _STALL,
     _RAW,
     _LOAD_POTENTIAL,
@@ -125,4 +167,3 @@ def parse_stats(text: str) -> dict[str, str]:
         if matches:
             values.update(matches[-1].groupdict())
     return values
-

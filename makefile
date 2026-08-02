@@ -20,7 +20,10 @@
 #   make test_rob                     运行自主 16 项双宽 ROB 模块定向测试
 #   make test_regfile_commit          运行双退休/中断桥接寄存器堆写口测试
 #   make test_csr_retire_counter      运行ROB双退休minstret计数测试
-#   make ooo_smoke                    运行退休协议、ROB、寄存器堆和 pipeline 冒烟
+#   make test_dual_fetch              运行双取指顺序、容量和slot1修正测试
+#   make test_pair_decode             运行双译码同包依赖与候选分类测试
+#   make test_dcache                  运行DCache与ROB-head store授权测试
+#   make ooo_smoke                    运行退休协议、ROB、寄存器堆、双取指和 pipeline 冒烟
 #
 #   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
 #   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
@@ -131,7 +134,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
-        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter ooo_smoke \
+        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -175,6 +178,26 @@ test_csr_retire_counter:
 		$(RTL_DIR)/core/csr_file.sv tests/tb_csr_retire_counter.sv
 	/tmp/mycpu_csr_retire_counter_obj/Vtb_csr_retire_counter
 
+test_dual_fetch:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_dual_fetch_frontend --Mdir /tmp/mycpu_dual_fetch_obj \
+		$(RTL_DIR)/package/cpu_if_pkg.sv \
+		$(RTL_DIR)/core/if_stage.sv $(RTL_DIR)/core/if_id_reg.sv \
+		tests/tb_dual_fetch_frontend.sv
+	/tmp/mycpu_dual_fetch_obj/Vtb_dual_fetch_frontend
+
+test_pair_decode:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_pair_decode --Mdir /tmp/mycpu_pair_decode_obj \
+		-I$(RTL_DIR)/core \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
+		$(RTL_DIR)/package/cpu_csr_pkg.sv \
+		$(RTL_DIR)/package/cpu_if_pkg.sv \
+		$(RTL_DIR)/package/cpu_id_pkg.sv \
+		$(RTL_DIR)/core/decoder.sv $(RTL_DIR)/core/cpu_pair_decode.sv \
+		tests/tb_pair_decode.sv
+	/tmp/mycpu_pair_decode_obj/Vtb_pair_decode
+
 ooo_smoke:
 	@python3 regression/scripts/run_regression.py --profile smoke
 
@@ -201,17 +224,19 @@ yosys_module:
 		check -noinit"
 
 test_dcache:
-	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_dcache --Mdir /tmp/mycpu_dcache_obj \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/ram/BRAM.sv \
 		$(RTL_DIR)/soc/dram_backend.sv tests/tb_dcache.sv
-	vvp dcache_tb.vvp
-	iverilog -g2012 -DVERILATOR -s tb_mem_stage_dcache -o mem_dcache_tb.vvp \
+	/tmp/mycpu_dcache_obj/Vtb_dcache
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_mem_stage_dcache --Mdir /tmp/mycpu_mem_dcache_obj \
 		$(RTL_DIR)/package/cpu_rob_pkg.sv \
 		$(RTL_DIR)/package/cpu_ex_pkg.sv $(RTL_DIR)/package/cpu_mem_pkg.sv \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/core/mem_stage.sv \
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
 		tests/tb_mem_stage_dcache.sv
-	vvp mem_dcache_tb.vvp
+	/tmp/mycpu_mem_dcache_obj/Vtb_mem_stage_dcache
 
 all: build run
 

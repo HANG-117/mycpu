@@ -2,6 +2,12 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  if_id_data_t data_i,
     input  logic [31:0] reg_rdata1_i,
     input  logic [31:0] reg_rdata2_i,
+    input  logic        rs1_producer_valid_i,
+    input  cpu_rob_pkg::rob_tag_t rs1_producer_tag_i,
+    input  logic        rs1_value_ready_i,
+    input  logic        rs2_producer_valid_i,
+    input  cpu_rob_pkg::rob_tag_t rs2_producer_tag_i,
+    input  logic        rs2_value_ready_i,
     input  logic        if_id_pred_taken_i,
     input  logic [31:0] if_id_pred_target_i,
     input  cpu_rob_pkg::rob_tag_t rob_tag_i,
@@ -195,6 +201,18 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign id_data_o.rob_tag       = rob_tag_i;
     assign id_data_o.rs1_val       = reg_rdata1_i;
     assign id_data_o.rs2_val       = reg_rdata2_i;
+    assign id_data_o.rs1_producer_valid = dec_uses_rs1 &&
+                                                   rs1_producer_valid_i;
+    assign id_data_o.rs1_producer_tag = rs1_producer_tag_i;
+    assign id_data_o.rs1_ready = !dec_uses_rs1 ||
+                                 !rs1_producer_valid_i ||
+                                 rs1_value_ready_i;
+    assign id_data_o.rs2_producer_valid = dec_uses_rs2 &&
+                                                   rs2_producer_valid_i;
+    assign id_data_o.rs2_producer_tag = rs2_producer_tag_i;
+    assign id_data_o.rs2_ready = !dec_uses_rs2 ||
+                                 !rs2_producer_valid_i ||
+                                 rs2_value_ready_i;
     assign id_data_o.pred_target   = data_i.pred_target;
     assign id_data_o.branch_target = data_i.pc + id_data_o.imm;
     assign id_data_o.pc_plus4      = data_i.pc + 32'd4;

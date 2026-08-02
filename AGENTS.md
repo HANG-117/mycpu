@@ -252,7 +252,7 @@ mem_stage.sv 中应保留 Verilator-only trace，用于打印 MMIO load/store。
 七、强制文档同步要求
 ============================================================
 
-后续 AI 开始工作前必须同时阅读根目录 agent.md。agent.md 记录当前乱序双发射
+后续 AI 开始工作前必须同时阅读根目录 agent.md。agent.md 记录当前乱序单发射
 任务方向、交接状态、验证基线和已知问题；本文件继续作为板级/仿真硬约束。
 
 仓库中的以下三个文件是长期维护文档：
@@ -266,7 +266,8 @@ mem_stage.sv 中应保留 Verilator-only trace，用于打印 MMIO load/store。
 - docs/HIGH_PERFORMANCE_CPU_PROCESS.md：持续设计流程和质量门禁
 - docs/CPU_DESIGN_DECISIONS.md：架构决策、设计理由和关键问题
 - docs/PERFORMANCE_OPTIMIZATION_LOG.md：每项性能优化的可重复 A/B 证据
-- docs/ooo_dual_issue_plan.md：乱序双发射分阶段路线
+- docs/ooo_single_issue_plan.md：当前乱序单发射分阶段路线
+- docs/ooo_dual_issue_plan.md：已停止扩展的双发射历史路线
 
 以后每次修改 RTL、仿真器、测试、Makefile、回归脚本、地址映射或报告策略时，必须：
 
@@ -281,4 +282,5 @@ mem_stage.sv 中应保留 Verilator-only trace，用于打印 MMIO load/store。
 再用相同测试镜像比较 cycles/commits/IPC/事件，并记录尚未验证的 FPGA
 Fmax、面积和功耗风险。禁止只凭仿真 IPC 宣称最终性能提升。
 
-文档必须描述当前已经实现的 RTL，不能把路线图中的 ROB、重命名、IQ、LSQ 或双发射目标写成已经完成。
+文档必须描述当前已经实现的 RTL；16项ROB已经接入，但不能把路线图中的
+重命名、PRF、IQ、LSQ或乱序单发射目标写成已经完成。

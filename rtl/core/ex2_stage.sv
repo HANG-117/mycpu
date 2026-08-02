@@ -13,7 +13,6 @@ module ex2_stage(
     // CSR 文件异步读结果；myCPU 顶层负责 CSR bypass
     input  logic [31:0] csr_rdata_i,
     input  logic        csr_illegal_i,
-
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
@@ -264,12 +263,14 @@ module ex2_stage(
     assign data_o.imm           = data_i.imm;
 
     assign data_o.alu_result    = alu_result;
+    assign data_o.lsu_addr      = lsu_addr_fast;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.load_hit_early   = valid_i && ctrl_i.load &&
                                      !lsu_addr_misaligned &&
                                      data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
+    assign data_o.load_store_epoch = data_i.load_store_epoch;
     assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
     assign data_o.addr_offset = lsu_addr_fast[1:0];
     assign data_o.dcache_index = lsu_addr_fast[11:4];

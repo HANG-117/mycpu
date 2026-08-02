@@ -50,6 +50,8 @@ module student_top#(
     (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d2;
     logic [31:0] pc_curr;
     logic [31:0] inst;
+    logic [31:0] pc_next;
+    logic [31:0] inst_next;
 
     // ============================================================
     // 上板诊断信号
@@ -103,6 +105,8 @@ module student_top#(
         .cpu_rst     (safe_cpu_rst),
         .pc          (pc_curr),
         .inst        (inst),
+        .pc_next     (pc_next),
+        .inst_next   (inst_next),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
@@ -148,9 +152,16 @@ module student_top#(
         .irq_ext_o          (irq_ext)
     );
 
-    IROM u_irom(
+    // Two independent ROM read ports feed one adjacent 64-bit fetch group.
+    // The FPGA IP is read-only, so using two instances is behaviorally
+    // equivalent to a dual-read ROM while preserving the existing COE image.
+    IROM u_irom_lane0(
             .a({4'b0000, pc_curr[13:2]}),
             .spo(inst)
+        );
+    IROM u_irom_lane1(
+            .a({4'b0000, pc_next[13:2]}),
+            .spo(inst_next)
         );
 `ifdef BOARD_DIAG_LED
     always_ff @(posedge w_cpu_clk) begin

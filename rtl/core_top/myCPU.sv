@@ -3,6 +3,8 @@ module myCPU(
     input  cpu_rst, 
     output [31:0] pc,
     input [31:0]  inst,
+    output [31:0] pc_next,
+    input [31:0]  inst_next,
     output [31:0] perip_addr,
     output        perip_wen,
     output [3:0]  perip_be,
@@ -33,20 +35,44 @@ module myCPU(
     import cpu_retire_pkg::*;
     import cpu_rob_pkg::*;
 
-    assign pc = pc_curr;
+    function automatic logic [3:0] lsu_access_be(
+        input logic [1:0] size,
+        input logic [1:0] offset
+    );
+        begin
+            unique case (size)
+                2'b00: lsu_access_be = 4'b0001 << offset;
+                2'b01: lsu_access_be = 4'b0011 << {offset[1], 1'b0};
+                default: lsu_access_be = 4'b1111;
+            endcase
+        end
+    endfunction
+
+    assign pc      = pc_curr;
+    assign pc_next = pc_curr + 32'd4;
     // ============================================================
     // 取指（IF）阶段
     // ============================================================
     if_id_data_t if_data;
+    if_id_data_t if_data_lane1;
     if_id_data_t if_id_data;
+    if_id_data_t if_id_lane1_data;
     logic [31:0] pc_curr;
     logic        if_id_valid;
+    logic        if_id_lane1_valid;
+    logic        if_id_lane1_pred_taken;
     logic  [1:0] if_local_pht_state;
     logic  [1:0] if_global_pht_state;
     logic  [1:0] if_chooser_state;
     logic  [7:0] if_local_pht_idx;
     logic  [7:0] if_global_pht_idx;
     logic  [7:0] if_chooser_idx;
+    logic  [1:0] if_lane1_local_pht_state;
+    logic  [1:0] if_lane1_global_pht_state;
+    logic  [1:0] if_lane1_chooser_state;
+    logic  [7:0] if_lane1_local_pht_idx;
+    logic  [7:0] if_lane1_global_pht_idx;
+    logic  [7:0] if_lane1_chooser_idx;
     
 
     // ============================================================
@@ -54,9 +80,31 @@ module myCPU(
     // ============================================================
     id_ex_data_t id_ex_data;
     id_ex_ctrl_t id_ex_ctrl;
+    id_ex_data_t issue_data;
+    id_ex_ctrl_t issue_ctrl;
+    id_ex_data_t blocked_issue_data;
+    id_ex_ctrl_t blocked_issue_ctrl;
     id_ex_data_t id_data;
     id_ex_ctrl_t id_ctrl;
+    id_pair_meta_t id_lane1_meta;
     logic        id_ex_valid;
+    logic        issue_valid;
+    logic        blocked_issue_valid;
+    logic        blocked_issue_ready;
+    logic        blocked_issue_spill;
+    logic        blocked_issue_consume;
+    logic        issue_select_blocked;
+    logic        issue_select_current;
+    logic        id_backend_allowin;
+    logic        id_ex_simple_bypass;
+    logic        id_incoming_simple_ready;
+    logic        id_pair_valid;
+    logic        id_pair_raw;
+    logic        id_pair_waw;
+    logic        id_pair_control;
+    logic        id_pair_serialized;
+    logic        id_pair_dual_candidate;
+    logic        id_pair_observe;
 
     // ============================================================
     // 执行一到执行二的流水寄存信号
@@ -96,7 +144,6 @@ module myCPU(
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
     // ============================================================
     logic pc_hold;
-    logic if_id_hold;
     logic if_id_flush;
     logic mem_allowin;
     logic ex2_allowin;
@@ -106,6 +153,8 @@ module myCPU(
     logic ex1_result_valid;
     logic mem_result_valid;
     logic mem_result_forward_valid;
+    logic mem_current_result_fire;
+    logic mem_current_token_fire;
     logic mem_result_fire;
     logic mem_wb_ready;
     logic id_allowin;
@@ -116,7 +165,16 @@ module myCPU(
     // ============================================================
     logic        bp_pred_taken;
     logic [31:0] bp_pred_target;
-    logic        if_pred_taken, if_id_pred_taken;
+    logic        bp_lane1_pred_taken;
+    logic [31:0] bp_lane1_pred_target;
+    logic        if_pred_taken;
+    logic        if_lane0_pred_taken;
+    logic        if_lane1_pred_taken;
+    logic        if_lane1_valid;
+    logic        if_id_pred_taken;
+    logic        fetch_group_accept;
+    logic        fetch_lane1_accept;
+    logic        fetch_backpressure;
     logic [31:0] if_pred_target;
     logic        bp_l1_valid;
     logic [31:0] bp_l1_pc;
@@ -128,12 +186,20 @@ module myCPU(
     logic [7:0]  bp_l1_local_pht_idx;
     logic [7:0]  bp_l1_global_pht_idx;
     logic [7:0]  bp_l1_chooser_idx;
-    logic        bp_l1_if_id_match;
+    logic        bp_l1_lane1_valid;
+    logic [31:0] bp_l1_lane1_pc;
+    logic        bp_l1_lane1_pred_taken;
+    logic [31:0] bp_l1_lane1_pred_target;
+    logic [1:0]  bp_l1_lane1_local_pht_state;
+    logic [1:0]  bp_l1_lane1_global_pht_state;
+    logic [1:0]  bp_l1_lane1_chooser_state;
+    logic [7:0]  bp_l1_lane1_local_pht_idx;
+    logic [7:0]  bp_l1_lane1_global_pht_idx;
+    logic [7:0]  bp_l1_lane1_chooser_idx;
     logic        bp_l1_redirect_valid;
+    logic [31:0] bp_l1_redirect_target;
     logic        pc_redirect_valid;
     logic [31:0] pc_redirect_target;
-    if_id_data_t if_id_data_for_id;
-    logic        if_id_pred_taken_for_id;
 
     // ============================================================
     // 访存（MEM）停顿
@@ -141,6 +207,24 @@ module myCPU(
     logic mem_stall_w;
     logic lsu_stall_w;
     logic mem_perip_wen;
+    logic store_commit_valid;
+    logic store_commit_ready;
+    rob_tag_t store_commit_tag;
+    rob_tag_t store_commit_done_tag;
+    logic [7:0] store_commit_epoch;
+    logic [31:0] store_commit_addr;
+    logic [31:0] store_commit_wdata;
+    logic [3:0] store_commit_be;
+    logic store_commit_is_mmio;
+    logic load_blocked_by_older_store;
+    logic load_forward_valid;
+    logic [31:0] load_forward_data;
+    logic pending_load_tag_query_valid;
+    rob_tag_t pending_load_tag_query;
+    logic pending_load_tag_live;
+    logic ex2_load_blocked_by_older_store;
+    logic [3:0] mem_load_query_be;
+    logic [3:0] ex2_load_query_be;
     logic dcache_load_hit;
     logic dcache_load_miss;
     logic dcache_store_hit;
@@ -151,11 +235,14 @@ module myCPU(
     logic [31:0] early_dcache_probe_addr;
     (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
     logic id_ex_early_load_addr_valid;
+    logic [31:0] issue_early_load_addr;
+    logic        issue_early_load_addr_valid;
     logic early_dcache_probe_valid;
     logic early_dcache_probe_safe;
     logic early_dcache_probe_candidate;
     logic early_dcache_probe_blocked_dependency;
     (* keep = "true" *) logic        early_store_valid_q;
+    rob_tag_t                              early_store_tag_q;
     (* keep = "true" *) logic [31:0] early_store_addr_q;
     (* keep = "true" *) logic [31:0] early_store_wdata_q;
     (* keep = "true" *) logic [3:0]  early_store_be_q;
@@ -168,6 +255,11 @@ module myCPU(
     logic raw_stall_id_ex_other;
     logic raw_stall_ex1_ex2_load;
 
+    assign mem_load_query_be = lsu_access_be(
+        ex_mem_ctrl.mem_size, ex_mem_data.lsu_addr[1:0]);
+    assign ex2_load_query_be = lsu_access_be(
+        ex1_ex2_ctrl.mem_size, ex_data.lsu_addr[1:0]);
+
     // ============================================================
     // 写回单元（WBU）输出
     // ============================================================
@@ -176,9 +268,25 @@ module myCPU(
     logic [31:0] wb_rd_wdata;
 
     // 阶段 C 提交迁移由 cpu_retire_ctrl 封装：顶层只保留 dispatch tag、
-    // 三个架构写口和临时的外部 WB 退休包。
+    // ROB 两槽架构写口和暂未删除的兼容第三写口（当前恒为无效）。
     logic              rob_dispatch_ready;
     rob_tag_t          rob_alloc_tag0;
+    logic              rob_rs1_bypass_valid;
+    logic [31:0]       rob_rs1_bypass_value;
+    logic              rob_rs1_pending;
+    logic              rob_rs1_producer_valid;
+    rob_tag_t          rob_rs1_producer_tag;
+    logic              rob_rs2_bypass_valid;
+    logic [31:0]       rob_rs2_bypass_value;
+    logic              rob_rs2_pending;
+    logic              rob_rs2_producer_valid;
+    rob_tag_t          rob_rs2_producer_tag;
+    logic              rob_ex_rs1_ready;
+    logic [31:0]       rob_ex_rs1_value;
+    logic              rob_ex_rs2_ready;
+    logic [31:0]       rob_ex_rs2_value;
+    logic              ex2_fast_bypass_safe;
+    logic              ex_mem_early_bypass_safe;
 
     logic        gpr_commit0_wen;
     logic [4:0]  gpr_commit0_rd;
@@ -192,6 +300,13 @@ module myCPU(
     logic [1:0]  rob_retire_count;
 
     retire_bundle_t retire_bundle;
+
+    assign ex2_fast_bypass_safe = !ex1_ex2_ctrl.load ||
+        (!ex2_load_blocked_by_older_store &&
+         (ex1_ex2_data.load_store_epoch == store_commit_epoch));
+    assign ex_mem_early_bypass_safe = !ex_mem_ctrl.load ||
+        (!load_blocked_by_older_store &&
+         (ex_mem_data.load_store_epoch == store_commit_epoch));
 
     // ============================================================
     // 寄存器堆
@@ -210,12 +325,17 @@ module myCPU(
     // 分支恢复
     // ============================================================
     logic        mem_mispredict;
+    logic        mem_branch_result_fire;
     logic [31:0] mem_recovery_pc;
 
-    assign mem_result_fire = mem_result_valid && mem_wb_ready;
-    assign mem_mispredict  = mem_result_fire &&
-                             (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                             ex_mem_data.mispredict && !trap_flush;
+    assign mem_result_fire = mem_current_token_fire;
+    // Branches/jumps never wait for the memory subsystem.  Keep recovery
+    // independent of trap_kill_younger so a ROB-head trap can have explicit
+    // age priority without a combinational retirement/recovery loop.
+    assign mem_branch_result_fire = mem_current_result_fire &&
+                                    (ex_mem_ctrl.branch || ex_mem_ctrl.jump);
+    assign mem_mispredict  = mem_branch_result_fire &&
+                             ex_mem_data.mispredict;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -237,27 +357,12 @@ module myCPU(
         .trap_flush_i             (trap_flush),
         .mem_mispredict_i         (mem_mispredict),
         .mem_recovery_pc_i        (mem_recovery_pc),
-        .bp_l1_valid_i            (bp_l1_valid),
-        .bp_l1_pc_i               (bp_l1_pc),
-        .bp_l1_pred_taken_i       (bp_l1_pred_taken),
-        .bp_l1_pred_target_i      (bp_l1_pred_target),
-        .bp_l1_local_pht_state_i  (bp_l1_local_pht_state),
-        .bp_l1_global_pht_state_i (bp_l1_global_pht_state),
-        .bp_l1_chooser_state_i    (bp_l1_chooser_state),
-        .bp_l1_local_pht_idx_i    (bp_l1_local_pht_idx),
-        .bp_l1_global_pht_idx_i   (bp_l1_global_pht_idx),
-        .bp_l1_chooser_idx_i      (bp_l1_chooser_idx),
-        .if_id_valid_i            (if_id_valid),
-        .if_id_data_i             (if_id_data),
-        .if_id_pred_taken_i       (if_id_pred_taken),
+        .front_redirect_valid_i   (bp_l1_redirect_valid),
+        .front_redirect_target_i  (bp_l1_redirect_target),
         .redirect_valid_o         (redirect_valid),
         .redirect_target_o        (redirect_target),
         .pc_redirect_valid_o      (pc_redirect_valid),
-        .pc_redirect_target_o     (pc_redirect_target),
-        .bp_l1_if_id_match_o      (bp_l1_if_id_match),
-        .bp_l1_redirect_valid_o   (bp_l1_redirect_valid),
-        .if_id_data_o             (if_id_data_for_id),
-        .if_id_pred_taken_o       (if_id_pred_taken_for_id)
+        .pc_redirect_target_o     (pc_redirect_target)
     );
 
     // ============================================================
@@ -265,8 +370,9 @@ module myCPU(
     // ============================================================
     logic commit_en;
     logic mem_wb_commit_pending;
-    // WB has no architectural downstream stall.  It retires its resident
-    // token every cycle and may accept an independent MEM result in parallel.
+    // WB has no execution-completion downstream stall.  It completes its
+    // resident ROB entry every cycle and may accept a MEM result in parallel;
+    // architectural retirement happens later at an accepted ROB head.
     assign commit_en    = mem_wb_commit_pending;
     assign mem_wb_ready = 1'b1;
     assign lsu_stall_w  = mem_stall_w;
@@ -275,10 +381,23 @@ module myCPU(
     // 特权控制与退休子系统
     // ============================================================
     logic [31:0] csr_rdata_bypass;
+    logic        rob_csr_bypass_valid;
+    logic [31:0] rob_csr_bypass_value;
     logic        csr_illegal_raw;
     logic        trap_kill_younger;
     logic        trap_is_irq;
+    logic        irq_pending_to_retire;
     logic [1:0] current_priv;
+    logic        retire_boundary_valid;
+    logic [31:0] retire_boundary_pc;
+    logic [31:0] retire_boundary_next_pc;
+    logic        retire_boundary_exc_valid;
+    logic [31:0] retire_boundary_exc_cause;
+    logic [31:0] retire_boundary_exc_tval;
+    logic        retire_boundary_mret;
+    logic        retire_csr_commit_valid;
+    logic [11:0] retire_csr_commit_addr;
+    logic [31:0] retire_csr_commit_wdata;
     cpu_privileged_ctrl u_cpu_privileged_ctrl (
         .clk_i                  (cpu_clk),
         .rst_i                  (cpu_rst),
@@ -293,12 +412,25 @@ module myCPU(
         .mem_wb_ctrl_i          (mem_wb_ctrl),
         .wb_complete_valid_i    (commit_en),
         .retire_count_i         (rob_retire_count),
+        .retire_boundary_valid_i(retire_boundary_valid),
+        .retire_boundary_pc_i   (retire_boundary_pc),
+        .retire_boundary_next_pc_i(retire_boundary_next_pc),
+        .retire_boundary_exc_valid_i(retire_boundary_exc_valid),
+        .retire_boundary_exc_cause_i(retire_boundary_exc_cause),
+        .retire_boundary_exc_tval_i(retire_boundary_exc_tval),
+        .retire_boundary_mret_i (retire_boundary_mret),
+        .csr_commit_valid_i     (retire_csr_commit_valid),
+        .csr_commit_addr_i      (retire_csr_commit_addr),
+        .csr_commit_wdata_i     (retire_csr_commit_wdata),
+        .rob_csr_bypass_valid_i (rob_csr_bypass_valid),
+        .rob_csr_bypass_value_i (rob_csr_bypass_value),
         .irq_soft_i             (irq_soft_i),
         .irq_timer_i            (irq_timer_i),
         .irq_ext_i              (irq_ext_i),
         .csr_rdata_o            (csr_rdata_bypass),
         .csr_illegal_o          (csr_illegal_raw),
         .current_priv_o         (current_priv),
+        .irq_pending_o          (irq_pending_to_retire),
         .trap_kill_younger_o    (trap_kill_younger),
         .trap_is_irq_o          (trap_is_irq),
         .trap_redirect_valid_o  (trap_redirect_valid),
@@ -310,7 +442,7 @@ module myCPU(
         .clk_i                  (cpu_clk),
         .rst_i                  (cpu_rst),
         .id_issue_valid_i       (id_issue_valid),
-        .ex1_allowin_i          (ex1_allowin),
+        .ex1_allowin_i          (id_backend_allowin),
         .id_data_i              (id_data),
         .id_ctrl_i              (id_ctrl),
         .redirect_valid_i       (redirect_valid),
@@ -321,11 +453,71 @@ module myCPU(
         .wb_rd_wen_i            (wb_rd_wen),
         .wb_rd_i                (wb_rd_addr),
         .wb_rd_wdata_i          (wb_rd_wdata),
+        .store_meta_valid_i     (early_store_valid_q),
+        .store_meta_tag_i       (early_store_tag_q),
+        .store_meta_addr_i      (early_store_addr_q & 32'hffff_fffc),
+        .store_meta_wdata_i     (early_store_wdata_q),
+        .store_meta_be_i        (early_store_be_q),
+        .store_meta_is_mmio_i   (early_store_addr_q[31:18] != 14'h2004),
         .recover_valid_i        (mem_mispredict),
         .recover_tag_i          (ex_mem_data.rob_tag),
-        .trap_is_irq_i          (trap_is_irq),
+        .irq_pending_i          (irq_pending_to_retire),
+        .store_commit_ready_i   (store_commit_ready),
+        .store_commit_done_tag_i(store_commit_done_tag),
+        .mem_load_candidate_i   (ex_mem_valid && ex_mem_ctrl.load &&
+                                 !ex_mem_ctrl.exc_valid),
+        .mem_load_tag_i         (ex_mem_data.rob_tag),
+        .mem_load_addr_i        (ex_mem_data.lsu_addr),
+        .mem_load_be_i          (mem_load_query_be),
+        .mem_load_is_dram_i     (ex_mem_data.is_dram),
+        .early_load_candidate_i (ex1_ex2_valid && ex1_ex2_ctrl.load &&
+                                 !ex1_ex2_ctrl.exc_valid),
+        .early_load_tag_i       (ex1_ex2_data.rob_tag),
+        .early_load_addr_i      (ex_data.lsu_addr),
+        .early_load_be_i        (ex2_load_query_be),
+        .early_load_is_dram_i   (ex_data.is_dram),
         .dispatch_ready_o       (rob_dispatch_ready),
         .dispatch_tag_o         (rob_alloc_tag0),
+        .csr_query_valid_i      (ex1_ex2_valid && ex1_ex2_ctrl.csr),
+        .csr_query_tag_i        (ex1_ex2_data.rob_tag),
+        .csr_query_addr_i       (ex1_ex2_data.csr_addr),
+        .csr_bypass_valid_o     (rob_csr_bypass_valid),
+        .csr_bypass_value_o     (rob_csr_bypass_value),
+        .tag_live_query_valid_i (pending_load_tag_query_valid),
+        .tag_live_query_i       (pending_load_tag_query),
+        .tag_live_query_o       (pending_load_tag_live),
+        .store_commit_valid_o   (store_commit_valid),
+        .store_commit_tag_o     (store_commit_tag),
+        .store_commit_addr_o    (store_commit_addr),
+        .store_commit_wdata_o   (store_commit_wdata),
+        .store_commit_be_o      (store_commit_be),
+        .store_commit_is_mmio_o (store_commit_is_mmio),
+        .load_blocked_by_store_o(load_blocked_by_older_store),
+        .load_forward_valid_o   (load_forward_valid),
+        .load_forward_data_o    (load_forward_data),
+        .early_load_blocked_by_store_o(ex2_load_blocked_by_older_store),
+        .id_rs1_bypass_valid_o (rob_rs1_bypass_valid),
+        .id_rs1_bypass_value_o (rob_rs1_bypass_value),
+        .id_rs1_pending_o      (rob_rs1_pending),
+        .id_rs1_producer_valid_o(rob_rs1_producer_valid),
+        .id_rs1_producer_tag_o (rob_rs1_producer_tag),
+        .id_rs2_bypass_valid_o (rob_rs2_bypass_valid),
+        .id_rs2_bypass_value_o (rob_rs2_bypass_value),
+        .id_rs2_pending_o      (rob_rs2_pending),
+        .id_rs2_producer_valid_o(rob_rs2_producer_valid),
+        .id_rs2_producer_tag_o (rob_rs2_producer_tag),
+        .ex_rs1_tag_query_valid_i(id_ex_valid &&
+                                  id_ex_data.rs1_producer_valid &&
+                                  !id_ex_data.rs1_ready),
+        .ex_rs1_tag_query_i    (id_ex_data.rs1_producer_tag),
+        .ex_rs1_tag_ready_o    (rob_ex_rs1_ready),
+        .ex_rs1_tag_value_o    (rob_ex_rs1_value),
+        .ex_rs2_tag_query_valid_i(id_ex_valid &&
+                                  id_ex_data.rs2_producer_valid &&
+                                  !id_ex_data.rs2_ready),
+        .ex_rs2_tag_query_i    (id_ex_data.rs2_producer_tag),
+        .ex_rs2_tag_ready_o    (rob_ex_rs2_ready),
+        .ex_rs2_tag_value_o    (rob_ex_rs2_value),
         .gpr_commit0_wen_o      (gpr_commit0_wen),
         .gpr_commit0_rd_o       (gpr_commit0_rd),
         .gpr_commit0_wdata_o    (gpr_commit0_wdata),
@@ -336,6 +528,16 @@ module myCPU(
         .gpr_irq_bridge_rd_o    (gpr_irq_bridge_rd),
         .gpr_irq_bridge_wdata_o (gpr_irq_bridge_wdata),
         .retire_count_o         (rob_retire_count),
+        .retire_boundary_valid_o(retire_boundary_valid),
+        .retire_boundary_pc_o   (retire_boundary_pc),
+        .retire_boundary_next_pc_o(retire_boundary_next_pc),
+        .retire_boundary_exc_valid_o(retire_boundary_exc_valid),
+        .retire_boundary_exc_cause_o(retire_boundary_exc_cause),
+        .retire_boundary_exc_tval_o(retire_boundary_exc_tval),
+        .retire_boundary_mret_o (retire_boundary_mret),
+        .csr_commit_valid_o     (retire_csr_commit_valid),
+        .csr_commit_addr_o      (retire_csr_commit_addr),
+        .csr_commit_wdata_o     (retire_csr_commit_wdata),
         .external_retire_o      (retire_bundle)
     );
 
@@ -352,6 +554,7 @@ module myCPU(
 
         .if_pred_taken_i   (if_pred_taken),
         .if_pred_target_i  (if_pred_target),
+        .if_sequential_step_i(32'd8),
 
         .pc_curr_o         (pc_curr)
     );
@@ -362,17 +565,30 @@ module myCPU(
     if_stage u_if_stage(
         .pc_from_reg_i     (pc_curr),
         .if_irom_data_i    (inst),
+        .if_irom_data_lane1_i(inst_next),
         .bp_pred_taken_i   (bp_pred_taken),
         .bp_pred_target_i  (bp_pred_target),
+        .bp_lane1_pred_taken_i (bp_lane1_pred_taken),
+        .bp_lane1_pred_target_i(bp_lane1_pred_target),
         .if_local_pht_state_i (if_local_pht_state),
         .if_global_pht_state_i(if_global_pht_state),
         .if_chooser_state_i   (if_chooser_state),
         .if_local_pht_idx_i   (if_local_pht_idx),
         .if_global_pht_idx_i  (if_global_pht_idx),
         .if_chooser_idx_i     (if_chooser_idx),
-        .if_pred_taken_o   (if_pred_taken),
+        .if_lane1_local_pht_state_i (if_lane1_local_pht_state),
+        .if_lane1_global_pht_state_i(if_lane1_global_pht_state),
+        .if_lane1_chooser_state_i   (if_lane1_chooser_state),
+        .if_lane1_local_pht_idx_i   (if_lane1_local_pht_idx),
+        .if_lane1_global_pht_idx_i  (if_lane1_global_pht_idx),
+        .if_lane1_chooser_idx_i     (if_lane1_chooser_idx),
+        .if_group_pred_taken_o(if_pred_taken),
         .if_pred_target_o  (if_pred_target),
-        .if_data_o         (if_data)
+        .if_lane0_pred_taken_o(if_lane0_pred_taken),
+        .if_lane1_pred_taken_o(if_lane1_pred_taken),
+        .if_lane1_valid_o  (if_lane1_valid),
+        .if_data_o         (if_data),
+        .if_data_lane1_o   (if_data_lane1)
     );
     
     
@@ -380,43 +596,71 @@ module myCPU(
     if_id_reg u_if_id_reg(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
-        .stall_i      (if_id_hold),
         .consume_i    (id_allowin),
         .flush_i      (if_id_flush),
-        .front_flush_i(bp_l1_redirect_valid && !redirect_valid),
-        .pred_override_i(bp_l1_if_id_match),
-        .pred_override_taken_i(bp_l1_pred_taken),
-        .pred_override_target_i(bp_l1_pred_target),
-        .pred_override_local_state_i(bp_l1_local_pht_state),
-        .pred_override_global_state_i(bp_l1_global_pht_state),
-        .pred_override_chooser_state_i(bp_l1_chooser_state),
-        .pred_override_local_idx_i(bp_l1_local_pht_idx),
-        .pred_override_global_idx_i(bp_l1_global_pht_idx),
-        .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_data),
-        .if_pred_taken_i   (if_pred_taken),
+        .if_pred_taken_i   (if_lane0_pred_taken),
+        .if_lane1_valid_i  (if_lane1_valid),
+        .if_data_lane1_i   (if_data_lane1),
+        .if_lane1_pred_taken_i(if_lane1_pred_taken),
+        .l1_lane0_valid_i  (bp_l1_valid),
+        .l1_lane0_pc_i     (bp_l1_pc),
+        .l1_lane0_pred_taken_i(bp_l1_pred_taken),
+        .l1_lane0_pred_target_i(bp_l1_pred_target),
+        .l1_lane0_local_state_i(bp_l1_local_pht_state),
+        .l1_lane0_global_state_i(bp_l1_global_pht_state),
+        .l1_lane0_chooser_state_i(bp_l1_chooser_state),
+        .l1_lane0_local_idx_i(bp_l1_local_pht_idx),
+        .l1_lane0_global_idx_i(bp_l1_global_pht_idx),
+        .l1_lane0_chooser_idx_i(bp_l1_chooser_idx),
+        .l1_lane1_valid_i  (bp_l1_lane1_valid),
+        .l1_lane1_pc_i     (bp_l1_lane1_pc),
+        .l1_lane1_pred_taken_i(bp_l1_lane1_pred_taken),
+        .l1_lane1_pred_target_i(bp_l1_lane1_pred_target),
+        .l1_lane1_local_state_i(bp_l1_lane1_local_pht_state),
+        .l1_lane1_global_state_i(bp_l1_lane1_global_pht_state),
+        .l1_lane1_chooser_state_i(bp_l1_lane1_chooser_state),
+        .l1_lane1_local_idx_i(bp_l1_lane1_local_pht_idx),
+        .l1_lane1_global_idx_i(bp_l1_lane1_global_pht_idx),
+        .l1_lane1_chooser_idx_i(bp_l1_lane1_chooser_idx),
         .fetch_ready_o     (if_id_fetch_ready),
         .if_pred_taken_o   (if_id_pred_taken),
         .if_id_valid_o     (if_id_valid),
-        .if_id_data_o      (if_id_data)
+        .if_id_data_o      (if_id_data),
+        .if_id_lane1_valid_o(if_id_lane1_valid),
+        .if_id_lane1_data_o(if_id_lane1_data),
+        .if_id_lane1_pred_taken_o(if_id_lane1_pred_taken),
+        .front_redirect_valid_o(bp_l1_redirect_valid),
+        .front_redirect_target_o(bp_l1_redirect_target),
+        .fetch_group_accept_o(fetch_group_accept),
+        .fetch_lane1_accept_o(fetch_lane1_accept),
+        .fetch_backpressure_o(fetch_backpressure)
     );
 
     // ============================================================
     // 译码（ID）
     // ============================================================
     id_stage u_id(
-        .data_i              (if_id_data_for_id),
-        .reg_rdata1_i        (reg_rdata1),
-        .reg_rdata2_i        (reg_rdata2),
-        .if_id_pred_taken_i  (if_id_pred_taken_for_id),
-        .if_id_pred_target_i (if_id_data_for_id.pred_target),
+        .data_i              (if_id_data),
+        .reg_rdata1_i        (rob_rs1_bypass_valid ?
+                              rob_rs1_bypass_value : reg_rdata1),
+        .reg_rdata2_i        (rob_rs2_bypass_valid ?
+                              rob_rs2_bypass_value : reg_rdata2),
+        .rs1_producer_valid_i(rob_rs1_producer_valid),
+        .rs1_producer_tag_i  (rob_rs1_producer_tag),
+        .rs1_value_ready_i   (!rob_rs1_pending),
+        .rs2_producer_valid_i(rob_rs2_producer_valid),
+        .rs2_producer_tag_i  (rob_rs2_producer_tag),
+        .rs2_value_ready_i   (!rob_rs2_pending),
+        .if_id_pred_taken_i  (if_id_pred_taken),
+        .if_id_pred_target_i (if_id_data.pred_target),
         .rob_tag_i           (rob_alloc_tag0),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
         .current_priv_i      (current_priv),
 
         .if_id_valid_i       (if_id_valid),
-        .ex1_ready_i         (ex1_allowin),
+        .ex1_ready_i         (id_backend_allowin),
         .dispatch_ready_i    (rob_dispatch_ready),
         .id_ex_valid_i       (id_ex_valid),
         .id_ex_rd_i          (id_ex_data.rd),
@@ -453,16 +697,111 @@ module myCPU(
         .raw_stall_ex1_ex2_load_o (raw_stall_ex1_ex2_load)
     );
 
+    // Stage-B dual-decode observation path.  Lane0 remains the only lane that
+    // allocates a ROB entry and enters ID/EX; lane1 is decoded in parallel so
+    // pair ordering and dependency policy can be verified before widening the
+    // architectural dispatch boundary.
+    cpu_pair_decode u_cpu_pair_decode (
+        .lane0_valid_i          (if_id_valid),
+        .lane0_data_i           (id_data),
+        .lane0_ctrl_i           (id_ctrl),
+        .lane1_valid_i          (if_id_lane1_valid),
+        .lane1_data_i           (if_id_lane1_data),
+        .lane1_meta_o           (id_lane1_meta),
+        .pair_valid_o           (id_pair_valid),
+        .pair_raw_o             (id_pair_raw),
+        .pair_waw_o             (id_pair_waw),
+        .pair_control_o         (id_pair_control),
+        .pair_serialized_o      (id_pair_serialized),
+        .pair_dual_candidate_o  (id_pair_dual_candidate)
+    );
+
+    // Count each resident pair once, at the same dequeue boundary used by the
+    // single-dispatch backend.  A stalled pair must not inflate statistics.
+    assign id_pair_observe = id_allowin && if_id_valid && if_id_lane1_valid;
+
+    // One blocked-token slot is the first actual out-of-order issue window.
+    // Ordinary traffic keeps the existing direct ID/EX path.  When the direct
+    // token is waiting for an exact producer tag and a younger independent
+    // simple ALU is ready in ID, move only the blocked token aside.  While it
+    // waits, simple ALUs may continue through the direct bank; complex,
+    // control-flow and memory operations remain ordered in this first step.
+    assign id_incoming_simple_ready = id_ctrl.exec &&
+        !id_ctrl.load && !id_ctrl.store && !id_ctrl.branch && !id_ctrl.jump &&
+        !id_ctrl.mul && !id_ctrl.div && !id_ctrl.csr &&
+        !id_ctrl.sys_ecall && !id_ctrl.sys_ebreak &&
+        !id_ctrl.sys_mret && !id_ctrl.sys_wfi && !id_ctrl.exc_valid &&
+        (!id_ctrl.uses_rs1 || id_data.rs1_ready) &&
+        (!id_ctrl.uses_rs2 || id_data.rs2_ready);
+    assign id_ex_simple_bypass = id_ex_ctrl.exec &&
+        !id_ex_ctrl.load && !id_ex_ctrl.store &&
+        !id_ex_ctrl.branch && !id_ex_ctrl.jump &&
+        !id_ex_ctrl.mul && !id_ex_ctrl.div && !id_ex_ctrl.csr &&
+        !id_ex_ctrl.sys_ecall && !id_ex_ctrl.sys_ebreak &&
+        !id_ex_ctrl.sys_mret && !id_ex_ctrl.sys_wfi &&
+        !id_ex_ctrl.exc_valid;
+
+    assign issue_select_blocked = blocked_issue_valid &&
+                                      blocked_issue_ready;
+    assign issue_select_current = !issue_select_blocked &&
+        (!blocked_issue_valid || !id_ex_valid || id_ex_simple_bypass);
+    assign issue_valid = issue_select_blocked ? blocked_issue_valid :
+                         (issue_select_current ? id_ex_valid : 1'b0);
+    assign issue_data = issue_select_blocked ? blocked_issue_data : id_ex_data;
+    assign issue_ctrl = issue_select_blocked ? blocked_issue_ctrl : id_ex_ctrl;
+
+    // With an empty blocked slot, ex1_result_valid describes the resident
+    // direct token.  Spill only for a useful, already-ready younger ALU.
+    assign blocked_issue_spill = !blocked_issue_valid && id_ex_valid &&
+        !ex1_result_valid && id_issue_valid && id_incoming_simple_ready &&
+        !redirect_valid && !trap_flush;
+    assign blocked_issue_consume = issue_select_blocked &&
+        ex1_result_valid && ex2_allowin;
+
+    // The direct bank can accept a replacement after its own issue, during a
+    // spill, or while an empty direct bank accompanies a blocked-slot issue.
+    assign id_backend_allowin = blocked_issue_spill ||
+        (issue_select_current && ex1_allowin) ||
+        (issue_select_blocked && !id_ex_valid && ex1_allowin);
+
+    assign issue_early_load_addr = issue_select_blocked
+        ? (blocked_issue_data.rs1_val + blocked_issue_data.imm)
+        : id_ex_early_load_addr;
+    assign issue_early_load_addr_valid = issue_select_blocked
+        ? (!issue_ctrl.uses_rs1 || blocked_issue_data.rs1_ready)
+        : id_ex_early_load_addr_valid;
+
+    cpu_blocked_issue_slot u_cpu_blocked_issue_slot (
+        .clk_i       (cpu_clk),
+        .rst_i       (cpu_rst),
+        .flush_i     (redirect_valid || trap_flush),
+        .spill_i     (blocked_issue_spill),
+        .spill_data_i(id_ex_data),
+        .spill_ctrl_i(id_ex_ctrl),
+        .consume_i   (blocked_issue_consume),
+        .wb_valid_i  (wb_rd_wen),
+        .wb_tag_i    (mem_wb_data.rob_tag),
+        .wb_value_i  (wb_rd_wdata),
+        .valid_o     (blocked_issue_valid),
+        .ready_o     (blocked_issue_ready),
+        .data_o      (blocked_issue_data),
+        .ctrl_o      (blocked_issue_ctrl)
+    );
+
     id_ex_reg u_id_ex_reg(
         .clk                  (cpu_clk),
         .rst                  (cpu_rst),
-        .ex1_allowin_i        (ex1_allowin),
+        .ex1_allowin_i        (id_backend_allowin),
         .redirect_i           (redirect_valid),
         .trap_flush_i         (trap_flush),
         .valid_i              (id_issue_valid),
         .wb_wen_i             (wb_rd_wen),
         .wb_rd_i              (wb_rd_addr),
         .wb_wdata_i           (wb_rd_wdata),
+        .rs1_tag_ready_i      (rob_ex_rs1_ready),
+        .rs1_tag_value_i      (rob_ex_rs1_value),
+        .rs2_tag_ready_i      (rob_ex_rs2_ready),
+        .rs2_tag_value_i      (rob_ex_rs2_value),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
         .valid_o              (id_ex_valid),
@@ -476,19 +815,21 @@ module myCPU(
     // 执行（EX）
     // ============================================================
     ex1_stage u_ex1_stage (
-        .valid_i           (id_ex_valid),
-        .data_i            (id_ex_data),
-        .ctrl_i            (id_ex_ctrl),
+        .valid_i           (issue_valid),
+        .data_i            (issue_data),
+        .ctrl_i            (issue_ctrl),
 
         .fwd_ex2_data_i    (ex_data),
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex2_valid_i   (ex1_ex2_valid),
-        .fwd_ex2_bypass_valid_i(ex2_fast_bypass_valid),
+        .fwd_ex2_bypass_valid_i(ex2_fast_bypass_valid &&
+                                ex2_fast_bypass_safe),
         .fwd_ex2_bypass_value_i(ex2_fast_bypass_value),
         .fwd_ex_mem_data_i (ex_mem_data),
         .fwd_ex_mem_ctrl_i (ex_mem_ctrl),
         .fwd_ex_mem_valid_i(ex_mem_valid),
         .fwd_ex_mem_result_valid_i(mem_result_forward_valid),
+        .fwd_ex_mem_early_bypass_safe_i(ex_mem_early_bypass_safe),
         // Cached DRAM and uncached MMIO loads share the EX/MEM dependency
         // machinery.  Only DRAM responses are forwarded from EX/MEM; MMIO/CNT
         // data waits for the registered MEM/WB value to avoid a long board
@@ -499,8 +840,13 @@ module myCPU(
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
+        .rob_src1_ready_i  (rob_ex_rs1_ready),
+        .rob_src1_value_i  (rob_ex_rs1_value),
+        .rob_src2_ready_i  (rob_ex_rs2_ready),
+        .rob_src2_value_i  (rob_ex_rs2_value),
         .early_load_hit_i  (early_dcache_probe_hit),
         .early_load_rdata_i(early_dcache_probe_rdata),
+        .store_epoch_i     (store_commit_epoch),
         // Use the same WB-corrected address as the L0 probe so the EX2/EX-MEM
         // store overlays compare against exactly the word that was probed.
         .early_load_addr_i (early_dcache_probe_addr),
@@ -588,7 +934,26 @@ module myCPU(
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
         .store_enable_i   (!trap_kill_younger),
+        .load_blocked_by_store_i(load_blocked_by_older_store),
+        .load_forward_valid_i(load_forward_valid),
+        .load_forward_data_i(load_forward_data),
         .downstream_ready_i(mem_wb_ready),
+        // ex1_ex2_valid is registered and therefore does not extend the
+        // DCache-ready/MEM-allowin combinational loop.  A younger Load cannot
+        // usefully pass the one-entry pending slot, so only non-Loads qualify.
+        .miss_detach_enable_i(ex1_ex2_valid && !ex1_ex2_ctrl.load),
+        .commit_store_valid_i(store_commit_valid),
+        .commit_store_tag_i(store_commit_tag),
+        .commit_store_addr_i(store_commit_addr),
+        .commit_store_wdata_i(store_commit_wdata),
+        .commit_store_be_i(store_commit_be),
+        .commit_store_is_mmio_i(store_commit_is_mmio),
+        .commit_store_ready_o(store_commit_ready),
+        .commit_store_done_tag_o(store_commit_done_tag),
+        .commit_store_epoch_o(store_commit_epoch),
+        .pending_load_tag_live_i(pending_load_tag_live),
+        .pending_load_tag_query_valid_o(pending_load_tag_query_valid),
+        .pending_load_tag_query_o(pending_load_tag_query),
         .early_probe_valid_i (early_dcache_probe_valid),
         .early_probe_addr_i  (early_dcache_probe_addr),
         .early_probe_hit_o   (early_dcache_probe_hit),
@@ -599,6 +964,8 @@ module myCPU(
         .ctrl_o          (mem_ctrl),
         .result_valid_o  (mem_result_valid),
         .result_forward_valid_o(mem_result_forward_valid),
+        .current_result_fire_o(mem_current_result_fire),
+        .current_token_fire_o(mem_current_token_fire),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
         .perip_wen_o     (mem_perip_wen),
@@ -632,19 +999,21 @@ module myCPU(
         .ex2_result_valid_i            (ex2_result_valid),
         .ex_data_i                     (ex_data),
         .ex_ctrl_i                     (ex_ctrl),
-        .id_ex_valid_i                 (id_ex_valid),
-        .id_ex_data_i                  (id_ex_data),
-        .id_ex_ctrl_i                  (id_ex_ctrl),
-        .id_ex_early_load_addr_i       (id_ex_early_load_addr),
-        .id_ex_early_load_addr_valid_i (id_ex_early_load_addr_valid),
+        .id_ex_valid_i                 (issue_valid),
+        .id_ex_data_i                  (issue_data),
+        .id_ex_ctrl_i                  (issue_ctrl),
+        .id_ex_early_load_addr_i       (issue_early_load_addr),
+        .id_ex_early_load_addr_valid_i (issue_early_load_addr_valid),
         .ex1_ex2_valid_i               (ex1_ex2_valid),
         .ex1_ex2_data_i                (ex1_ex2_data),
         .ex1_ex2_ctrl_i                (ex1_ex2_ctrl),
         .ex2_bypass_valid_i            (ex2_fast_bypass_valid),
+        .ex2_bypass_safe_i             (ex2_fast_bypass_safe),
         .ex2_bypass_value_i            (ex2_fast_bypass_value),
         .ex_mem_valid_i                (ex_mem_valid),
         .ex_mem_data_i                 (ex_mem_data),
         .ex_mem_ctrl_i                 (ex_mem_ctrl),
+        .ex_mem_bypass_safe_i          (ex_mem_early_bypass_safe),
         .wb_wen_i                      (wb_rd_wen),
         .wb_rd_i                       (wb_rd_addr),
         .wb_wdata_i                    (wb_rd_wdata),
@@ -654,6 +1023,7 @@ module myCPU(
         .early_probe_valid_o           (early_dcache_probe_valid),
         .early_probe_addr_o            (early_dcache_probe_addr),
         .early_store_valid_o           (early_store_valid_q),
+        .early_store_tag_o             (early_store_tag_q),
         .early_store_addr_o            (early_store_addr_q),
         .early_store_wdata_o           (early_store_wdata_q),
         .early_store_be_o              (early_store_be_q)
@@ -734,6 +1104,9 @@ module myCPU(
         .if_pc_i            (pc_curr),
         .pred_taken_o       (bp_pred_taken),
         .pred_target_o      (bp_pred_target),
+        .if_lane1_pc_i      (pc_curr + 32'd4),
+        .lane1_pred_taken_o (bp_lane1_pred_taken),
+        .lane1_pred_target_o(bp_lane1_pred_target),
 
         .l1_valid_o         (bp_l1_valid),
         .l1_pc_o            (bp_l1_pc),
@@ -745,9 +1118,19 @@ module myCPU(
         .l1_local_pht_idx_o   (bp_l1_local_pht_idx),
         .l1_global_pht_idx_o  (bp_l1_global_pht_idx),
         .l1_chooser_idx_o     (bp_l1_chooser_idx),
+        .l1_lane1_valid_o     (bp_l1_lane1_valid),
+        .l1_lane1_pc_o        (bp_l1_lane1_pc),
+        .l1_lane1_pred_taken_o(bp_l1_lane1_pred_taken),
+        .l1_lane1_pred_target_o(bp_l1_lane1_pred_target),
+        .l1_lane1_local_pht_state_o(bp_l1_lane1_local_pht_state),
+        .l1_lane1_global_pht_state_o(bp_l1_lane1_global_pht_state),
+        .l1_lane1_chooser_state_o(bp_l1_lane1_chooser_state),
+        .l1_lane1_local_pht_idx_o(bp_l1_lane1_local_pht_idx),
+        .l1_lane1_global_pht_idx_o(bp_l1_lane1_global_pht_idx),
+        .l1_lane1_chooser_idx_o(bp_l1_lane1_chooser_idx),
 
         .mem_pc_i           (ex_mem_data.pc),
-        .mem_is_branch_i    (mem_result_fire &&
+        .mem_is_branch_i    (mem_current_result_fire &&
                               (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
                               !trap_flush),
         .mem_is_jump_i      (ex_mem_ctrl.jump),
@@ -760,6 +1143,12 @@ module myCPU(
         .if_local_pht_idx_o   (if_local_pht_idx),
         .if_global_pht_idx_o  (if_global_pht_idx),
         .if_chooser_idx_o     (if_chooser_idx),
+        .if_lane1_local_pht_state_o(if_lane1_local_pht_state),
+        .if_lane1_global_pht_state_o(if_lane1_global_pht_state),
+        .if_lane1_chooser_state_o(if_lane1_chooser_state),
+        .if_lane1_local_pht_idx_o(if_lane1_local_pht_idx),
+        .if_lane1_global_pht_idx_o(if_lane1_global_pht_idx),
+        .if_lane1_chooser_idx_o(if_lane1_chooser_idx),
         .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
         .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
         .mem_old_chooser_state_i   (ex_mem_data.chooser_state),
@@ -773,7 +1162,6 @@ module myCPU(
     // ============================================================
     assign if_stall_w   = 1'b0;
     assign pc_hold      = !if_id_fetch_ready && !pc_redirect_valid;
-    assign if_id_hold   = pc_hold;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
@@ -793,6 +1181,24 @@ module myCPU(
         .mul_stall_i                 (mul_stall),
         .div_stall_i                 (div_stall),
         .mem_mispredict_i            (mem_mispredict),
+        .fetch_group_accept_i        (fetch_group_accept),
+        .fetch_lane1_accept_i        (fetch_lane1_accept),
+        .fetch_backpressure_i        (fetch_backpressure),
+        .fetch_correction_i          (bp_l1_redirect_valid),
+        .pair_observe_i              (id_pair_observe),
+        .pair_raw_i                  (id_pair_raw),
+        .pair_waw_i                  (id_pair_waw),
+        .pair_control_i              (id_pair_control),
+        .pair_serialized_i           (id_pair_serialized),
+        .pair_dual_candidate_i       (id_pair_dual_candidate),
+        .issue_window_spill_i        (blocked_issue_spill),
+        .issue_window_bypass_i       (blocked_issue_valid &&
+                                      !blocked_issue_ready &&
+                                      issue_select_current && id_ex_valid &&
+                                      ex1_result_valid && ex2_allowin),
+        .issue_window_blocked_issue_i(blocked_issue_consume),
+        .issue_window_wait_i         (blocked_issue_valid &&
+                                      !blocked_issue_ready),
         .if_id_valid_i               (if_id_valid),
         .ex1_allowin_i               (ex1_allowin),
         .raw_stall_id_ex_i           (raw_stall_id_ex),
@@ -813,7 +1219,31 @@ module myCPU(
         .trap_kill_younger_i         (trap_kill_younger),
         .dram_req_valid_i            (dram_req_valid),
         .dram_req_write_i            (dram_req_write),
-        .perip_wen_i                 (perip_wen)
+        .perip_wen_i                 (perip_wen),
+        .store_commit_valid_i        (store_commit_valid)
     );
+
+`ifdef VERILATOR
+    // Optional front/back-end dispatch classifier paired with retire_debug.
+    // It is deliberately event-only so ordinary test runs remain quiet.
+    always_ff @(posedge cpu_clk) begin
+        if (!cpu_rst && $test$plusargs("retire_debug") &&
+            !(id_issue_valid && ex1_allowin &&
+              !redirect_valid && !trap_flush)) begin
+            if (redirect_valid || trap_flush)
+                $display("[DISPATCH-IDLE-REDIRECT]");
+            else if (!if_id_valid)
+                $display("[DISPATCH-IDLE-FRONT-EMPTY]");
+            else if (!rob_dispatch_ready)
+                $display("[DISPATCH-IDLE-ROB-FULL]");
+            else if (raw_stall_id_ex)
+                $display("[DISPATCH-IDLE-RAW]");
+            else if (!ex1_allowin)
+                $display("[DISPATCH-IDLE-BACKEND]");
+            else
+                $display("[DISPATCH-IDLE-OTHER]");
+        end
+    end
+`endif
 
 endmodule

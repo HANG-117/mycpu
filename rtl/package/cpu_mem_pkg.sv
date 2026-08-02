@@ -6,6 +6,13 @@ package cpu_mem_pkg;
         cpu_rob_pkg::rob_tag_t rob_tag;
         logic [4:0]  rd;
         logic [31:0] alu_result;
+        // Store payload is carried to WB only as ROB completion metadata.
+        // The irreversible request itself is authorized separately at the
+        // oldest ROB head in MEM.
+        logic [31:0] store_addr;
+        logic [31:0] store_wdata;
+        logic [3:0]  store_be;
+        logic        store_is_mmio;
         logic [31:0] perip_rdata;
         logic [31:0] dram_rdata;
         logic [31:0] mul_result;

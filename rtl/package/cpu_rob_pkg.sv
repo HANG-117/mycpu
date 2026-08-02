@@ -43,6 +43,7 @@ package cpu_rob_pkg;
         logic [31:0]  store_addr;
         logic [31:0]  store_wdata;
         logic [3:0]   store_be;
+        logic         is_mmio;
         logic         csr_write;
         logic [11:0]  csr_addr;
         logic [31:0]  csr_wdata;

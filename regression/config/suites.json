@@ -31,6 +31,9 @@
       "rob",
       "regfile_commit",
       "csr_retire_counter",
+      "dual_fetch",
+      "pair_decode",
+      "dcache",
       "pipeline"
     ],
     "full": [
@@ -39,6 +42,9 @@
       "rob",
       "regfile_commit",
       "csr_retire_counter",
+      "dual_fetch",
+      "pair_decode",
+      "dcache",
       "c_tests",
       "rv32ui",
       "csr"
@@ -160,6 +166,27 @@
       "kind": "command",
       "command": ["make", "test_csr_retire_counter"],
       "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "dual_fetch": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_dual_fetch"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "pair_decode": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_pair_decode"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "dcache": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_dcache"],
+      "timeout_seconds": 180,
       "verdict": "exit_zero"
     },
     "performance": {

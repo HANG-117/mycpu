@@ -11,6 +11,9 @@ module branch_predictor #(
     input  logic [31:0] if_pc_i,
     output logic        pred_taken_o,
     output logic [31:0] pred_target_o,
+    input  logic [31:0] if_lane1_pc_i,
+    output logic        lane1_pred_taken_o,
+    output logic [31:0] lane1_pred_target_o,
 
     output logic [1:0]  if_local_pht_state_o,
     output logic [1:0]  if_global_pht_state_o,
@@ -18,6 +21,12 @@ module branch_predictor #(
     output logic [PHT_AW-1:0] if_local_pht_idx_o,
     output logic [PHT_AW-1:0] if_global_pht_idx_o,
     output logic [PHT_AW-1:0] if_chooser_idx_o,
+    output logic [1:0]  if_lane1_local_pht_state_o,
+    output logic [1:0]  if_lane1_global_pht_state_o,
+    output logic [1:0]  if_lane1_chooser_state_o,
+    output logic [PHT_AW-1:0] if_lane1_local_pht_idx_o,
+    output logic [PHT_AW-1:0] if_lane1_global_pht_idx_o,
+    output logic [PHT_AW-1:0] if_lane1_chooser_idx_o,
 
     // ================= registered L1 correction for prior IF =================
     output logic        l1_valid_o,
@@ -30,6 +39,16 @@ module branch_predictor #(
     output logic [PHT_AW-1:0] l1_local_pht_idx_o,
     output logic [PHT_AW-1:0] l1_global_pht_idx_o,
     output logic [PHT_AW-1:0] l1_chooser_idx_o,
+    output logic        l1_lane1_valid_o,
+    output logic [31:0] l1_lane1_pc_o,
+    output logic        l1_lane1_pred_taken_o,
+    output logic [31:0] l1_lane1_pred_target_o,
+    output logic [1:0]  l1_lane1_local_pht_state_o,
+    output logic [1:0]  l1_lane1_global_pht_state_o,
+    output logic [1:0]  l1_lane1_chooser_state_o,
+    output logic [PHT_AW-1:0] l1_lane1_local_pht_idx_o,
+    output logic [PHT_AW-1:0] l1_lane1_global_pht_idx_o,
+    output logic [PHT_AW-1:0] l1_lane1_chooser_idx_o,
 
     // ================= MEM stage update path =================
     input  logic [31:0] mem_pc_i,
@@ -158,6 +177,51 @@ module branch_predictor #(
     assign if_global_pht_idx_o   = {{(PHT_AW-BTB_AW){1'b0}}, if_btb_idx};
     assign if_chooser_idx_o      = {{(PHT_AW-BTB_AW){1'b0}}, if_btb_idx};
 
+    // The second lookup is structurally independent so a fetch group carries
+    // prediction state for both adjacent instructions.  Both lanes observe
+    // the same committed global-history snapshot; speculative intra-group
+    // history chaining is intentionally deferred until the dual-issue stage.
+    wire [BTB_AW-1:0] if_lane1_btb_idx =
+        if_lane1_pc_i[BTB_AW+1:2];
+    wire [TAG_BITS-1:0] if_lane1_tag =
+        if_lane1_pc_i[BTB_AW+TAG_BITS+1:BTB_AW+2];
+    wire if_lane1_btb_hit = btb_valid[if_lane1_btb_idx] &&
+                            (btb_tag[if_lane1_btb_idx] == if_lane1_tag);
+    wire [1:0] if_lane1_l0_state = l0_pht[if_lane1_btb_idx];
+    assign lane1_pred_taken_o = if_lane1_btb_hit &&
+        (btb_is_jump[if_lane1_btb_idx] || if_lane1_l0_state[1]);
+    assign lane1_pred_target_o = if_lane1_btb_hit
+                               ? btb_target[if_lane1_btb_idx] : 32'h0;
+
+    wire [PHT_AW-1:0] if_lane1_local_hist =
+        local_hist[if_lane1_btb_idx];
+    wire [PHT_AW-1:0] if_lane1_pc_hash = pc_hash(if_lane1_pc_i);
+    wire [PHT_AW-1:0] if_lane1_local_idx =
+        if_lane1_pc_hash ^ if_lane1_local_hist;
+    wire [PHT_AW-1:0] if_lane1_global_idx =
+        if_lane1_pc_hash ^ if_global_fold;
+    wire [PHT_AW-1:0] if_lane1_chooser_idx =
+        if_lane1_pc_hash ^ if_lane1_local_hist ^ if_global_fold;
+    wire [1:0] if_lane1_local_state = local_pht[if_lane1_local_idx];
+    wire [1:0] if_lane1_global_state = global_pht[if_lane1_global_idx];
+    wire [1:0] if_lane1_chooser_state = chooser[if_lane1_chooser_idx];
+    wire if_lane1_l1_dir_taken = choose_taken(
+        if_lane1_local_state, if_lane1_global_state,
+        if_lane1_chooser_state
+    );
+    wire if_lane1_l1_pred_taken = if_lane1_btb_hit &&
+        (btb_is_jump[if_lane1_btb_idx] || if_lane1_l1_dir_taken);
+
+    assign if_lane1_local_pht_state_o  = if_lane1_l0_state;
+    assign if_lane1_global_pht_state_o = if_lane1_l0_state;
+    assign if_lane1_chooser_state_o    = T_WEAK;
+    assign if_lane1_local_pht_idx_o =
+        {{(PHT_AW-BTB_AW){1'b0}}, if_lane1_btb_idx};
+    assign if_lane1_global_pht_idx_o =
+        {{(PHT_AW-BTB_AW){1'b0}}, if_lane1_btb_idx};
+    assign if_lane1_chooser_idx_o =
+        {{(PHT_AW-BTB_AW){1'b0}}, if_lane1_btb_idx};
+
     wire [BTB_AW-1:0] mem_btb_idx = mem_pc_i[BTB_AW+1:2];
     wire [TAG_BITS-1:0] mem_tag =
         mem_pc_i[BTB_AW+TAG_BITS+1:BTB_AW+2];
@@ -193,6 +257,7 @@ module branch_predictor #(
             global_history      <= '0;
             global_history_if_q <= '0;
             l1_valid_o          <= 1'b0;
+            l1_lane1_valid_o    <= 1'b0;
             for (int i = 0; i < BTB_DEPTH; i++) begin
                 btb_valid[i]   <= 1'b0;
                 btb_is_jump[i] <= 1'b0;
@@ -201,6 +266,7 @@ module branch_predictor #(
             global_history_if_q <= global_history_next;
 
             l1_valid_o <= if_btb_hit;
+            l1_lane1_valid_o <= if_lane1_btb_hit;
 
             if (mem_update_valid) begin
                 btb_valid[mem_btb_idx]   <= 1'b1;
@@ -222,6 +288,17 @@ module branch_predictor #(
         l1_local_pht_idx_o    <= if_local_idx;
         l1_global_pht_idx_o   <= if_global_idx;
         l1_chooser_idx_o      <= if_chooser_idx;
+
+        l1_lane1_pc_o               <= if_lane1_pc_i;
+        l1_lane1_pred_taken_o       <= if_lane1_l1_pred_taken;
+        l1_lane1_pred_target_o      <= if_lane1_btb_hit
+                                    ? btb_target[if_lane1_btb_idx] : 32'h0;
+        l1_lane1_local_pht_state_o  <= if_lane1_local_state;
+        l1_lane1_global_pht_state_o <= if_lane1_global_state;
+        l1_lane1_chooser_state_o    <= if_lane1_chooser_state;
+        l1_lane1_local_pht_idx_o    <= if_lane1_local_idx;
+        l1_lane1_global_pht_idx_o   <= if_lane1_global_idx;
+        l1_lane1_chooser_idx_o      <= if_lane1_chooser_idx;
 
         if (mem_update_valid) begin
             btb_tag[mem_btb_idx]    <= mem_tag;

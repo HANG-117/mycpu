@@ -3,7 +3,7 @@
 ## 1. 目的
 
 本流程用于把 myCPU 从当前 RV32IM_Zicsr 六级顺序核，持续演进为可验证、
-可综合、可上板的乱序双发射 CPU。它约束每轮工作的顺序：
+可综合、可上板的乱序单发射 CPU。它约束每轮工作的顺序：
 
 ```text
 需求/约束
@@ -57,7 +57,7 @@
 
 - RV32IM_Zicsr；
 - machine-mode trap、mret、timer/software interrupt；
-- 双发射、乱序执行/完成、最多双退休；
+- 每拍最多单rename/dispatch/issue、乱序执行/完成、最多双退休；
 - 精确异常和中断；
 - DRAM、LED、SEG、SW、KEY、CNT、CLINT 地址语义保持；
 - 官方 v2 core diff 与真实 MMIO board trace；
@@ -69,14 +69,14 @@
 
 | 项目 | 初始目标 |
 |---|---:|
-| Fetch/decode/rename/dispatch | 2 / cycle |
+| Fetch | 2 / cycle，作为前端缓冲供给 |
+| Decode/rename/dispatch | 1 / cycle |
 | ROB | 16 entries，参数化 |
 | 物理整数寄存器 | 48 |
 | Integer IQ | 12 entries |
-| Integer issue | 2 / cycle |
-| LSU issue | 1 / cycle |
+| 统一 issue/select | 最多 1 / cycle |
 | LQ/SQ | 8 / 8 |
-| Writeback | 最多 2 / cycle |
+| Completion/writeback | 单仲裁口；冲突进入结果等待 |
 | Commit | 最多 2 / cycle |
 
 结构扩容必须同时满足：对应 full/occupancy 事件证明它是瓶颈，且 FPGA 资源、
@@ -271,24 +271,52 @@ Fmax 与验证复杂度可接受。
   ID 单分配、普通 WB 按 tag completion、分支选择性恢复和退休逐字段对照；
 - 接入过程暴露并修复了 15→1 环形恢复距离位宽错误，也明确了分支恢复积压
   后 ROB 即使单发射也可能同拍接受两项；
-- ROB accepted retirement 已接管普通 GPR lane0/lane1 写口，IRQ 暂用第三
-  写口桥接；
-- `minstret` 普通路径已改为消费 ROB accepted retirement 的0/1/2条计数，
-  并用独立单测覆盖双退休和RV32跨半部进位；MRET/IRQ计数仍有过渡桥接；
+- ROB accepted retirement 已接管 GPR lane0/lane1、CSR、`minstret`、
+  trap/MRET/IRQ 与外部 DPI/Spike；IRQ 只接受最老head后清窗，旧第三GPR写口
+  恒无效，CSR lane0 按单口规则独占退休；
 - 验证平台已统一 manifest、prepare、runner、verdict、stats 和 current
-  result，full profile 76/76；
+  result，精确store修复后full profile 79/79（含dual_fetch、pair_decode与
+  dcache/MEM定向）；
 - LSU早期L0 probe已接入EX2/EXMEM/WB的已就绪基址前递，五项基线更新为
   88221 cycles / 79206 commits / weighted IPC 0.897813；相对旧基线周期减少
   7.056%，真实IPS仍取决于Vivado Fmax；
 - 已配置Yosys 0.67 + sv2v 0.0.13。早期地址加法采用EX2独立、EXMEM/WB共享
   的两级结构，全核Xilinx-7 estimated LCs 7937→7685；Vivado时序待签核。
+- 双取指阶段已接入两个相邻IROM读口、slot0/slot1预测和固定两项有序IF队列；
+  新增dual_fetch门禁与FETCH-STATS；IF队列现已暴露lane1，第二decoder输出
+  metadata和同包RAW/WAW/控制/串行化分类，新增pair_decode门禁及
+  PAIR-DECODE-STATS，full profile为79/79；
+- 双取指/双译码观察基线为87880 cycles / 79206 commits / weighted IPC
+  0.901297；terminal retirement 后为87885 / 79206 / 0.901246，只在五个程序
+  退出边界各增加1周期。当前后端仍单dispatch/单发射；
+- 五项42251个observed pair中，当前“相邻、独立、双simple ALU”候选仅64
+  （0.151476%）。因此直接增加窄相邻双发射不足以支撑长期IPC目标，后续必须
+  用rename消除假WAW并用IQ在更宽窗口选择ready指令；
+- 按用户决定，先连续完成功能阶段，再统一进行Yosys/Vivado时序面积优化。
+  因此双宽功能开发期间保留Fmax风险记录，但不以反复综合中断功能迭代。
 
 下一结构里程碑：
 
-长期乱序双发射目标已恢复推进，下一阶段按以下顺序执行：
+用户在2026-08-02停止乱序双发射后端，主线改为乱序单发射。下一阶段按以下
+顺序执行：
 
-1. CSR、同步异常、MRET 和中断分开迁移，补 terminal retirement 整核测试；
-2. store/MMIO 继续保守，单独证明未退休指令没有外部副作用；
-3. 对外 `retire_bundle_t` 切到 ROB，并完成第一次真实双退休 Spike 差分；
-4. 用Yosys先筛查三写口过渡寄存器堆资源，再用Vivado签核Fmax/PPA；
-5. 双退休稳定后再开始 RAT/PRF。
+1. 阶段0已完成：consumer携带精确ROB producer tag/ready并在EX1等待结果，
+   删除全局ID pending阻塞；五项295464→126393 cycles，performance 5/5、
+   CSR 13/13、full 79/79。L0 producer值受older-store和epoch门禁；
+2. 阶段0.5已完成：ROB年龄/地址/byte-enable消歧、完整覆盖store forwarding、
+   DCache握手修复、主hit快路、store元数据提前可见和commit-store并行load
+   probe，五项126393→94290 cycles、IPC 0.840025；
+3. 阶段0.6已完成tagged DCache response接口；两个直接接入的IQ原型因load
+   归属错误和IPC回退被删除；阶段0.7已实现单项pending-load按tag完成，
+   full 79/79但五项94314/0.839812，未形成性能收益；
+4. 阶段0.8已增加恢复/终止退休后的live-tag丢弃：被杀pending load以tombstone
+   消费匹配迟到响应，定向、性能5/5和full 79/79通过，性能保持0.839812；
+5. 阶段0.9用注册EX2年轻非Load作为miss detach收益门禁，v2由474670719改善到
+   472692801 cycles，但仍比阶段0.6慢0.778%；refill按line放宽L0因linkedlist
+   错误否决，所有长期性能工作必须把v2列为A/B门禁；
+6. 下一步增加blocked-token最小等待窗口，再增加最小LSQ/部分覆盖合并，并接入单宽
+   RAT/free list/PRF与只缓存blocked token的IQ单选择口，
+   保留普通direct path，解耦整数/分支、LSU、
+   MDU和完成仲裁；
+7. 全部功能与完整回归稳定后，再集中运行Yosys筛查并用Vivado post-route
+   签核Fmax/PPA。

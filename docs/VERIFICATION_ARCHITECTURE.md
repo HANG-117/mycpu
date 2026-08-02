@@ -37,14 +37,16 @@ flowchart LR
 | 仿真参数 | `sim/sim_config.{hpp,cpp}` | 集中解析并测试 plusarg/路径配置 |
 | 双退休协议 | `sim/retire_protocol.hpp` | 两槽结构与协议不变量 |
 | 退休计数单测 | `tests/tb_csr_retire_counter.sv` | 检查 `minstret` 的0/1/2退休、写优先和64位进位 |
+| 双取指定向 | `tests/tb_dual_fetch_frontend.sv` | 检查双槽顺序、slot0杀伤、slot1重定向、队列反压与L1修正 |
+| 成对译码定向 | `tests/tb_pair_decode.sv` | 检查lane1译码以及RAW/WAW/控制/串行化/双ALU候选分类 |
 | 签名检查 | `sim/signature_check.hpp` | 对已退休 GPR 写进行结构化 PASS/FAIL 判定 |
 | RTL DPI 发送端 | `rtl/core/cpu_verification_monitor.sv` | 每周期发送退休 bundle并采集性能事件 |
-| 退休控制适配 | `rtl/core/cpu_retire_ctrl.sv` | ROB年龄退休、GPR写口、旧WB对外退休过渡边界 |
+| 退休控制 | `rtl/core/cpu_retire_ctrl.sv` | ROB年龄退休、GPR/CSR/terminal边界、对外双槽退休与影子断言 |
 | 套件清单 | `regression/config/suites.json` | profile、case、prepare、判定和保留策略 |
 | 唯一回归入口 | `regression/scripts/run_regression.py` | suite 编排、去重准备、执行和报告 |
 | 流式执行 | `regression/scripts/executor.py` | 全流 marker、有界 tail、进程组 timeout |
 | 结果分类 | `regression/scripts/verdict.py` | PASS/FAIL/TIMEOUT/INFRA_ERROR |
-| 统计解析 | `regression/scripts/stats.py` | 所有 runner 共用的 SIM/BP/stall 正则 |
+| 统计解析 | `regression/scripts/stats.py` | 所有 runner 共用的 SIM/BP/fetch/stall 正则 |
 | 数据集报告 | Makefile | core diff、board trace、summary |
 | 日志保留 | `sim/prune_dataset_reports.py` | 限制时间戳数据集日志数量 |
 | 开源综合门禁 | `make yosys_core` / `make yosys_module` | sv2v 展开 SystemVerilog，Yosys 做 Xilinx-7 资源与映射 A/B |
@@ -62,7 +64,7 @@ flowchart LR
 7. 每个循环分别评估低电平和高电平；
 8. RTL 在 CPU 上升沿通过 DPI 发送退休 bundle；
 9. 达到 PASS、FAIL、数据集终点、`$finish` 或 max cycles 后退出；
-10. 输出退休、分支、stall 和 DCache 统计并释放资源。
+10. 输出退休、分支、双取指、成对译码、stall 和 DCache 统计并释放资源。
 
 默认不开波形；只有 `+vcd` 或 `+wave` 且没有 `+no_wave` 时才生成 VCD。
 
@@ -85,7 +87,8 @@ RTL 把 `FENCE.I` 作为合法 no-op 的兼容行为；不再启用 Zbb、Zbc �
 - GPR 写回包含 `wen/rd/wdata`；
 - 同周期双退休计入 `dual_cycles`。
 
-当前顺序 CPU 只使用 lane0。未来 ROB 接入 lane1 时，验证平台接口不再需要重写。
+当前活动后端仍单dispatch，但外部事件已经直接来自 ROB accepted retirement；
+当恢复或长延迟造成 ready head 积压时，同拍 lane0/lane1 会真实送入 Spike。
 
 协议单测：
 
@@ -124,8 +127,10 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `make run TEST=name DIFFTEST=0` | 关 | 真实映射 | RTL-only 调试 |
 | `make run_all` | 开 | 真实映射 | manifest 中 17 个 C + 40 个 RV32UI |
 | `make run_csr` | 关 | 真实映射 | 11 个结构化签名 CSR/trap/interrupt 测试 |
-| `make test_dcache` | 关 | 不适用 | DCache/MEM 独立 testbench |
-| `make test_rob` | 关 | 不适用 | 16 项 ROB 协议、恢复、异常与环回定向测试 |
+| `make test_dcache` | 关 | 不适用 | DCache/MEM 握手、命中快路、refill、store side effect 独立 testbench |
+| `make test_rob` | 关 | 不适用 | 16 项 ROB 协议、恢复、异常、环回和 load/store 年龄/字节转发定向测试 |
+| `make test_dual_fetch` | 关 | 不适用 | slot0/slot1 顺序、跳转杀伤、队列容量和L1修正 |
+| `make test_pair_decode` | 关 | 不适用 | lane1译码、同包RAW/WAW、控制屏障和保守双ALU候选 |
 | `make ooo_smoke` | 开 | 真实映射 | 退休协议、ROB 模块和 pipeline 差分冒烟 |
 | `make perf_baseline` | 开 | 真实映射 | 固定五项性能微套件与 CSV |
 | `make yosys_core` | 不适用 | 不适用 | 扁平化 myCPU 的 Xilinx-7 资源趋势报告 |
@@ -147,6 +152,8 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `+no_wave` | 禁止波形 |
 | `+vcd` / `+wave` | 请求 VCD |
 | `+trace` | 打印每条架构退休 |
+| `+store_debug` | 打印 store metadata/commit、DCache store/write 与 DRAM 可见性 |
+| `+lsu_debug` | 按周期标记 older-store、commit-port、DCache-wait 三类 LSU stall |
 | `+quiet_commit` | 旧版 RTL 逐条打印控制；数据集目标仍传入，但当前退休输出已经统一由 C++ 的 `+trace` 控制 |
 | `+max_cycles=N` | 仿真周期上限 |
 | `+progress_interval=N` | 长程序进度周期 |
@@ -190,6 +197,12 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 - core diff 在此之前出现 Spike mismatch：FAIL；
 - board trace 到达 final loop：正常结束；
 - max cycles 仅表示未得到明确 PASS，不应伪装成通过。
+
+2026-08-02 当前完整 core diff 基线已经再次跑到最终自旋点：
+560390643 cycles / 380344568 commits / IPC 0.678713，结果为 PASSED；报告为
+`regression/reports/dataset/run_core_diff_20260802_103455.summary.txt`。100000
+周期快速门禁也可通过覆盖 `DATASET_MAX_CYCLES` 使用，但其判定只能是“到上限前
+无 mismatch”，不能替代上述完整 PASS。
 
 ### 统一回归
 
@@ -259,6 +272,8 @@ make run_csr
 - 同周期双分配、双完成、双退休保持 lane0 older；
 - lane0 exception/MRET 独占，lane1 exception 可跟随一条更老正常退休；
 - terminal retirement 清除全部更年轻项；
+- IRQ pending 时只接受最老一项后清空窗口；
+- lane0 CSR 即使容量为2也必须单独接受，年轻项下一拍退休；
 - selective recovery 跨 15/0 环界仍只保留 recovery tag 及其更老项；
 - 只剩一个空位时只接受 lane0；
 - full 状态允许同周期退二进二；
@@ -269,17 +284,26 @@ pointer/count、valid/count 和 older terminal/younger retirement 等不变量�
 此外，`myCPU.sv` 在所有构建中通过 `cpu_retire_ctrl.sv` 例化同一个 ROB：
 
 - 实际 ID→EX1 token 分配 lane0 并携带 tag 穿过流水线；
-- 旧 WB 提交作为完成事件；
+- WB 只作为带 tag 的完成事件；
 - 分支误预测按 resolving branch tag 恢复；
 - 用 tag 索引保存旧 WB 期望值，逐字段比较 ROB lane0/lane1 年龄退休；
 - 分配、完成、恢复 tag 丢失都会立即触发断言。
 
-ROB 的 accepted retirement 已接管普通 GPR 写端口，并允许同周期两条按年龄
-写回；IRQ 同拍旧 WB 写暂由优先级最高的第三端口桥接。`minstret` 普通路径
-已按 ROB accept 数量计数，MRET/IRQ仍有过渡补计；对外 Spike/DPI、CSR写、
-trap 和 store/MMIO 仍使用旧顺序边界。因此当前已经验证
-ROB→GPR 的普通提交链，但还不是完整的 ROB 架构退休；terminal retirement
-和副作用迁移仍是明确缺口。
+ROB 的 accepted retirement 已接管 GPR、CSR、`minstret`、trap/MRET/IRQ、
+store/MMIO 和对外 Spike/DPI。外部退休统计已在单dispatch程序中观察到真实
+dual cycles；旧 IRQ 第三写口恒为无效。同步异常、MRET、IRQ清窗和 CSR 单口
+串行由 `tb_rob` 与 11 个 CSR/trap/interrupt 签名测试共同覆盖。
+
+`tb_rob` 还覆盖 store head 必须等待匹配 done tag、异常 store 不等待 memory
+ack、最年轻 completed GPR writer 旁路、unfinished writer pending，以及完成但
+未退休的 CSR 写按当前 tag/地址向年轻 CSR 供值。CSR 场景还明确检查查询不能
+读取自身或更年轻写；
+`tb_mem_stage_dcache` 覆盖连续两条 store 在 valid 不落低时仍各发一次、MMIO
+store的请求fire/下一拍tagged ack、older-store load barrier 和跨 store epoch
+的旧 early-load replay。`tb_dcache`还为每个load提供opaque request id，检查
+miss响应即使在背压期间把输入切换为另一条store，也必须保持原请求id。
+这些门禁证明当前精确 sink、地址/byte-enable消歧和完整覆盖转发，但不等价于
+已经有独立LSQ；部分覆盖合并、投机load violation检测和按tag异步完成尚未实现。
 
 当前 rv32ui 启用集为 40 项，`make run_rv32ui` 对数量和结果同时检查。
 导入脚本明确排除：
@@ -309,6 +333,44 @@ make perf_baseline
 当前 DCache 统计还输出 `early_candidate`、`early_blocked`、`early_hit`：计数
 只在 EX1 token 实际推进时采样，避免把停顿期间同一候选重复累计。它们用于
 判断 L0 未命中究竟来自容量、数据未就绪还是正常 miss，不参与功能 PASS。
+
+双取指前端输出稳定的 `[FETCH-STATS]`：
+
+- `groups`：IF 队列接受的取指组数；
+- `instructions`：组内 slot0+有效 slot1 总数；
+- `lane1/lane1_rate`：第二槽实际接受次数和相对 group 比例；
+- `backpressure`：两项队列因空间不足拒绝当前组的周期；
+- `l1_corrections`：队列内 L1 预测发生方向/目标修正的次数。
+
+`[PAIR-DECODE-STATS]` 只在当前 lane0 真正出队时对 resident lane1 采样一次：
+
+- `observed`：实际观察的相邻指令对；
+- `raw/waw`：lane0目的寄存器对lane1真实源、两槽目的寄存器冲突；
+- `control`：lane0分支/跳转/异常年龄屏障；
+- `serialized`：当前首个双ALU阶段保守排除的memory/M/CSR/SYSTEM/illegal；
+- `dual_candidates/candidate_rate`：两条独立simple integer ALU的数量和比例。
+
+以上字段由同一个 `stats.py` 写入 full regression 的 `cases.csv` 和性能 CSV，
+用于证明 slot1 覆盖、解释前端周期变化并保留历史双槽机会测量，不参与功能
+PASS/FAIL。`dual_fetch`、`pair_decode`和`dcache`已加入 smoke/full profile；
+当前 full 为79/79。
+
+`rob` 门禁还覆盖阶段0 dependency token：youngest producer identity、pending到
+ready的exact-tag读取、错误generation拒绝供值，以及EX2/MEM两个load年龄查询
+对同一older store给出一致阻塞。五项Spike性能套件同时充当端到端依赖链门禁，
+曾分别定位正式MEM响应与旧L0 bypass优先级、dependent store过早唤醒和epoch
+变化后三类错误。
+
+`tb_mem_stage_dcache`现额外覆盖单项非阻塞Load完成协议：冷miss请求接受时必须
+释放当前token但不得生成WB结果；独立年轻ALU必须能先通过普通MEM路径；refill
+返回必须携带原Load ROB tag和数据，且不得误报为当前EX/MEM token fire。整机
+性能5项和full 79项继续验证退休顺序。`tb_rob`现检查分支恢复同拍及异常终止
+退休时的exact-generation live-tag结果；`tb_mem_stage_dcache`检查被杀pending
+Load保持tombstone、匹配迟到响应被吞掉且不产生MEM/WB结果。
+
+需要逐拍定位 store/retirement 时，可以显式加 `+store_debug` 或
+`+retire_debug`。两者默认关闭，不会在正常回归中产生逐条日志，也不会改变
+`regression/reports/current/` 的覆盖式生命周期。
 
 ### 开源综合 A/B
 
@@ -375,3 +437,15 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-07-31 | myCPU 顶层封装 | DPI、退休影子检查和性能统计迁入独立monitor；early-dcache仅结构迁移，验证协议、marker和判定不变 |
 | 2026-07-31 | minstret 双宽退休计数 | smoke/full 增加csr_retire_counter门禁；验证0/1/2计数、显式写优先和RV32跨半部进位 |
 | 2026-07-31 | LSU早期探测与Yosys闭环 | 新增early candidate/blocked/hit归因及可重复综合入口；full更新为76/76，报告固定覆盖不累积 |
+| 2026-08-01 | 双端口取指 | 新增dual_fetch定向套件与FETCH-STATS统一解析；full更新为77/77，既有Spike/CSR/RV32UI判定不变 |
+| 2026-08-01 | 第二译码槽与同包分类 | 新增pair_decode定向套件与PAIR-DECODE-STATS；full更新为78/78，活动退休差分判定不变 |
+| 2026-08-01 | ROB terminal retirement | 外部DPI/Spike、CSR/trap/MRET/IRQ/minstret切到accepted ROB head；ROB定向增加IRQ清窗与CSR单口；full保持78/78 |
+| 2026-08-02 | 精确store提交与功能回归修复 | 新增dcache/MEM门禁、连续tagged store、异常store、store epoch replay与ROB operand pending覆盖；CSR 13/13、full 79/79；日志仍默认有界且调试打印仅plusarg启用 |
+| 2026-08-02 | 路线改为乱序单发射 | 验证判定和SoC接口无变化；后续新增单宽rename/IQ/LSQ测试，不再建设双dispatch正确性门禁 |
+| 2026-08-02 | producer tag/ready阶段0 | ROB定向增加producer identity、exact-tag/generation和双load-query覆盖；性能5/5、CSR 13/13、full 79/79，报告生命周期不变 |
+| 2026-08-02 | run_core_diff CSR年龄旁路修复 | `tb_rob`增加CSR年龄/地址/方向定向；完整core diff在560390643周期到最终自旋点，CSR 13/13、full 79/79；报告保留策略无变化 |
+| 2026-08-02 | LSU消歧/转发与DCache快路 | `tb_rob`增加unknown/nonalias/full-byte/partial-byte/MMIO门禁；`tb_dcache`增加S_RESP期间store不得假ready及主hit同拍完成；新增按plusarg启用的LSU/DRAM归因打印，默认报告生命周期和Spike判定不变；CSR 13/13、full 79/79、性能5/5 |
+| 2026-08-02 | Store协议收敛与tagged load返回 | MEM/DCache定向改为请求fire后下一拍tagged ack，并检查miss response id跨背压/输入切换稳定；trap-kill副作用断言允许已获ROB-head授权的store；最终full 79/79、性能5/5，v2 core diff在469043184周期到最终自旋，报告生命周期无变化 |
+| 2026-08-02 | 单项非阻塞Load完成槽 | `tb_mem_stage_dcache`增加miss detach、年轻ALU越过和旧tag返回门禁；性能5/5、full 79/79。报告仍覆盖写current，失败Store-buffer原型未进入活动验证架构；本阶段未重跑v2长测 |
+| 2026-08-02 | pending Load存活查询与迟到响应丢弃 | `tb_rob`增加分支恢复/终止退休live-tag门禁，`tb_mem_stage_dcache`增加killed response drop；性能5/5为94314/79206/0.839812，full 79/79；报告结构与有界生命周期无变化 |
+| 2026-08-02 | miss detach收益门禁与v2 A/B | `tb_mem_stage_dcache`强制enable继续覆盖detach协议；整机仅在EX2有年轻非Load时detach。短性能5/5为94300/79206/0.839936，full 79/79；v2 Spike PASS为472692801/380344568/0.804634。refill按line放宽L0实验使linkedlist FAIL并已回退 |

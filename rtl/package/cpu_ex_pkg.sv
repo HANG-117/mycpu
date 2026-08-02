@@ -17,6 +17,9 @@ package cpu_ex_pkg;
         // pipeline ready chain.
         logic        load_hit_early;
         logic [31:0] load_rdata_early;
+        // Snapshot the store epoch in the same EX1 cycle as the L0 data.
+        // Sampling it later can pair pre-store data with a post-store epoch.
+        logic [7:0]  load_store_epoch;
 
         logic [31:0] pc_plus4;
         logic [31:0] branch_target;
@@ -79,6 +82,10 @@ package cpu_ex_pkg;
         logic [4:0]  rd;
         logic [31:0] imm;
         logic [31:0] alu_result;
+        // LOAD/STORE effective address is always rs1 + imm.  Keep it
+        // separate from the generic ALU result so LSU metadata cannot depend
+        // on the decoded ALU operation.
+        logic [31:0] lsu_addr;
         logic [31:0] rs2_val;
         logic [31:0] rs1_val;
 
@@ -101,6 +108,7 @@ package cpu_ex_pkg;
         // 供下一条指令前递；miss 保持为 0，仍走正常 MEM/refill 流程。
         logic        load_hit_early;
         logic [31:0] load_rdata_early;
+        logic [7:0]  load_store_epoch;
         logic [31:0] pc_plus4;
 
         logic        actual_taken;

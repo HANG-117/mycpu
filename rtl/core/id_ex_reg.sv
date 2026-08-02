@@ -8,6 +8,10 @@ module id_ex_reg import cpu_id_pkg::*;(
     input logic wb_wen_i,
     input logic [4:0] wb_rd_i,
     input logic [31:0] wb_wdata_i,
+    input logic        rs1_tag_ready_i,
+    input logic [31:0] rs1_tag_value_i,
+    input logic        rs2_tag_ready_i,
+    input logic [31:0] rs2_tag_value_i,
 
     input id_ex_data_t id_data_i,
     input id_ex_ctrl_t id_ctrl_i,
@@ -41,11 +45,14 @@ module id_ex_reg import cpu_id_pkg::*;(
                 id_ex_data_o <= id_data_i;
                 id_ex_ctrl_o <= id_ctrl_i;
                 early_load_addr_o <= id_data_i.rs1_val + id_data_i.imm;
-                early_load_addr_valid_o <= valid_i;
+                early_load_addr_valid_o <= valid_i &&
+                                           (!id_ctrl_i.uses_rs1 ||
+                                            id_data_i.rs1_ready);
 
                 // The register file writes on this same edge, so its
                 // asynchronous ID read may still contain the old value.
-                if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
+                if (valid_i && !id_data_i.rs1_producer_valid &&
+                    wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs1)) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
                     // WB data is already the architecturally selected value on
@@ -54,20 +61,41 @@ module id_ex_reg import cpu_id_pkg::*;(
                     early_load_addr_o <= wb_wdata_i + id_data_i.imm;
                     early_load_addr_valid_o <= valid_i;
                 end
-                if (valid_i && wb_wen_i && (wb_rd_i != 5'd0) &&
+                if (valid_i && !id_data_i.rs2_producer_valid &&
+                    wb_wen_i && (wb_rd_i != 5'd0) &&
                     (wb_rd_i == id_data_i.rs2))
                     id_ex_data_o.rs2_val <= wb_wdata_i;
-            end else if (!ex1_allowin_i && valid_o && wb_wen_i &&
-                         (wb_rd_i != 5'd0)) begin
+            end else if (!ex1_allowin_i && valid_o) begin
+                // A blocked consumer remembers an exact ROB result before the
+                // producer can retire and its tag disappears from the live
+                // window.  Once captured, *_ready remains sticky.
+                if (id_ex_data_o.rs1_producer_valid &&
+                    !id_ex_data_o.rs1_ready && rs1_tag_ready_i) begin
+                    id_ex_data_o.rs1_val <= rs1_tag_value_i;
+                    id_ex_data_o.rs1_ready <= 1'b1;
+                    early_load_addr_o <= rs1_tag_value_i +
+                                         id_ex_data_o.imm;
+                    early_load_addr_valid_o <= 1'b1;
+                end
+                if (id_ex_data_o.rs2_producer_valid &&
+                    !id_ex_data_o.rs2_ready && rs2_tag_ready_i) begin
+                    id_ex_data_o.rs2_val <= rs2_tag_value_i;
+                    id_ex_data_o.rs2_ready <= 1'b1;
+                end
+
                 // Elastic buffering can keep this token resident after its
                 // producer has left all forwarding stages.  Refresh captured
                 // operands from architectural writeback while it waits.
-                if (wb_rd_i == id_ex_data_o.rs1) begin
+                if (!id_ex_data_o.rs1_producer_valid && wb_wen_i &&
+                    (wb_rd_i != 5'd0) &&
+                    (wb_rd_i == id_ex_data_o.rs1)) begin
                     id_ex_data_o.rs1_val <= wb_wdata_i;
                     early_load_addr_o <= wb_wdata_i + id_ex_data_o.imm;
                     early_load_addr_valid_o <= 1'b1;
                 end
-                if (wb_rd_i == id_ex_data_o.rs2)
+                if (!id_ex_data_o.rs2_producer_valid && wb_wen_i &&
+                    (wb_rd_i != 5'd0) &&
+                    (wb_rd_i == id_ex_data_o.rs2))
                     id_ex_data_o.rs2_val <= wb_wdata_i;
             end
         end

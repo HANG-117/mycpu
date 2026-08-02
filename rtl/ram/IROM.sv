@@ -14,5 +14,5 @@ module IROM (
             $display("[RTL] WARNING: No hex_file specified. Memory uninitialized!");
         end
     end
-    assign spo = mem[a];
+    assign spo = mem[a[11:0]];
 endmodule

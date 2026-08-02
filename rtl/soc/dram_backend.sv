@@ -23,6 +23,10 @@ module dram_backend (
     // of making the cache depend on the BRAM implementation detail.
     logic        read_valid_q;
     logic        read_data_valid_q;
+`ifdef VERILATOR
+    logic [31:0] read_addr_q;
+    logic [31:0] read_data_addr_q;
+`endif
 
     // rtl/ram/BRAM.sv has an output register.  A final read therefore needs
     // one additional enable-only cycle to move its last douta_reg value to
@@ -62,6 +66,10 @@ module dram_backend (
             bram_read_tail_q <= 1'b0;
             rsp_valid_o  <= 1'b0;
             rsp_rdata_o  <= 32'd0;
+`ifdef VERILATOR
+            read_addr_q <= 32'd0;
+            read_data_addr_q <= 32'd0;
+`endif
         end else begin
             bram_valid_q <= req_valid_i && req_ready_o;
             bram_write_q <= req_write_i;
@@ -76,6 +84,20 @@ module dram_backend (
             read_data_valid_q <= read_valid_q;
             rsp_valid_o  <= read_data_valid_q;
             rsp_rdata_o  <= bram_rdata;
+`ifdef VERILATOR
+            if (bram_valid_q && !bram_write_q)
+                read_addr_q <= bram_addr_q;
+            if (read_valid_q)
+                read_data_addr_q <= read_addr_q;
+            if ($test$plusargs("store_debug")) begin
+                if (bram_valid_q && bram_write_q)
+                    $display("[DRAM-WR-VISIBLE] addr=0x%08h wdata=0x%08h be=%b",
+                             bram_addr_q, bram_wdata_q, bram_be_q);
+                if (read_data_valid_q)
+                    $display("[DRAM-RD-RETURN] addr=0x%08h rdata=0x%08h",
+                             read_data_addr_q, bram_rdata);
+            end
+`endif
 
             // Keep EN high for one read-only drain cycle.  This is essential
             // for the behavioural BRAM and does not alter any board memory.

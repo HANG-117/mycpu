@@ -12,6 +12,20 @@ module cpu_verification_monitor (
     input logic                           mul_stall_i,
     input logic                           div_stall_i,
     input logic                           mem_mispredict_i,
+    input logic                           fetch_group_accept_i,
+    input logic                           fetch_lane1_accept_i,
+    input logic                           fetch_backpressure_i,
+    input logic                           fetch_correction_i,
+    input logic                           pair_observe_i,
+    input logic                           pair_raw_i,
+    input logic                           pair_waw_i,
+    input logic                           pair_control_i,
+    input logic                           pair_serialized_i,
+    input logic                           pair_dual_candidate_i,
+    input logic                           issue_window_spill_i,
+    input logic                           issue_window_bypass_i,
+    input logic                           issue_window_blocked_issue_i,
+    input logic                           issue_window_wait_i,
     input logic                           if_id_valid_i,
     input logic                           ex1_allowin_i,
     input logic                           raw_stall_id_ex_i,
@@ -34,7 +48,8 @@ module cpu_verification_monitor (
     input logic                           trap_kill_younger_i,
     input logic                           dram_req_valid_i,
     input logic                           dram_req_write_i,
-    input logic                           perip_wen_i
+    input logic                           perip_wen_i,
+    input logic                           store_commit_valid_i
 );
 
 `ifdef ENABLE_DIFFTEST
@@ -71,6 +86,18 @@ module cpu_verification_monitor (
         input byte early_candidate, input byte early_blocked,
         input byte early_hit
     );
+    import "DPI-C" function void fetch_stat_step(
+        input byte group_accept, input byte lane1_accept,
+        input byte backpressure, input byte correction
+    );
+    import "DPI-C" function void pair_decode_stat_step(
+        input byte pair_observe, input byte raw, input byte waw,
+        input byte control, input byte serialized, input byte dual_candidate
+    );
+    import "DPI-C" function void issue_window_stat_step(
+        input byte spill, input byte bypass_issue,
+        input byte blocked_issue, input byte blocked_wait
+    );
 
     wire stat_load_wait_stall = !trap_flush_i && lsu_stall_i;
     wire stat_mul_wait_stall  = !trap_flush_i && !lsu_stall_i && mul_stall_i;
@@ -96,7 +123,7 @@ module cpu_verification_monitor (
                           !ex_mem_ctrl_i.exc_valid && !trap_flush_i;
     wire stat_load_event  = stat_mem_event && ex_mem_ctrl_i.load;
     wire stat_store_event = stat_mem_event && ex_mem_ctrl_i.store;
-    wire [31:0] stat_mem_addr = ex_mem_data_i.alu_result & 32'hffff_fffc;
+    wire [31:0] stat_mem_addr = ex_mem_data_i.lsu_addr & 32'hffff_fffc;
     wire [31:0] stat_load_stride = stat_mem_addr - stat_prev_load_addr;
     wire stat_load_dram = (stat_mem_addr >= 32'h8010_0000) &&
                           (stat_mem_addr <  32'h8014_0000);
@@ -146,8 +173,12 @@ module cpu_verification_monitor (
     always_ff @(posedge clk_i) begin
         if (!rst_i) begin
             assert (!(trap_kill_younger_i &&
-                      ((dram_req_valid_i && dram_req_write_i) || perip_wen_i)))
+                      ((dram_req_valid_i && dram_req_write_i) || perip_wen_i) &&
+                      !store_commit_valid_i))
                 else $fatal(1, "Younger memory side effect escaped WB trap kill");
+            assert (!(((dram_req_valid_i && dram_req_write_i) || perip_wen_i) &&
+                      !store_commit_valid_i))
+                else $fatal(1, "Store side effect escaped accepted ROB-head commit");
 
             stall_stat_step(
                 {7'b0, stat_raw_stall}, {7'b0, stat_load_wait_stall},
@@ -171,6 +202,26 @@ module cpu_verification_monitor (
                 {7'b0, early_probe_blocked_i && ex1_allowin_i},
                 {7'b0, early_probe_candidate_i && ex1_allowin_i &&
                         early_probe_hit_i}
+            );
+            fetch_stat_step(
+                {7'b0, fetch_group_accept_i},
+                {7'b0, fetch_lane1_accept_i},
+                {7'b0, fetch_backpressure_i},
+                {7'b0, fetch_correction_i}
+            );
+            pair_decode_stat_step(
+                {7'b0, pair_observe_i},
+                {7'b0, pair_observe_i && pair_raw_i},
+                {7'b0, pair_observe_i && pair_waw_i},
+                {7'b0, pair_observe_i && pair_control_i},
+                {7'b0, pair_observe_i && pair_serialized_i},
+                {7'b0, pair_observe_i && pair_dual_candidate_i}
+            );
+            issue_window_stat_step(
+                {7'b0, issue_window_spill_i},
+                {7'b0, issue_window_bypass_i},
+                {7'b0, issue_window_blocked_issue_i},
+                {7'b0, issue_window_wait_i}
             );
         end
     end

@@ -15,6 +15,7 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex_mem_ctrl_i,
     input  logic         fwd_ex_mem_valid_i,
     input  logic         fwd_ex_mem_result_valid_i,
+    input  logic         fwd_ex_mem_early_bypass_safe_i,
     input  logic [31:0]  fwd_ex_mem_load_rdata_i,
     input  logic [1:0]   fwd_ex_mem_load_addr_offset_i,
 
@@ -23,8 +24,14 @@ module ex1_stage(
     input  logic         fwd_mem_wb_valid_i,
     input  logic [31:0]  wb_wdata_i,
 
+    input  logic         rob_src1_ready_i,
+    input  logic [31:0]  rob_src1_value_i,
+    input  logic         rob_src2_ready_i,
+    input  logic [31:0]  rob_src2_value_i,
+
     input  logic         early_load_hit_i,
     input  logic [31:0]  early_load_rdata_i,
+    input  logic [7:0]   store_epoch_i,
     input  logic [31:0]  early_load_addr_i,
     input  logic         early_load_probe_safe_i,
     input  logic [31:0]  fwd_ex2_lsu_base_i,
@@ -51,6 +58,13 @@ module ex1_stage(
     logic        ex_mem_load_dependency;
     logic        ex_mem_load_result_available;
     logic        ex_mem_load_wait;
+    logic        rs1_ex2_match;
+    logic        rs1_ex_mem_match;
+    logic        rs2_ex2_match;
+    logic        rs2_ex_mem_match;
+    logic        rs1_result_available;
+    logic        rs2_result_available;
+    logic        operand_wait;
     logic [31:0] early_load_effective_addr;
     logic [31:0] early_load_forward_data;
     logic        early_load_forward_hit;
@@ -74,33 +88,64 @@ module ex1_stage(
     // load's hit bit is registered in EX/MEM, a hit forwards immediately; a
     // miss holds only this local bank until the load reaches WB.  No DCache
     // combinational signal feeds the front-end ready chain.
+    assign rs1_ex2_match = data_i.rs1_producer_valid &&
+                           fwd_ex2_valid_i &&
+                           (fwd_ex2_data_i.rob_tag ==
+                            data_i.rs1_producer_tag);
+    assign rs2_ex2_match = data_i.rs2_producer_valid &&
+                           fwd_ex2_valid_i &&
+                           (fwd_ex2_data_i.rob_tag ==
+                            data_i.rs2_producer_tag);
+    assign rs1_ex_mem_match = data_i.rs1_producer_valid &&
+                              fwd_ex_mem_valid_i &&
+                              (fwd_ex_mem_data_i.rob_tag ==
+                               data_i.rs1_producer_tag);
+    assign rs2_ex_mem_match = data_i.rs2_producer_valid &&
+                              fwd_ex_mem_valid_i &&
+                              (fwd_ex_mem_data_i.rob_tag ==
+                               data_i.rs2_producer_tag);
+
     assign ex2_load_dependency = valid_i && fwd_ex2_valid_i &&
                                  fwd_ex2_ctrl_i.load &&
                                  fwd_ex2_ctrl_i.rd_valid &&
-                                 (fwd_ex2_data_i.rd != 5'd0) &&
-                                 ((ctrl_i.uses_rs1 &&
-                                   fwd_ex2_data_i.rd == data_i.rs1) ||
-                                  (ctrl_i.uses_rs2 &&
-                                   fwd_ex2_data_i.rd == data_i.rs2));
+                                 ((ctrl_i.uses_rs1 && rs1_ex2_match) ||
+                                  (ctrl_i.uses_rs2 && rs2_ex2_match));
     assign ex2_load_wait = ex2_load_dependency &&
                            !fwd_ex2_bypass_valid_i;
     assign ex_mem_load_dependency = valid_i && fwd_ex_mem_valid_i &&
                                     fwd_ex_mem_ctrl_i.load &&
                                     fwd_ex_mem_ctrl_i.rd_valid &&
-                                    (fwd_ex_mem_data_i.rd != 5'd0) &&
-                                    ((ctrl_i.uses_rs1 &&
-                                      fwd_ex_mem_data_i.rd == data_i.rs1) ||
-                                     (ctrl_i.uses_rs2 &&
-                                      fwd_ex_mem_data_i.rd == data_i.rs2));
+                                    ((ctrl_i.uses_rs1 && rs1_ex_mem_match) ||
+                                     (ctrl_i.uses_rs2 && rs2_ex_mem_match));
     assign ex_mem_load_result_available =
-                              fwd_ex_mem_data_i.bypass_valid ||
+                              (fwd_ex_mem_data_i.bypass_valid &&
+                               fwd_ex_mem_early_bypass_safe_i) ||
                               (fwd_ex_mem_data_i.is_dram &&
                                fwd_ex_mem_result_valid_i);
     assign ex_mem_load_wait = ex_mem_load_dependency &&
                               !ex_mem_load_result_available;
-    assign result_valid_o = valid_i && !ex2_load_wait && !ex_mem_load_wait;
+    assign rs1_result_available = data_i.rs1_ready ||
+                                  (rs1_ex2_match &&
+                                   fwd_ex2_bypass_valid_i) ||
+                                  (rs1_ex_mem_match &&
+                                   ex_mem_load_result_available) ||
+                                  rob_src1_ready_i;
+    assign rs2_result_available = data_i.rs2_ready ||
+                                  (rs2_ex2_match &&
+                                   fwd_ex2_bypass_valid_i) ||
+                                  (rs2_ex_mem_match &&
+                                   ex_mem_load_result_available) ||
+                                  rob_src2_ready_i;
+    assign operand_wait =
+        (ctrl_i.uses_rs1 && data_i.rs1_producer_valid &&
+         !rs1_result_available) ||
+        (ctrl_i.uses_rs2 && data_i.rs2_producer_valid &&
+         !rs2_result_available);
+    assign result_valid_o = valid_i && !ex2_load_wait &&
+                            !ex_mem_load_wait && !operand_wait;
     assign allowin_o = !valid_i ||
-                       (ex2_allowin_i && !ex2_load_wait && !ex_mem_load_wait);
+                       (ex2_allowin_i && !ex2_load_wait &&
+                        !ex_mem_load_wait && !operand_wait);
 
     // ============================================================
     // EX1 直接观察其后面的 EX2、EX/MEM、MEM/WB 寄存器。
@@ -228,43 +273,35 @@ module ex1_stage(
         ex_rs1_val = data_i.rs1_val;
         ex_rs2_val = data_i.rs2_val;
 
-        if (fwd_ex2_valid_i && fwd_ex2_bypass_valid_i &&
-            (fwd_ex2_data_i.rd != 5'd0) &&
-            (fwd_ex2_data_i.rd == data_i.rs1))
-            ex_rs1_val = fwd_ex2_bypass_value_i;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_data_i.bypass_valid &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs1))
-            ex_rs1_val = fwd_ex_mem_data_i.bypass_value;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.is_dram &&
-                 fwd_ex_mem_result_valid_i &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs1))
-            ex_rs1_val = ex_mem_load_forward_val;
-        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
-                 (fwd_mem_wb_rd_i != 5'd0) &&
-                 (fwd_mem_wb_rd_i == data_i.rs1))
-            ex_rs1_val = wb_wdata_i;
+        if (data_i.rs1_producer_valid && !data_i.rs1_ready) begin
+            if (rs1_ex2_match && fwd_ex2_bypass_valid_i)
+                ex_rs1_val = fwd_ex2_bypass_value_i;
+            else if (rs1_ex_mem_match && fwd_ex_mem_ctrl_i.load &&
+                     fwd_ex_mem_data_i.is_dram &&
+                     fwd_ex_mem_result_valid_i)
+                ex_rs1_val = ex_mem_load_forward_val;
+            else if (rs1_ex_mem_match &&
+                     fwd_ex_mem_data_i.bypass_valid &&
+                     fwd_ex_mem_early_bypass_safe_i)
+                ex_rs1_val = fwd_ex_mem_data_i.bypass_value;
+            else if (rob_src1_ready_i)
+                ex_rs1_val = rob_src1_value_i;
+        end
 
-        if (fwd_ex2_valid_i && fwd_ex2_bypass_valid_i &&
-            (fwd_ex2_data_i.rd != 5'd0) &&
-            (fwd_ex2_data_i.rd == data_i.rs2))
-            ex_rs2_val = fwd_ex2_bypass_value_i;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_data_i.bypass_valid &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs2))
-            ex_rs2_val = fwd_ex_mem_data_i.bypass_value;
-        else if (fwd_ex_mem_valid_i && fwd_ex_mem_ctrl_i.rd_valid &&
-                 fwd_ex_mem_ctrl_i.load && fwd_ex_mem_data_i.is_dram &&
-                 fwd_ex_mem_result_valid_i &&
-                 (fwd_ex_mem_data_i.rd != 5'd0) &&
-                 (fwd_ex_mem_data_i.rd == data_i.rs2))
-            ex_rs2_val = ex_mem_load_forward_val;
-        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
-                 (fwd_mem_wb_rd_i != 5'd0) &&
-                 (fwd_mem_wb_rd_i == data_i.rs2))
-            ex_rs2_val = wb_wdata_i;
+        if (data_i.rs2_producer_valid && !data_i.rs2_ready) begin
+            if (rs2_ex2_match && fwd_ex2_bypass_valid_i)
+                ex_rs2_val = fwd_ex2_bypass_value_i;
+            else if (rs2_ex_mem_match && fwd_ex_mem_ctrl_i.load &&
+                     fwd_ex_mem_data_i.is_dram &&
+                     fwd_ex_mem_result_valid_i)
+                ex_rs2_val = ex_mem_load_forward_val;
+            else if (rs2_ex_mem_match &&
+                     fwd_ex_mem_data_i.bypass_valid &&
+                     fwd_ex_mem_early_bypass_safe_i)
+                ex_rs2_val = fwd_ex_mem_data_i.bypass_value;
+            else if (rob_src2_ready_i)
+                ex_rs2_val = rob_src2_value_i;
+        end
     end
 
 `ifndef SYNTHESIS
@@ -281,6 +318,7 @@ module ex1_stage(
                      fwd_ex2_valid_i, fwd_ex_mem_valid_i, fwd_mem_wb_valid_i);
         end
     end
+
 `endif
 
     // ============================================================
@@ -348,6 +386,7 @@ module ex1_stage(
                                    early_load_forward_hit;
     assign data_o.load_rdata_early = early_load_probe_safe_i
                                    ? early_load_forward_data : 32'd0;
+    assign data_o.load_store_epoch = store_epoch_i;
 
 
     assign data_o.pc_plus4      = data_i.pc_plus4;

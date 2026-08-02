@@ -1,4 +1,6 @@
-module dcache (
+module dcache #(
+    parameter int CPU_REQ_ID_WIDTH = 12
+) (
     input  logic        clk,
     input  logic        rst,
 
@@ -9,6 +11,7 @@ module dcache (
     input  logic [1:0]  cpu_req_word_i,
     input  logic [5:0]  cpu_req_l0_index_i,
     input  logic [9:0]  cpu_req_l0_tag_i,
+    input  logic [CPU_REQ_ID_WIDTH-1:0] cpu_req_id_i,
     input  logic        cpu_req_write_i,
     input  logic [31:0] cpu_req_wdata_i,
     input  logic [3:0]  cpu_req_be_i,
@@ -16,6 +19,7 @@ module dcache (
     output logic        cpu_req_ready_o,
     output logic        cpu_rsp_valid_o,
     output logic [31:0] cpu_rsp_rdata_o,
+    output logic [CPU_REQ_ID_WIDTH-1:0] cpu_rsp_id_o,
     output logic        cpu_rsp_forwardable_o,
     output logic        busy_o,
 
@@ -25,6 +29,13 @@ module dcache (
     input  logic [31:0] probe_addr_i,
     output logic        probe_hit_o,
     output logic [31:0] probe_rdata_o,
+
+    // Independent main-array read used when a committed store owns the normal
+    // request port.  It is lookup-only: misses never allocate/refill here.
+    input  logic        concurrent_probe_valid_i,
+    input  logic [31:0] concurrent_probe_addr_i,
+    output logic        concurrent_probe_hit_o,
+    output logic [31:0] concurrent_probe_rdata_o,
 
     output logic        mem_req_valid_o,
     output logic [31:0] mem_req_addr_o,
@@ -131,6 +142,25 @@ module dcache (
 
     logic [31:0] cpu_hit_data;
     logic [31:0] cpu_hit_data_raw;
+    wire [7:0] concurrent_index = concurrent_probe_addr_i[11:4];
+    wire [5:0] concurrent_tag   = concurrent_probe_addr_i[17:12];
+    wire [1:0] concurrent_word  = concurrent_probe_addr_i[3:2];
+    wire concurrent_hit = !cache_init_busy_q && valid_mem[concurrent_index] &&
+                          (tag_mem[concurrent_index] == concurrent_tag);
+    wire [31:0] concurrent_word0 =
+        {data_w0_b3[concurrent_index], data_w0_b2[concurrent_index],
+         data_w0_b1[concurrent_index], data_w0_b0[concurrent_index]};
+    wire [31:0] concurrent_word1 =
+        {data_w1_b3[concurrent_index], data_w1_b2[concurrent_index],
+         data_w1_b1[concurrent_index], data_w1_b0[concurrent_index]};
+    wire [31:0] concurrent_word2 =
+        {data_w2_b3[concurrent_index], data_w2_b2[concurrent_index],
+         data_w2_b1[concurrent_index], data_w2_b0[concurrent_index]};
+    wire [31:0] concurrent_word3 =
+        {data_w3_b3[concurrent_index], data_w3_b2[concurrent_index],
+         data_w3_b1[concurrent_index], data_w3_b0[concurrent_index]};
+    logic [31:0] concurrent_hit_data_raw;
+    logic [31:0] concurrent_hit_data;
 
     function automatic logic [31:0] apply_be(
         input logic [31:0] base,
@@ -164,19 +194,49 @@ module dcache (
         end
     end
 
+    always_comb begin
+        unique case (concurrent_word)
+            2'd0: concurrent_hit_data_raw = concurrent_word0;
+            2'd1: concurrent_hit_data_raw = concurrent_word1;
+            2'd2: concurrent_hit_data_raw = concurrent_word2;
+            default: concurrent_hit_data_raw = concurrent_word3;
+        endcase
+
+        concurrent_hit_data = concurrent_hit_data_raw;
+        if (wr_cmd_valid_q &&
+            (wr_cmd_index_q == concurrent_index) &&
+            (wr_cmd_word_q == concurrent_word)) begin
+            concurrent_hit_data = apply_be(
+                concurrent_hit_data_raw, wr_cmd_data_q, wr_cmd_be_q
+            );
+        end
+        concurrent_probe_hit_o = concurrent_probe_valid_i && concurrent_hit;
+        concurrent_probe_rdata_o = concurrent_probe_valid_i
+            ? concurrent_hit_data : 32'd0;
+    end
+
+    // A probe beside a newly accepted miss still sees the pre-refill L0
+    // contents because state_q changes only at the clock edge.  Suppress that
+    // snapshot as well as every probe while the refill owns the cache; the
+    // younger load will replay through the normal request path after refill.
+    wire probe_safe = !cache_init_busy_q && (state_q == S_IDLE) &&
+                      !(cpu_req_valid_i && !cpu_req_write_i && !cpu_hit);
+
     // The early path reads only the tiny L0.  Main-cache lookup is deliberately
     // kept off all pipeline ready/CE signals and returns through S_RESP.
     always_comb begin
-        if (probe_valid_i && probe_l0_pending_index) begin
+        if (probe_valid_i && probe_safe && probe_l0_pending_index) begin
             probe_hit_o   = probe_l0_pending_hit;
             probe_rdata_o = probe_l0_pending_hit ? l0_update_data_q : 32'd0;
         end else begin
-            probe_hit_o   = probe_valid_i && probe_l0_hit;
-            probe_rdata_o = probe_valid_i ? l0_data[probe_l0_data_index] : 32'd0;
+            probe_hit_o   = probe_valid_i && probe_safe && probe_l0_hit;
+            probe_rdata_o = (probe_valid_i && probe_safe)
+                ? l0_data[probe_l0_data_index] : 32'd0;
         end
     end
 
     logic [31:0] miss_addr_q;
+    logic [CPU_REQ_ID_WIDTH-1:0] miss_id_q;
     logic [7:0]  miss_index_q;
     logic [5:0]  miss_tag_q;
     logic [1:0]  miss_word_q;
@@ -190,6 +250,7 @@ module dcache (
 
     wire load_hit_req  = !cache_init_busy_q && (state_q == S_IDLE) &&
                          cpu_req_valid_i && !cpu_req_write_i && cpu_hit;
+    wire load_hit_fire = load_hit_req && cpu_rsp_ready_i;
     wire load_miss_req = !cache_init_busy_q && (state_q == S_IDLE) &&
                          cpu_req_valid_i && !cpu_req_write_i && !cpu_hit;
     wire store_req     = !cache_init_busy_q && (state_q == S_IDLE) &&
@@ -200,6 +261,7 @@ module dcache (
         cpu_req_ready_o = 1'b0;
         cpu_rsp_valid_o = 1'b0;
         cpu_rsp_rdata_o = 32'd0;
+        cpu_rsp_id_o = miss_id_q;
         cpu_rsp_forwardable_o = 1'b0;
 
         mem_req_valid_o = 1'b0;
@@ -220,10 +282,20 @@ module dcache (
                             mem_req_be_o    = cpu_req_be_i;
                             cpu_req_ready_o = mem_req_ready_i && cpu_rsp_ready_i;
                         end else begin
-                            // Main-cache hit data returns through S_RESP; the
-                            // refill path may still restart early from the
-                            // registered critical word.
-                            cpu_req_ready_o = 1'b1;
+                            if (cpu_hit) begin
+                                // The data RAM is already asynchronous-read.
+                                // Return a main-cache hit in this cycle instead
+                                // of inserting an unconditional S_RESP bubble.
+                                // A held pipeline token keeps address/data
+                                // stable until the consumer is ready.
+                                cpu_req_ready_o = cpu_rsp_ready_i;
+                                cpu_rsp_valid_o = 1'b1;
+                                cpu_rsp_rdata_o = cpu_hit_data;
+                                cpu_rsp_id_o = cpu_req_id_i;
+                                cpu_rsp_forwardable_o = 1'b1;
+                            end else begin
+                                cpu_req_ready_o = 1'b1;
+                            end
                         end
                     end
                 end
@@ -255,7 +327,12 @@ module dcache (
                 S_RESP: begin
                     // Keep the response stable until the rest of the pipeline can
                     // advance; a younger MUL/DIV must not make us drop the data.
-                    cpu_req_ready_o = 1'b1;
+                    // This state is still occupied by the accepted load.  It
+                    // must not acknowledge a newly selected ROB-head store:
+                    // store_req/store_fire only exist in S_IDLE, so asserting
+                    // request-ready here would retire that store without ever
+                    // applying it to the cache or backend.
+                    cpu_req_ready_o = 1'b0;
                     cpu_rsp_valid_o = 1'b1;
                     cpu_rsp_rdata_o = miss_word_data_q;
                     cpu_rsp_forwardable_o = 1'b1;
@@ -269,7 +346,7 @@ module dcache (
 
     assign busy_o = cache_init_busy_q || (state_q != S_IDLE);
 
-    assign stat_load_hit_o  = load_hit_req;
+    assign stat_load_hit_o  = load_hit_fire;
     assign stat_load_miss_o = load_miss_req;
     assign stat_store_hit_o = store_fire && cpu_hit;
     assign stat_store_miss_o = store_fire && !cpu_hit;
@@ -344,6 +421,7 @@ module dcache (
             cache_init_busy_q <= 1'b1;
             cache_init_index_q <= 8'd0;
             miss_addr_q      <= 32'd0;
+            miss_id_q        <= '0;
             miss_index_q     <= 8'd0;
             miss_tag_q       <= 6'd0;
             miss_word_q      <= 2'd0;
@@ -411,12 +489,9 @@ module dcache (
                             wr_cmd_be_q    <= cpu_req_be_i;
                         end
 
-                        if (load_hit_req) begin
+                        if (load_miss_req) begin
                             miss_addr_q      <= cpu_req_addr_i;
-                            miss_word_data_q <= cpu_hit_data;
-                            state_q          <= S_RESP;
-                        end else if (load_miss_req) begin
-                            miss_addr_q      <= cpu_req_addr_i;
+                            miss_id_q        <= cpu_req_id_i;
                             miss_index_q     <= cpu_meta_index;
                             miss_tag_q       <= cpu_tag;
                             miss_word_q      <= cpu_word;
@@ -522,7 +597,7 @@ module dcache (
                 l0_update_index_q <= cpu_req_l0_index_i;
                 l0_update_tag_q   <= cpu_req_l0_tag_i;
                 l0_update_data_q  <= cpu_req_wdata_i;
-            end else if (load_hit_req) begin
+            end else if (load_hit_fire) begin
                 l0_update_valid_q <= 1'b1;
                 l0_update_fill_q  <= 1'b1;
                 l0_update_index_q <= cpu_req_l0_index_i;
@@ -545,6 +620,20 @@ module dcache (
                 else $fatal(1, "DCache received an unexpected DRAM response");
             assert (!(cpu_req_valid_i && cpu_req_addr_i[31:18] != DRAM_BASE[31:18]))
                 else $fatal(1, "Non-DRAM request entered DCache: %08x", cpu_req_addr_i);
+            if ($test$plusargs("store_debug")) begin
+                if (store_fire)
+                    $display("[DCACHE-STORE-FIRE] addr=0x%08h hit=%0b index=0x%02h word=%0d data=0x%08h be=%b",
+                             cpu_req_addr_i, cpu_hit, cpu_meta_index,
+                             cpu_word, cpu_req_wdata_i, cpu_req_be_i);
+                if (wr_cmd_valid_q)
+                    $display("[DCACHE-WR-APPLY] index=0x%02h word=%0d data=0x%08h be=%b",
+                             wr_cmd_index_q, wr_cmd_word_q,
+                             wr_cmd_data_q, wr_cmd_be_q);
+                if (load_hit_req)
+                    $display("[DCACHE-LOAD-HIT] addr=0x%08h index=0x%02h word=%0d raw=0x%08h data=0x%08h",
+                             cpu_req_addr_i, cpu_meta_index, cpu_word,
+                             cpu_hit_data_raw, cpu_hit_data);
+            end
         end
     end
 `endif

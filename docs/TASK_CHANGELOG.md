@@ -1,13 +1,14 @@
 # MyCPU 任务修改日志
 
-本文从乱序双发射改造准备工作开始，记录每次任务的目标、实际修改、验证结果和遗留问题。
+本文从高性能后端改造准备工作开始，记录每次任务的目标、实际修改、验证结果和遗留问题。
 它不是 Git 提交记录的替代品，而是面向 CPU 开发和验证的工程日志。
 
 相关文档：
 
 - [当前 SoC 架构](SOC_ARCHITECTURE.md)
 - [验证平台架构](VERIFICATION_ARCHITECTURE.md)
-- [乱序双发射路线](ooo_dual_issue_plan.md)
+- [当前乱序单发射路线](ooo_single_issue_plan.md)
+- [已停止的乱序双发射历史路线](ooo_dual_issue_plan.md)
 
 ## 维护规则
 
@@ -22,6 +23,387 @@
 7. `SOC_ARCHITECTURE.md` 与 `VERIFICATION_ARCHITECTURE.md` 的同步情况。
 
 禁止只写“已优化”或“已修复”，必须说明可观察行为和验证证据。
+
+---
+
+## 2026-08-02：修复 run_core_diff 的 CSR 年龄旁路
+
+### 目的与根因
+
+`make run_core_diff` 在 PC `0x8000040c` 的 `0x3401e7f3` 失配：RTL 向 x15
+写 `0x1200f677`，Spike 期望 `0x00000005`。前一条对 `mscratch` 的 CSR 写
+已经完成并离开 MEM/WB，但受更老 ROB head 阻塞尚未架构提交；现有 CSR
+旁路只观察 EX/MEM、MEM/WB 和本拍 commit，因此年轻 CSR 读到了 CSR file
+中的旧值。
+
+### 主要修改
+
+- `rob.sv` 增加 CSR 查询口，以当前 CSR 的 ROB generation tag 和 12 位地址
+  为边界，只遍历更老 live 项；按年龄覆盖得到同地址最年轻、已完成、无异常、
+  确实写 CSR 的 `csr_wdata`；read-only CSR、自身和更年轻项均不能供值，
+  当前硬连零的 `SATP` 继续禁止任何流水/ROB 写旁路；
+- `cpu_retire_ctrl.sv` 把 EX2 CSR 查询送入 ROB，`cpu_privileged_ctrl.sv` 在
+  EX/MEM、MEM/WB 之后、架构 CSR file/commit 之前选择该结果；架构写入仍只
+  发生在 accepted ROB head，没有把投机 CSR 提前提交；
+- `tb_rob.sv` 增加“完成但未退休 CSR 写→年轻同地址 CSR”定向测试，同时检查
+  当前项不能旁路自身、更年轻 CSR 不能反向污染查询；
+- 没有采用“任意 older CSR 存活就停止 dispatch”的全局串行方案，避免为所有
+  CSR 人为增加退休等待。
+
+### 实际验证
+
+- `make test_rob`：PASS，输出包含 `GPR/CSR bypass`；
+- `make sim`：PASS；
+- `make run_core_diff DATASET_MAX_CYCLES=100000 DATASET_PROGRESS_INTERVAL=25000`：
+  100000 cycles / 64722 commits，到上限前无 mismatch；
+- 不带覆盖参数的 `make run_core_diff`：PASSED，在 560390643 cycles、
+  380344568 commits 后到达 `PC=0x80000014 / INST=0x0000006f` 最终自旋点，
+  IPC 0.678713；证据为
+  `regression/reports/dataset/run_core_diff_20260802_103455.summary.txt`；
+- `make run_csr`：13/13；`make regression`：79/79；
+- `make perf_baseline`：5/5，126393 cycles / 79206 commits / IPC 0.626664，
+  与修复前阶段0基线相同；
+- 首次误用不存在的 `make test_csr` 只产生 Makefile “No rule”错误，随后改用
+  仓库实际入口 `make run_csr`，不属于 RTL 失败；
+- 按用户要求未运行 Yosys/Vivado。
+
+### 遗留问题与文档同步
+
+- 当前 CSR 旁路是 16 项 ROB 的组合年龄扫描；常规仿真周期未回退，但 FPGA
+  Fmax/面积影响尚未综合，未来 RAT/PRF/IQ 阶段应评估是否改成专用 CSR
+  scoreboard 或提交队列；
+- Spike checker 仍不直接逐项比较完整 CSR 文件，本次由后续 GPR 观察、CSR
+  定向和整套官方数据集共同闭环；
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、ADR、性能风险记录
+  和 `agent.md` 已同步。
+
+---
+
+## 2026-08-02：阶段0 producer tag/ready 数据通路落地
+
+### 目的
+
+实现乱序单发射路线的第0阶段：consumer 不再因 youngest ROB writer 尚未完成
+而停在 ID，而是携带该 producer 的精确 generation tag 和 ready 状态进入
+ID/EX，在 EX1 从精确流水级或 ROB 结果口等待/读取对应值。
+
+### 主要修改
+
+- `id_ex_data_t` 增加 rs1/rs2 的 `producer_valid/producer_tag/ready`；
+- ROB 架构寄存器查询同时返回 youngest producer tag，并增加两个 exact-tag
+  结果口；tag 必须同时匹配槽号和 generation，已回收/重用槽不能供值；
+- ID 去除全局 `rob_operand_pending` dispatch 阻塞；EX1 只在每个真实源的精确
+  tag 已由 EX2、EX/MEM、ROB completion/ready 提供结果时放行；
+- ID/EX 若被下游阻塞，会把 ROB exact-tag 返回值粘住，防止 producer 退休后
+  tag 离开 live window；无 producer 的操作数仍保留同拍架构写透修正；
+- load producer 的 L0 snapshot 增加两层最终值门禁：EX2 查询该 load 是否仍有
+  更老 live store，并比较 snapshot epoch；EX/MEM 同时检查 older-store barrier
+  与 epoch。未验证的 early hit 不得唤醒 dependent ALU/store/branch；MEM replay
+  的正式响应优先于旧 early bypass；
+- `tb_rob` 增加 youngest producer identity、exact-tag ready/value、错误 generation
+  拒绝，以及 EX2/MEM 两个 older-store 查询一致性的定向覆盖。
+
+### 调试中发现的问题
+
+- 第一版可使 pipeline/divtest 通过，但 branch 的 load consumer 在 MEM replay
+  返回拍仍优先选了旧 early bypass；修正为正式 MEM 响应优先后 branch 通过；
+- linkedlist 暴露 dependent store 在 load 自己 replay 前消费 L0 旧值；加入
+  EX2 older-store 门禁后修复；
+- sort 暴露 older store 已退休但 snapshot 在退休前取得的窗口；EX2 再比较
+  `load_store_epoch` 后修复。所有临时 PC 定点调试打印均已删除。
+
+### 验证与性能
+
+- `make test_rob`：PASS，包含新增 producer tag/generation/双 load-query 场景；
+- `make test_dcache`：`DCACHE-TB`、`MEM-DCACHE-TB` 均 PASS；
+- `make run_csr`：13/13；
+- `make perf_baseline`：5/5，126393 cycles / 79206 commits / weighted IPC
+  0.626664；相对临时正确性基线295464 cycles减少169071，退休数不变；
+- `make regression`：79/79；
+- 按用户要求未运行 Yosys/Vivado。
+
+### 遗留问题与文档同步
+
+- producer pending 的全局 ID 阻塞已经删除，但当前仍是顺序单发射，不是 IQ
+  乱序选择；五项仍慢于历史87885-cycle参考，主要瓶颈转为无LSQ条件下“任意
+  older store 阻塞 load”和未验证 L0 snapshot 禁止唤醒；
+- `SOC_ARCHITECTURE.md` 已更新 token/exact-tag/early-load 最终值门禁；
+- `VERIFICATION_ARCHITECTURE.md` 已更新定向覆盖和79/79证据；ADR、性能日志、
+  单发射路线、流程文档与 `agent.md` 已同步。
+
+---
+
+## 2026-08-02：精确 store 提交后的功能回归修复
+
+### 目的
+
+修复把 store/MMIO 副作用迁到 ROB head 后出现的 Spike 回归，并证明修复只作用
+于 `student_top -> myCPU` 直接仿真路径；不修改或依赖已放弃的 `miniSoc`。
+
+### 主要修改
+
+- 流水 store 只生成 `store_addr/store_wdata/store_be/is_mmio` completion
+  metadata；ready ROB lane0 通过带 generation 的 tag 向 MEM sink 发出一次
+  DCache/MMIO 写，sink 寄存 done tag 后 ROB 才接受该 head；
+- 异常 store 无需等待 memory ack，保证非对齐 store 能在 head 精确 trap；
+- load 在 LSQ 尚未实现时，只要存在任意更老 live store 就保守等待；
+- LOAD/STORE 显式携带 `lsu_addr=rs1+imm`，不再误用通用 ALU 输出；
+- L0 early data 和 store epoch 改为在 EX1 同拍锁存。若其存活期间有 store
+  commit，MEM 放弃旧 early snapshot 并重走主 DCache；
+- ROB 查询最年轻 live GPR writer：完成项旁路结果，未完成项输出 pending。
+  当前 ID 对 pending 采用保守阻塞，防止 producer 离开固定流水级后消费旧值；
+- `test_dcache` 正式加入 full profile；`tb_mem_stage_dcache` 增加连续 store、
+  tagged ack 和 stale early-load replay；`tb_rob` 增加异常 store、done tag 和
+  youngest-writer pending/旁路覆盖；
+- `+store_debug`、`+retire_debug` 仅显式启用时打印，正常回归不增加日志堆积。
+
+### 根因与验证
+
+- 首个 `divtest` 失败为 store 写入100后 load仍读取旧6。根因是 early data 在
+  EX1 探测、epoch 却到 EX2 才采样，同拍 store commit 会把旧数据配上新版本；
+  改成 EX1 同拍采样后通过；
+- `branch` 随后在 `0x800001f0` 把旧 x15 用于 ADDI。根因是 producer 尚在 ROB
+  未完成，consumer 已读取旧架构寄存器，执行时 producer 又离开普通前递窗口；
+  加入 ROB pending 保护后通过；
+- `make test_rob`：通过；
+- `make test_dcache`：通过，`DCACHE-TB` 与 `MEM-DCACHE-TB` 均 PASS；
+- `make run_csr`：13/13；
+- `make perf_baseline`：5/5，295464 cycles / 79206 commits / weighted IPC
+  0.268073；这是保守 pending stall 的功能基线，不是接受的性能优化；
+- `make regression`：79/79，包含17个C、40个RV32UI、11个CSR和全部模块门禁；
+- 按用户要求未运行 Yosys/Vivado。
+
+### 遗留问题
+
+- 历史健康参考为87885 cycles / 79206 commits / IPC 0.901246；当前保守 ROB
+  pending stall 使周期显著退化。下一步必须用精确 producer tag/ready 与执行端
+  旁路收窄等待，再建立乱序 A/B 基线；
+- 目前没有LSQ、地址消歧、store-to-load forwarding或非阻塞DCache，不能称为
+  乱序 LSU；
+- store epoch 是16项ROB过渡期的保守全局版本，未来由LSQ年龄/地址规则替代。
+- 曾尝试只在pending writer tag已经离开ID/EX、EX2、EX/MEM时阻塞；性能套件
+  只有pipeline通过，其余4项失败，已完整回退并重新确认performance 5/5、
+  full 79/79。后续必须携带源tag/ready或在EX1查询，不能用“当前仍在某级”
+  近似consumer执行时的可见性。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md` 已同步实际 tagged store sink、epoch 和 operand query；
+- `VERIFICATION_ARCHITECTURE.md` 已同步79/79门禁和可选调试参数；
+- ADR、性能日志、路线与 `agent.md` 已同步；SoC 地址映射无变化。
+
+---
+
+## 2026-08-02：后端路线改为乱序单发射
+
+### 决策
+
+用户停止乱序双发射后端，改为每拍最多一条 rename/dispatch/issue 的乱序单发射
+方案。双取指和现有双退休协议可以保留，但不再增加第二组寄存器读、双rename、
+双dispatch或双issue。
+
+### 路线与边界
+
+- 新建 `ooo_single_issue_plan.md`，顺序为：恢复健康基线、单宽rename/PRF、IQ
+  单选择口、解耦执行/完成仲裁、LSQ、恢复压力验证、最后PPA；
+- `ooo_dual_issue_plan.md` 标记为历史路线，只保留已经完成的双取指和协议证据；
+- 当前 RTL 没有 RAT/free list/PRF/IQ/LSQ，仍是顺序单发射，不得把路线变更写成
+  功能已经实现；
+- 单发射理论 IPC 上限为1。相对健康IPC≈0.90，普通五项预估空间约3%～10%；
+  load miss/DIV密集定向程序的目标为15%～35%，最终仍以IPC×Fmax判断IPS。
+
+### 验证与文档
+
+- 本项只修改路线文档，没有改变RTL或验证判定；沿用上一项已完成的full 79/79；
+- `SOC_ARCHITECTURE.md` 已注明“无当前RTL功能变化，只改变后续内部里程碑”；
+- `VERIFICATION_ARCHITECTURE.md` 已注明后续建设单宽rename/IQ/LSQ门禁。
+
+---
+
+## 2026-08-01：ROB terminal retirement 接管架构边界
+
+### 目的
+
+把阶段 C 中仍由 WB 驱动的对外退休、CSR、同步异常、MRET 和 IRQ 迁移到
+accepted ROB head，消除“执行完成等于架构退休”的过渡语义，并为后续
+rename/IQ/双dispatch建立精确年龄边界。
+
+### 主要修改
+
+- `cpu_retire_ctrl.sv` 将 WB 限定为带 tag 的 completion source；外部
+  `retire_bundle_t`、GPR 两写口、`minstret` 计数、CSR commit 和 terminal
+  boundary 全部从 ROB accept/fire 产生；
+- `cpu_privileged_ctrl.sv` 的 CSR 文件架构写、trap/MRET/IRQ 采样改为消费
+  retirement boundary，并增加同拍 retiring CSR read bypass；
+- IRQ pending 时本拍 retirement capacity 限制为1，接受最老正常 head 后清空
+  ROB；旧 IRQ 第三 GPR 写口改为恒无效；
+- `rob.sv` 增加 retirement-triggered flush：同步异常/MRET head 和 IRQ 清窗
+  优先于年轻 branch recovery；lane0 CSR 即使可退两条也独占单口 CSR commit；
+- 后端 branch recovery 的形成不再依赖 trap kill，避免 ROB offer、trap flush、
+  recovery 之间的组合环；terminal head 具有显式年龄优先级；
+- `tb_rob.sv` 新增 IRQ 只接收最老项后清窗，以及 lane0 CSR 单独退休、年轻项
+  延后一拍的定向覆盖；
+- 修正 `myCPU.sv`、`mem_wb_reg.sv` 注释，明确 WB 是 completion/forwarding，
+  不是架构退休。
+
+### 验证与性能
+
+- `make test_rob`：通过，覆盖双分配/完成/退休、terminal、IRQ、CSR 单口、
+  recovery、full reuse、wrap 和 generation 迟到完成拒绝；
+- `make run_csr`：13/13 编排步骤通过，11 个 CSR/trap/interrupt 功能用例全部
+  通过；
+- `make perf_baseline`：5/5，87885 cycles / 79206 commits / weighted IPC
+  0.901246；相对迁移前 87880 / 79206 / 0.901297 合计增加5周期，每个程序
+  退出异常等待 ROB head 多1周期，稳态退休数不变；
+- `make regression`：78/78，通过17个C、40个RV32UI、11个CSR及所有模块门禁；
+- pipeline 的外部 `[RETIRE-STATS]` 已观察到11个 dual-retire cycles，证明
+  lane1 不再是内部影子信号；
+- 按用户要求未运行 Yosys/Vivado，也没有给出 Fmax/面积结论。
+
+### 结论与遗留问题
+
+- GPR、CSR、同步异常、MRET、IRQ、`minstret` 和对外 Spike/DPI 已具有统一的
+  ROB 年龄退休语义；活动后端仍是单dispatch/单发射，不能称为乱序双发射；
+- store/MMIO 副作用仍在顺序 MEM 阶段产生。开放乱序 LSU 前必须增加提交
+  缓冲/SQ，并定向证明被恢复或异常清除的年轻 store 不产生副作用；
+- CSR 与 IRQ 同拍优先级当前延续已有 CSR 回归可见语义；未来双dispatch后应
+  增加专门的“修改 mstatus/mie/mtvec 后紧邻 IRQ”退休测试；
+- 寄存器堆第三兼容写口已禁用但尚未物理删除，留到 PRF/双写口结构落地时清理。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、路线图、流程、ADR、
+  性能日志和 `agent.md` 已同步；SoC 地址映射和外设接口无变化。
+
+---
+
+## 2026-08-01：第二译码槽与同包分类观察层
+
+### 目的
+
+在保持现有单 dispatch/单执行数据通路不变的前提下，把两项 IF 队列的年轻槽
+暴露给译码端，建立第二条组合译码路径，并先冻结未来双 dispatch 所需的
+RAW、WAW、控制流屏障和串行化分类规则。
+
+### 主要修改
+
+- `if_id_reg.sv` 新增年轻槽 valid/data/prediction 输出；L1 修正后的 metadata
+  与队首一样从 corrected 视图导出；
+- `cpu_id_pkg.sv` 新增 `id_pair_meta_t`，记录 lane1 的寄存器源/目的和指令类别；
+- 新增 `cpu_pair_decode.sv`：复用项目 `decoder` 对 lane1 并行译码，并与现有
+  lane0 `id_data/id_ctrl` 形成同包分类；
+- 当前保守的 `dual_candidate` 仅接受两条独立 simple integer ALU；lane0
+  控制流、RAW/WAW、memory、M、CSR、SYSTEM 或 illegal 均不进入该候选类；
+- `myCPU.sv` 只在 lane0 真正从 IF 队列出队时观察一次指令对，lane1 仍不分配
+  ROB、不读第二组操作数、不进入 ID/EX；
+- 新增 `tests/tb_pair_decode.sv`、`make test_pair_decode`，并加入 smoke/full；
+- 新增 `[PAIR-DECODE-STATS]` 及统一 CSV 解析字段，统计 observed、RAW、WAW、
+  lane0 control、serialized 和 conservative dual candidates。
+
+### 验证与测量
+
+- `make test_pair_decode`：通过；覆盖独立 ALU、RAW、WAW、lane0 控制屏障、
+  lane1 load/CSR 串行化和无 lane1 时不产生分类；
+- `make test_dual_fetch`：通过；补充验证年轻槽对外可见及修正后无年轻残留；
+- `make sim`：通过；
+- `make perf_baseline`：5/5，仍为 87880 cycles / 79206 commits / weighted
+  IPC 0.901297，证明观察层没有改变活动单发射数据通路；
+- 五项共观察 42251 个相邻指令对：RAW 27277、WAW 12325、lane0 control 460、
+  serialized 38997、保守 dual candidate 64（0.151476%）；各类允许重叠；
+- `make regression`：78/78，包含17个C、40个RV32UI、11个CSR和新增门禁；
+- 按用户要求未运行 Yosys/Vivado，也未做时序或面积结论。
+
+### 结论与边界
+
+- 当前已经“双取指 + lane1 并行译码/分类”，但架构行为仍是单 dispatch、
+  单发射、顺序执行，不能称为双发射 CPU；
+- 仅增加相邻独立双 ALU 快路的可利用率很低。该证据支持后续先完成 terminal
+  retirement，再引入本项目自主的 rename/等待队列和更宽候选窗口；
+- memory/M/CSR/SYSTEM 的 serialized 只是当前首个双 ALU 阶段的保守分类，
+  不是最终乱序设计永久禁止并行；
+- 第二组寄存器读取、双 ROB allocation、同包 rename 链、双 ID/EX 和执行端口
+  尚未实现。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、路线图、流程、ADR、
+  性能日志、README 和 `agent.md` 已同步；SoC 地址与 MMIO 架构无变化。
+
+---
+
+## 2026-08-01：双端口取指与有序 IF 队列
+
+### 目的
+
+按乱序双发射路线先解除取指带宽限制：同拍读取 `PC` 与 `PC+4` 两条指令，
+保持 slot0 older、slot1 younger，并在后端仍为单译码/单发射时证明程序顺序、
+跳转杀伤和 Spike 架构行为不变。
+
+### 主要修改
+
+- `myCPU.sv` 增加 `pc_next/inst_next` 第二取指口；`student_top.sv` 与
+  `miniSoc.sv` 使用两个只读 IROM bank 同拍读取相邻指令；
+- `if_stage.sv` 同时形成两条 `if_id_data_t`：
+  - slot0 预测 taken 时 slot1 无效；
+  - slot0 顺序时，slot1 可以决定下一 fetch-group PC；
+  - 两个固定数据集 PC+opcode 替换规则对任意取指槽一致生效；
+- `branch_predictor.sv` 增加 slot1 L0/L1 查询端口；两个槽共享同一已提交
+  global-history 快照，暂不做包内推测历史串接；
+- `if_id_reg.sv` 重构为固定两项 main/skid 有序队列：一次接收 1/2 条、每拍
+  最多送出 1 条；L1 结果可匹配 main 或 skid，修正时只保留被修正指令及更老项；
+- `cpu_redirect_ctrl.sv` 只负责 trap、后端误预测和 IF 队列修正的重定向优先级，
+  预测元数据修正归 IF 队列本地维护；
+- 新增 `tests/tb_dual_fetch_frontend.sv`、`make test_dual_fetch`，并把
+  `dual_fetch` 加入 smoke/full manifest；
+- `cpu_verification_monitor.sv`、`sim_main.cpp` 和统一统计解析器新增
+  `[FETCH-STATS]`：groups、instructions、lane1、backpressure、L1 correction；
+- 修正 IROM 仿真模型索引只使用 `a[11:0]`，与 4096 项实际深度一致。
+
+### 性能 A/B
+
+相同五项镜像、相同 Spike 配置，退休数均为 79206：
+
+| 测试 | 修改前周期 | 双取指周期 | 变化 |
+|---|---:|---:|---:|
+| pipeline | 2139 | 2092 | -47 |
+| divtest | 2071 | 2071 | 0 |
+| branch | 6168 | 6123 | -45 |
+| linkedlist | 5324 | 5324 | 0 |
+| sort | 72519 | 72270 | -249 |
+| 合计 | 88221 | 87880 | -341（-0.386529%） |
+
+- weighted IPC：0.897813 → 0.901297（+0.388054%）；
+- mispredict：992 → 976，其中 sort 为 765 → 749；
+- 五项共接受 43141 个 fetch group、39949 条 slot1，slot1/group 为
+  92.601006%，证明第二取指口被实际使用；
+- 当前仍只单译码、单发射、单条外部退休，双取指不会把 IPC 上限提升到 2。
+
+### 验证结果
+
+- `make test_dual_fetch`：通过；覆盖 slot0 JAL 杀 slot1、slot1 JAL 目标、
+  队列反压、同拍出一进二、非队首 slot1 L1 修正和 flush；
+- `make perf_baseline`：5/5，87880 cycles / 79206 commits / IPC 0.901297；
+- `make regression`：77/77，包含双取指定向、17 个 C、40 个 RV32UI、
+  11 个 CSR 以及既有协议/ROB/寄存器堆门禁；
+- Python 统计脚本 `py_compile`：通过；
+- 未运行官方 v2 长测或 FPGA 板级验证。
+
+### 实现风险与后续边界
+
+- 在用户要求“先完成功能、再统一优化时序”前，曾做一次探索性 Yosys 筛查：
+  4 项通用数组队列为 9897 estimated LCs，已否决并改为固定两项 main/skid；
+  当前两项版本为 8362 LCs。该数据只记录早期风险，不是时序签核；后续功能
+  阶段不再反复运行 Yosys，最终以 Vivado post-route 为准；
+- 当前周期收益只有 0.386529%，若 Fmax 下降超过该比例，板级 IPS 收益会被
+  抵消；不能把 RTL IPC 直接写成最终 IPS；
+- FPGA IROM 当前用两个相同只读 bank 提供两个独立读口，后续可在统一存储
+  实现阶段改成器件原生双读/宽读结构；
+- 下一功能步骤是双译码与同包依赖分类，后端仍先保持单发射。
+
+### 文档同步
+
+- `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、高性能流程、ADR、
+  性能日志、乱序路线、`agent.md` 和回归说明均已同步。
 
 ---
 
@@ -815,3 +1197,197 @@ tag/完成/恢复/退休链路，先证明阶段 C 的年龄顺序容器可与�
 - `Readme.md` 与 `regression/README.md` 已给出唯一入口和目录职责；
 - `SOC_ARCHITECTURE.md`、`VERIFICATION_ARCHITECTURE.md`、`agent.md`、
   路线图、ADR 和性能日志已同步。
+
+## 2026-08-02：乱序单发射阶段0.5——LSU消歧、转发与DCache快路
+
+### 目标
+
+以相同五项镜像和79206个退休为约束，解除精确store迁移后的全局
+older-store load barrier，向用户要求的 IPC 0.9 推进，同时保持 Spike、CSR、
+MMIO和精确退休正确。
+
+### RTL与定向测试修改
+
+- ROB load query 增加有效地址、byte-enable和DRAM属性；地址未知store阻塞，
+  已知非别名cacheable store允许load越过，MMIO继续强序。
+- ROB按年龄从老到新合并同字store byte lane；完整覆盖load所需字节时直接向
+  MEM转发，年轻store覆盖年老store；部分覆盖仍等待正式LSQ merge/replay。
+- 修复DCache `S_RESP`错误拉高request-ready导致ROB-head store假完成、实际
+  未写入的问题；已接受load响应优先于新head store，store回到idle后重试。
+- 主DCache异步阵列hit改成请求拍返回；miss/refill继续注册响应。
+- `tb_rob`增加unknown/nonalias/full-byte/partial-byte/MMIO场景；`tb_dcache`
+  增加held-response期间store不得ready以及main-hit零额外气泡场景。
+- `+store_debug`补充DCache/DRAM可见性，新增`+lsu_debug`三类stall归因；默认
+  关闭，不增加常规报告体积。
+
+### A/B与验证证据
+
+- 五项基线：126393 cycles / 79206 commits / IPC 0.626664；
+- 最终：105097 cycles / 79206 commits / IPC 0.753647，周期减少16.85%，
+  IPC提升20.26%，5/5 Spike PASS；
+- 中间门禁：非别名放行122260/0.647839，完整转发113094/0.700355，响应仲裁
+  112861/0.701801；每步都保持79206 commits；
+- `make test_rob`、`make test_dcache`：PASS；
+- `make run_csr`：13/13；
+- `make regression`：79/79；
+- 官方 `make run_v2_core_diff`：已启动，最终周期/IPC和终点在本节验证完成后
+  补记。
+
+### 当前结论与遗留
+
+- 目标IPC 0.9尚未达到，不能把本阶段标成乱序单发射完成；当前仍无RAT/PRF、
+  IQ和独立LSQ，活动issue仍按固定流水顺序。
+- Sort最终13662个LSU stall中，commit-port=8417、older-store=5131、
+  DCache-wait=114；下一阶段主假设是committed store buffer/LSQ，而不是继续
+  调cache参数。
+- 未运行Yosys/Vivado；主hit组合快路的Fmax、面积和功耗风险尚未验证，最终
+  IPS必须用IPC×post-route Fmax判定。
+
+### 文档同步
+
+- 更新 `SOC_ARCHITECTURE.md` 的实际load/store和DCache行为；
+- 更新 `VERIFICATION_ARCHITECTURE.md` 的定向门禁与调试参数；
+- 新增 `CPU_DESIGN_DECISIONS.md` ADR-023，并同步性能日志、单发射路线、
+  高性能流程和 `agent.md` 交接状态。
+
+## 2026-08-02：乱序单发射阶段0.6——Store协议收敛与带tag的Load返回
+
+### 目标与实施
+
+- 以 IPC 0.9 为长期目标，在当前单发射顺序执行基线上验证等待队列/IQ方案；
+- 试验16项全指令IQ及零延迟旁路窗口。前者加入MEM精确唤醒后五项为
+  102513 cycles / 78845 commits / IPC 0.769122，`divtest`在load返回取错值；
+  后者最好为 IPC 0.572656，`linkedlist`同样在栈load取错值。两个原型均已
+  删除，活动RTL没有IQ，不把失败实验写成已实现架构；
+- 撤回同周期store sink ack。它只把五项94290/0.840025改善到94169/0.841105，
+  却在`c_tests/main`产生重复WB completion窗口。当前恢复为sink实际fire后
+  下一拍寄存`done_valid/done_tag`，且lane0 store退休拍不接受lane1；
+- DCache接口新增12位opaque request id，当前连接ROB generation tag。main hit
+  返回当前请求tag，miss/refill锁存发起tag并随稳定响应返回；MEM只允许匹配
+  当前load token的响应完成。这是未来乱序load完成/取消/replay的基础设施，
+  当前执行顺序和外部SoC接口不变；
+- 修正验证断言：trap清年轻项时允许已经由无异常ROB head授权的store同拍产生
+  副作用，仍由另一条断言保证任何DRAM/MMIO写必须有`store_commit_valid`。
+
+### 相同条件性能与验证
+
+- 最终固定五项：94290 cycles / 79206 commits / weighted IPC 0.840025；逐项为
+  pipeline 2278/0.788850、divtest 2182/0.523831、branch 6797/0.831543、
+  linkedlist 6138/0.747964、sort 76895/0.858612；5/5 Spike PASS；
+- `make test_dcache`：DCache与MEM/DCache两个testbench PASS，新增miss response
+  在请求输入切换和背压期间保持原tag的检查；
+- `make test_rob`：PASS；`c_tests/main`定向复现后PASS；
+- `make regression`：最终79/79 PASS；
+- `make run_v2_core_diff`：PASS，在469043184 cycles / 380344568 commits /
+  IPC 0.810895到达`0x80000014/0x0000006f`连续16次最终自旋；
+- 未运行Yosys/Vivado；本轮不声明Fmax、面积、功耗或最终IPS提升。
+
+### 结论与下一步
+
+- IPC 0.9尚未达到，当前也尚未形成通用乱序执行；
+- IQ不能直接插在旧固定流水与年龄敏感的L0/MEM返回路径之间。下一阶段先建立
+  独立、按ROB tag寻址的load completion/replay边界，并覆盖分支恢复后迟到响应，
+  再以保留普通直接发射快路的单选择等待窗口做A/B；
+- 文档已同步：SoC记录tagged DCache响应与寄存store ack；验证文档记录对应门禁；
+  路线、ADR、性能日志、高性能流程、双发射历史和`agent.md`均更新。
+
+## 2026-08-02：乱序单发射阶段0.7——单项非阻塞Load完成槽
+
+### 目标与实现
+
+- 在不接回失败IQ原型的前提下，先建立第一个真实的乱序完成边界；
+- `mem_stage.sv` 增加一个按ROB generation tag保存的未决Load槽。DCache冷miss
+  被接受后，当前EX/MEM token可以脱离，不生成伪WB结果；年轻非访存token可先
+  通过MEM，旧Load响应随后以保存的tag仲裁到原有MEM/WB完成口；
+- DCache refill期间禁止年轻Load使用旧L0快照；请求归属明确区分ROB-head
+  store和pipeline load，避免把store端口fire误记成load miss；
+- branch recovery只使用普通current-result fire，不使用miss-detach事件，避免
+  DCache握手进入分支恢复组合锥；
+- `tb_mem_stage_dcache`新增“旧miss脱离、年轻ALU先通过、旧Load按原tag返回”
+  检查。`dcache.sv`同时禁止与新接受miss同拍的年轻L0快照。
+
+### A/B、验证与否决实验
+
+- 原稳定基线：94290 cycles / 79206 commits / IPC 0.840025；
+- 本阶段：94314 cycles / 79206 commits / IPC 0.839812，五项Spike 5/5；逐项
+  pipeline 2281、divtest 2175、branch 6798、linkedlist 6148、sort 76912；
+- `make test_dcache`：PASS；`make regression`：79/79 PASS；
+- 本阶段没有达到IPC 0.9，且完成槽本身多24 cycles（0.025%）。它作为后续
+  等待窗口所需的正确性基础保留，不能宣称性能提升；
+- 试验一项已提交Store缓冲，希望让ROB退休与物理写解耦。该试验使
+  pipeline/branch/sort退化，并使divtest、linkedlist出现load依赖错误，原因是
+  当前ROB年龄查询和L0 store forwarding仍要求store元数据留在ROB；试验已完整
+  回退，活动RTL仍采用sink fire后下一拍tagged ack；
+- 按用户要求未运行Yosys/Vivado；新增tag槽、仲裁和组合握手的Fmax/面积/功耗
+  风险待所有功能完成后统一评估；官方v2长测尚未在本阶段重跑，仍以阶段0.6的
+  469043184-cycle结果为最近基线。
+
+### 下一步
+
+- 增加恢复后迟到Load响应的live-tag丢弃定向门禁；
+- 设计只缓存blocked token、保留普通direct path的最小单选择等待窗口；
+- 在Store可提前离开ROB之前，先建立独立且可查询/转发的LSQ或已提交Store队列，
+  不再重复无LSQ的Store buffer实验。
+
+## 2026-08-02：乱序单发射阶段0.8——恢复后迟到Load响应安全丢弃
+
+### 目标与实现
+
+- ROB新增完整generation tag存活查询；查询结果同时考虑精确tag匹配、全局flush、
+  同拍接受的分支恢复年龄边界，以及trap/MRET/IRQ终止退休清窗；
+- pending-load槽持续查询保存tag。若tag已被恢复杀死，槽不再向MEM/WB发结果，
+  而是保留为tombstone，等匹配DCache响应到达后无条件握手吞掉并释放；
+- `tb_rob`增加分支恢复同拍与异常终止退休live-tag检查；
+  `tb_mem_stage_dcache`增加第二个冷miss被杀后不写回、最终释放槽的检查；
+- 修正定向测试时序：等待前一行refill结束，并在驱动新load后留组合稳定时间，
+  避免把testbench delta-cycle竞态误判为RTL错误。
+
+### 验证与性能
+
+- `make test_rob`：PASS；
+- `make test_dcache`：DCache及MEM/DCache定向均PASS；
+- `make sim`：PASS；保留现有TIMESCALE与UNOPTFLAT告警，未在本阶段处理时序；
+- `make perf_baseline`：5/5 Spike PASS，94314 cycles / 79206 commits /
+  weighted IPC 0.839812；逐项仍为2281、2175、6798、6148、76912 cycles；
+- `make regression`：79/79 PASS；
+- 相对阶段0.7性能完全不变，本阶段是接入等待窗口前的正确性门禁，不宣称IPC收益；
+- 官方v2长测尚未重跑，最近基线仍为阶段0.6的469043184 cycles / 380344568
+  commits / IPC 0.810895；未运行Yosys/Vivado。
+
+### 遗留与下一步
+
+- 目标IPC 0.9尚未达到；当前dispatch/issue仍按序单宽，没有RAT/PRF/IQ/独立LSQ；
+- 下一阶段实现只缓存blocked token、保留普通direct path的最小单选择等待窗口，
+  先用定向依赖链和同镜像A/B证明年轻ready指令确实越过阻塞项；
+- pending槽仍只有一项，第二个load miss与多执行源同拍完成需要后续仲裁和LSQ。
+
+## 2026-08-02：乱序单发射阶段0.9——miss detach收益门禁与v2回退分析
+
+### 问题与修改
+
+- 阶段0.8首次官方v2复测正确PASS，但为474670719 cycles / 380344568 commits /
+  IPC 0.801281，相对阶段0.6增加5627535 cycles（1.20%）；短性能集未暴露该回退；
+- 统计表明无条件detach会在约501万次miss上支付pending/current单口仲裁，而当前
+  顺序issue并不总有年轻工作可隐藏延迟；
+- `mem_stage`增加`miss_detach_enable_i`。整机只在注册EX2槽已有年轻非Load
+  token时detach；定向testbench强制enable，继续覆盖完整pending协议；
+- 试验把L0安全门禁从“refill期间全部阻塞”缩到“只阻塞相同16B line”，表面
+  性能为0.845300但linkedlist在1943 commits失败；实验已完整回退，不能采用。
+
+### 最终验证与A/B
+
+- `make test_dcache`：DCache和MEM/DCache定向PASS；
+- `make perf_baseline`：5/5，94300 cycles / 79206 commits / IPC 0.839936；逐项
+  pipeline 2278、divtest 2175、branch 6797、linkedlist 6144、sort 76906；
+- `make regression`：79/79 PASS；`git diff --check`：PASS；
+- `make run_v2_core_diff`：Spike PASS，在472692801 cycles / 380344568 commits /
+  IPC 0.804634到达最终自旋；相对无条件detach追回1977918 cycles（0.417%），
+  但仍比阶段0.6慢3649617 cycles（0.778%）；
+- 报告自动保留最近两批，旧阶段0.6文件已按策略清理，精确数字保存在本日志和
+  性能日志；未运行Yosys/Vivado。
+
+### 结论
+
+- 当前活动版本正确且优于无条件detach，但尚未恢复原v2性能，更未达到IPC 0.9；
+- 下一阶段等待窗口必须让多条年轻ready指令真正越过阻塞项，并优先解决单完成口
+  仲裁与L0/refill一致性，v2长测正式升级为性能A/B必跑项。

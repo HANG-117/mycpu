@@ -1,4 +1,9 @@
-# MyCPU 乱序双发射改造与验证路线
+# MyCPU 乱序双发射历史路线（已停止扩展）
+
+> 2026-08-02 决策：后端主线改为
+> [乱序单发射](ooo_single_issue_plan.md)。本文保留此前双取指、双槽观察和退休
+> 协议的历史依据，不再实施双 rename、双 dispatch 或双 issue。当前 RTL 仍是
+> 顺序单发射，不能因保留双取指和 ROB 双退休接口而称为乱序核。
 
 ## 1. 目标和边界
 
@@ -101,15 +106,16 @@
 
 - 已有固定五项 `make perf_baseline`；
 - 已保存 direct-JAL 修改前/后数据；
-- 当前五项基线为 88221 cycles / 79206 commits / weighted IPC 0.897813；
+- 双取指/双译码观察基线为 87880 cycles / 79206 commits / weighted IPC
+  0.901297；terminal retirement 后当前值为 87885 / 79206 / 0.901246；
 - L0 load probe 已能消费EX2/EXMEM/WB最新已就绪基址，未就绪生产者保持阻塞；
 - Yosys/sv2v 综合入口已建立，最终早期地址结构为EX2独立、EXMEM/WB共享
   加法器；全核Xilinx-7 estimated LCs为7685，真实Fmax仍待Vivado；
 - rv32ui 当前启用 40 项且 40/40 通过；另有 2 项因功能/环境未实现而排除；
 - 16 项 ROB、模块定向测试和全构建活动接入已完成；
 - 当前 token 已携带 tag，ID 分配、普通 WB completion、分支恢复、年龄退休
-  对照和普通 GPR 两槽提交已打通；
-- 统一验证平台 full profile 当前 76/76。
+  对照及 GPR/CSR/trap/MRET/IRQ/外部双槽提交已打通；
+- 统一验证平台 full profile 当前78/78（新增dual_fetch与pair_decode定向门禁）。
 
 ### 阶段 B：双宽前端，但仍单发射、顺序退休
 
@@ -125,6 +131,21 @@
 - 顺序 PC、taken branch 位于 lane0/lane1、跨 Cache line；
 - slot0 跳转时 slot1 必须被杀死；
 - 自修改代码不在当前支持范围内，先明确禁用。
+
+当前进度（2026-08-01）：
+
+- 已实现 `PC/PC+4` 两个IROM读口、slot0/slot1 direct-JAL与BTB L0/L1查询；
+- 已实现固定两项main/skid IF queue，一次入队1/2条、每拍向活动后端出队1条；
+- slot0 taken杀slot1，slot1仅在slot0顺序时控制下一组PC；L1可以修正
+  main/skid并只清除更年轻项；
+- IF queue已同时暴露两项；`cpu_pair_decode`对lane1并行译码，并输出同包
+  RAW/WAW、lane0控制屏障、串行化和独立双ALU候选；lane1仍不dispatch；
+- `make test_dual_fetch`、`make test_pair_decode`与full 78/78通过，FETCH-STATS证明五项slot1/group为
+  92.601006%；五项周期88221→87880；
+- 五项观察42251个相邻对，当前极保守双ALU候选仅64（0.151476%），证明只靠
+  相邻无依赖双发射利用率不足，后续仍需要rename/IQ窗口；
+- 阶段B的当前IROM功能边界已完成，但真正ICache的64-bit/跨行取指仍未实现；
+  尚无第二组寄存器读取、双ROB分配或双dispatch，不能写成双发射。
 
 ### 阶段 C：ROB 与精确退休骨架（进行中）
 
@@ -156,23 +177,24 @@
 - branch mispredict 按 resolving branch tag 做 selective recovery；
 - ROB 年龄退休结果与旧 WB 保存的期望逐字段比较，支持恢复积压后的 lane1；
 - 修复了 head=15、recover=1 的环形距离扩位错误，并增加精确回归；
-- ROB accepted retirement 驱动 GPR lane0/lane1；IRQ 同拍写暂由第三端口桥接；
-- `minstret` 普通路径已按 ROB accepted retirement 的0/1/2条计数，MRET/IRQ
-  在完整 terminal retirement 接管前保留显式过渡补计；
+- ROB accepted retirement 驱动 GPR lane0/lane1、CSR、`minstret`、
+  trap/MRET/IRQ 和对外 DPI/Spike；pipeline 已观察到11个真实双退休周期；
+- IRQ pending 只接受最老 head 后清窗；旧第三 GPR 写口恒无效；lane0 CSR
+  独占单口 CSR commit，年轻项延后一拍；
 - capacity/offer/fire、flush 保留老 ready、重复完成和 x0 归一均有模块测试。
 
 尚未完成：
 
-- CSR写、trap、store/MMIO 仍由旧 WB/MEM 顺序边界提交；
-- trap/interrupt/MRET 尚未由 ROB terminal retirement 完整接管；
-- lane1 尚未接入整核退休与 Spike。
+- store/MMIO 仍由旧 MEM 顺序边界产生副作用，尚无 commit buffer/SQ；
+- 活动双 allocation、第二组操作数、rename/PRF 和双执行尚未接入；
+- CSR/IRQ 相邻边界在双dispatch后还需扩大压力覆盖。
 
 完成条件：
 
 - ROB 可同周期分配两项、退休两项；
 - wrap-around、满/空、只剩一个空位测试通过；
 - lane hole 和 older-trap/younger-retire 会被验证平台立即报错；
-- Spike 双退休差分通过。
+- Spike 双退休差分通过（terminal 迁移已满足；双dispatch后需再次扩大覆盖）。
 
 ### 阶段 D：重命名
 
@@ -276,12 +298,15 @@ tests/
 
 ## 7. 当前下一步
 
-用户已经重新授权以IPS为第一目标继续CPU优化。进入阶段C时仍不直接双ALU：
+本路线已由用户在2026-08-02停止，只保留双取指、lane1译码观察和两槽年龄退休
+这些已经实现且仍有用的基础；不得继续增加双ROB allocation、双rename、双
+dispatch或双issue。活动主线见 `ooo_single_issue_plan.md`。
 
-1. CSR、同步异常、MRET、中断逐类迁移并补精确退休定向测试；
-2. store/MMIO 提交迁移必须单独验证副作用时序；
-3. 对外退休 bundle 切换到 ROB，lane1 真正接通并完成第一次双退休 Spike 差分；
-4. 用综合检查三写口过渡寄存器堆的 Fmax/LUT/RAM 推断；
-5. 基线通过后再加入重命名和 IQ。
-
-这样能够把“顺序正确性、精确异常、双退休协议”先锁死，再引入真正的乱序复杂度。
+单发射当前稳定点为94300 cycles / 79206 commits / IPC 0.839936；DCache load
+返回已携带发起ROB generation tag。两种IQ原型因性能回退和load数据错误已
+删除，不能借旧双发射路线重新接回。下一步见单发射路线的tagged load
+  completion/replay、LSQ与单宽RAT/PRF/IQ；当前v2为472692801 cycles /
+  380344568 commits / IPC 0.804634。全部功能闭环后再统一做
+Yosys/Vivado时序和面积优化。2026-08-02单项pending-load完成槽只属于新的
+乱序单发射主线；随后加入的ROB live-tag查询与被杀响应tombstone也只服务单发射
+主线。miss detach收益门禁同样没有增加双发射结构，本文件无新的双发射架构变化。

@@ -10,6 +10,7 @@ module pc_reg(
     // 分支预测接口
     input  logic        if_pred_taken_i,
     input  logic [31:0] if_pred_target_i,
+    input  logic [31:0] if_sequential_step_i,
 
     output logic [31:0] pc_curr_o
 );
@@ -25,7 +26,7 @@ module pc_reg(
             if (if_pred_taken_i) begin
                 pc_curr_o <= if_pred_target_i;
             end else begin
-                pc_curr_o <= pc_curr_o + 32'd4;
+                pc_curr_o <= pc_curr_o + if_sequential_step_i;
             end
         end
         // stall_i == 1 时不写 pc_curr_o

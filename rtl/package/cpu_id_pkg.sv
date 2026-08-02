@@ -1,5 +1,32 @@
 package cpu_id_pkg;
 
+    // Compact decode result for the younger member of a two-instruction IF
+    // group.  This deliberately contains register/control metadata rather
+    // than operand values: the current backend still dispatches lane0 only,
+    // while the second read/rename/dispatch path is added in later stages.
+    typedef struct packed {
+        logic        valid;
+        logic [31:0] pc;
+        logic [31:0] instr;
+        logic [4:0]  rs1;
+        logic [4:0]  rs2;
+        logic [4:0]  rd;
+        logic        uses_rs1;
+        logic        uses_rs2;
+        logic        rd_valid;
+        logic        exec;
+        logic        load;
+        logic        store;
+        logic        branch;
+        logic        jump;
+        logic        mul;
+        logic        div;
+        logic        csr;
+        logic        system;
+        logic        illegal;
+        logic        simple_alu;
+    } id_pair_meta_t;
+
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
@@ -10,6 +37,15 @@ package cpu_id_pkg;
         logic [4:0]  rd;
         logic [31:0] rs1_val;
         logic [31:0] rs2_val;
+        // Stage-0 dependency token.  When valid, the operand belongs to the
+        // exact older ROB producer identified by the tag; *_ready says the
+        // captured value is already usable without another result lookup.
+        logic        rs1_producer_valid;
+        cpu_rob_pkg::rob_tag_t rs1_producer_tag;
+        logic        rs1_ready;
+        logic        rs2_producer_valid;
+        cpu_rob_pkg::rob_tag_t rs2_producer_tag;
+        logic        rs2_ready;
         logic [31:0] branch_target;
         logic [31:0] pc_plus4;
         logic [31:0] pred_target;

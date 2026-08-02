@@ -1,15 +1,18 @@
 # MyCPU
 
-RV32IM_Zicsr 六级流水 CPU，使用 Verilator + Spike 做退休级差分，并用
+RV32IM_Zicsr 六级、双取指/双槽译码观察/单发射流水 CPU，使用 Verilator + Spike 做退休级差分，并用
 RTL-only 定向测试和 MMIO trace 验证 CSR、异常、中断与板级外设。当前正在
-沿本项目命名和接口逐步迁移到自主设计的乱序双发射结构。
+沿本项目命名和接口逐步迁移到自主设计的乱序单发射结构。双取指继续作为前端
+缓冲能力保留，但不再扩展双 dispatch/双 issue。
 
 ## 常用命令
 
 ```bash
 make                     # 构建并运行默认 pipeline Spike 差分
 make run TEST=branch     # 运行一个普通测试
-make ooo_smoke           # 配置/退休协议/ROB/寄存器堆/pipeline 冒烟
+make ooo_smoke           # 配置/退休协议/ROB/寄存器堆/双取指/pipeline 冒烟
+make test_dual_fetch     # 双槽顺序、跳转杀伤、队列容量和L1修正
+make test_pair_decode    # lane1译码、同包依赖和保守双ALU候选分类
 make run_all             # 17 个 C 测试 + 40 个 RV32UI
 make run_csr             # 11 个 CSR/trap/interrupt 签名测试
 make perf_baseline       # 固定五项性能基线
@@ -56,7 +59,8 @@ ELF/dump，`tests/convert_all.py` 统一导出 BIN/HEX。旧的 `run_all.py` 和
 - [任务修改日志](docs/TASK_CHANGELOG.md)
 - [当前 SoC 架构](docs/SOC_ARCHITECTURE.md)
 - [验证平台架构](docs/VERIFICATION_ARCHITECTURE.md)
-- [乱序双发射改造路线](docs/ooo_dual_issue_plan.md)
+- [乱序单发射改造路线](docs/ooo_single_issue_plan.md)
+- [已停止的乱序双发射历史路线](docs/ooo_dual_issue_plan.md)
 - [高性能 CPU 持续设计流程](docs/HIGH_PERFORMANCE_CPU_PROCESS.md)
 - [架构决策与关键问题](docs/CPU_DESIGN_DECISIONS.md)
 - [性能优化记录](docs/PERFORMANCE_OPTIMIZATION_LOG.md)

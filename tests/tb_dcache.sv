@@ -12,10 +12,12 @@ module tb_dcache;
     logic cpu_req_write;
     logic [31:0] cpu_req_wdata;
     logic [3:0] cpu_req_be;
+    logic [11:0] cpu_req_id;
     logic cpu_req_ready;
     logic cpu_rsp_ready;
     logic cpu_rsp_valid;
     logic [31:0] cpu_rsp_rdata;
+    logic [11:0] cpu_rsp_id;
     logic busy;
 
     logic mem_req_valid;
@@ -48,6 +50,7 @@ module tb_dcache;
         .cpu_req_word_i(cpu_req_addr[3:2]),
         .cpu_req_l0_index_i(cpu_req_addr[7:2] ^ cpu_req_addr[13:8]),
         .cpu_req_l0_tag_i(cpu_req_addr[17:8]),
+        .cpu_req_id_i(cpu_req_id),
         .cpu_req_write_i(cpu_req_write),
         .cpu_req_wdata_i(cpu_req_wdata),
         .cpu_req_be_i(cpu_req_be),
@@ -55,7 +58,17 @@ module tb_dcache;
         .cpu_req_ready_o(cpu_req_ready),
         .cpu_rsp_valid_o(cpu_rsp_valid),
         .cpu_rsp_rdata_o(cpu_rsp_rdata),
+        .cpu_rsp_id_o(cpu_rsp_id),
+        .cpu_rsp_forwardable_o(),
         .busy_o(busy),
+        .probe_valid_i(1'b0),
+        .probe_addr_i(32'b0),
+        .probe_hit_o(),
+        .probe_rdata_o(),
+        .concurrent_probe_valid_i(1'b0),
+        .concurrent_probe_addr_i(32'b0),
+        .concurrent_probe_hit_o(),
+        .concurrent_probe_rdata_o(),
         .mem_req_valid_o(mem_req_valid),
         .mem_req_addr_o(mem_req_addr),
         .mem_req_write_o(mem_req_write),
@@ -102,6 +115,7 @@ module tb_dcache;
             cpu_req_write = 1'b0;
             cpu_req_valid = 1'b1;
             cpu_req_be    = 4'b0000;
+            cpu_req_id    = addr[13:2];
             timeout = 0;
             #1;
             while (!cpu_rsp_valid) begin
@@ -112,6 +126,9 @@ module tb_dcache;
             if (cpu_rsp_rdata !== expected)
                 $fatal(1, "load %08x returned %08x, expected %08x",
                        addr, cpu_rsp_rdata, expected);
+            if (cpu_rsp_id !== addr[13:2])
+                $fatal(1, "load %08x response id=%03x expected=%03x",
+                       addr, cpu_rsp_id, addr[13:2]);
             @(posedge clk);
             #1;
             cpu_req_valid = 1'b0;
@@ -123,6 +140,7 @@ module tb_dcache;
         input logic [31:0] wdata,
         input logic [3:0] be
     );
+        integer timeout;
         begin
             @(negedge clk);
             cpu_req_addr  = addr;
@@ -130,8 +148,13 @@ module tb_dcache;
             cpu_req_wdata = wdata;
             cpu_req_be    = be;
             cpu_req_valid = 1'b1;
+            timeout = 0;
             #1;
-            if (!cpu_req_ready) $fatal(1, "store backend unexpectedly busy");
+            while (!cpu_req_ready) begin
+                @(negedge clk);
+                timeout = timeout + 1;
+                if (timeout > 20) $fatal(1, "store timeout at %08x", addr);
+            end
             @(posedge clk);
             #1;
             cpu_req_valid = 1'b0;
@@ -145,6 +168,7 @@ module tb_dcache;
         cpu_req_write = 1'b0;
         cpu_req_wdata = 32'd0;
         cpu_req_be    = 4'd0;
+        cpu_req_id    = 12'd0;
         cpu_rsp_ready = 1'b1;
 
         #1;
@@ -164,6 +188,7 @@ module tb_dcache;
         // leaving a valid half-filled line behind.
         @(negedge clk);
         cpu_req_addr  = BASE + 32'h3000;
+        cpu_req_id    = 12'h3a5;
         cpu_req_write = 1'b0;
         cpu_req_valid = 1'b1;
         cpu_req_be    = 4'b0000;
@@ -204,19 +229,34 @@ module tb_dcache;
         @(negedge clk);
         cpu_rsp_ready = 1'b0;
         cpu_req_addr  = BASE + 32'h3000;
+        cpu_req_id    = 12'h3a5;
         cpu_req_write = 1'b0;
         cpu_req_valid = 1'b1;
         while (!cpu_rsp_valid) @(negedge clk);
-        if (cpu_rsp_rdata !== 32'hface_cafe) $fatal(1, "held response data mismatch");
+        if (cpu_rsp_rdata !== 32'hface_cafe || cpu_rsp_id !== 12'h3a5)
+            $fatal(1, "held response data/id mismatch");
+        // The response state still owns the single CPU port.  A store selected
+        // while that response is held must not receive a false ready pulse.
+        @(negedge clk);
+        cpu_req_addr  = BASE + 32'h2004;
+        cpu_req_id    = 12'hc7e;
+        cpu_req_write = 1'b1;
+        cpu_req_wdata = 32'h1234_5678;
+        cpu_req_be    = 4'b1111;
+        #1;
+        if (cpu_req_ready)
+            $fatal(1, "store was acknowledged while a load response was held");
         repeat (2) begin
             @(posedge clk); #1;
-            if (!cpu_rsp_valid || cpu_rsp_rdata !== 32'hface_cafe)
-                $fatal(1, "miss response was not held stable");
+            if (!cpu_rsp_valid || cpu_rsp_rdata !== 32'hface_cafe ||
+                cpu_rsp_id !== 12'h3a5)
+                $fatal(1, "miss response data/id was not held stable");
         end
         @(negedge clk);
         cpu_rsp_ready = 1'b1;
         @(posedge clk); #1;
         cpu_req_valid = 1'b0;
+        cpu_req_write = 1'b0;
 
         if (load_hit_count != 4)
             $fatal(1, "load hit count=%0d expected=4", load_hit_count);

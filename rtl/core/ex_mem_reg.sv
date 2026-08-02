@@ -55,9 +55,11 @@ module ex_mem_reg(
 
             if (payload_update_en) begin
                 data_o.alu_result       <= data_i.alu_result;
+                data_o.lsu_addr         <= data_i.lsu_addr;
                 data_o.rs2_val          <= data_i.rs2_val;
                 data_o.rs1_val          <= data_i.rs1_val;
                 data_o.load_rdata_early <= data_i.load_rdata_early;
+                data_o.load_store_epoch <= data_i.load_store_epoch;
                 data_o.bypass_value     <= data_i.bypass_value;
                 data_o.mul_result       <= data_i.mul_result;
                 data_o.div_result       <= data_i.div_result;

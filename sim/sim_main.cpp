@@ -138,6 +138,21 @@ static uint64_t dcache_early_hit_total = 0;
 static uint64_t dcache_refill_wait_cycles = 0;
 static uint64_t dcache_mmio_bypass_total = 0;
 
+static uint64_t fetch_group_accept_total = 0;
+static uint64_t fetch_lane1_accept_total = 0;
+static uint64_t fetch_backpressure_total = 0;
+static uint64_t fetch_correction_total = 0;
+static uint64_t pair_observe_total = 0;
+static uint64_t pair_raw_total = 0;
+static uint64_t pair_waw_total = 0;
+static uint64_t pair_control_total = 0;
+static uint64_t pair_serialized_total = 0;
+static uint64_t pair_dual_candidate_total = 0;
+static uint64_t issue_window_spill_total = 0;
+static uint64_t issue_window_bypass_total = 0;
+static uint64_t issue_window_blocked_issue_total = 0;
+static uint64_t issue_window_wait_cycles = 0;
+
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
 // ============================================================
@@ -237,6 +252,34 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " mispredict=" << bp_jump_mispredict
               << " accuracy=" << ratio_or_zero(bp_jump_correct * 100, bp_jump_total)
               << "%\n";
+
+    std::cout << "[FETCH-STATS] groups=" << fetch_group_accept_total
+              << " instructions="
+              << (fetch_group_accept_total + fetch_lane1_accept_total)
+              << " lane1=" << fetch_lane1_accept_total
+              << " lane1_rate="
+              << ratio_or_zero(fetch_lane1_accept_total * 100,
+                               fetch_group_accept_total)
+              << "% backpressure=" << fetch_backpressure_total
+              << " l1_corrections=" << fetch_correction_total
+              << "\n";
+
+    std::cout << "[PAIR-DECODE-STATS] observed=" << pair_observe_total
+              << " raw=" << pair_raw_total
+              << " waw=" << pair_waw_total
+              << " control=" << pair_control_total
+              << " serialized=" << pair_serialized_total
+              << " dual_candidates=" << pair_dual_candidate_total
+              << " candidate_rate="
+              << ratio_or_zero(pair_dual_candidate_total * 100,
+                               pair_observe_total)
+              << "%\n";
+
+    std::cout << "[ISSUE-WINDOW-STATS] spills=" << issue_window_spill_total
+              << " bypass_issues=" << issue_window_bypass_total
+              << " blocked_issues=" << issue_window_blocked_issue_total
+              << " wait_cycles=" << issue_window_wait_cycles
+              << "\n";
 
     std::cout << "[STALL-STATS] raw=" << stall_raw_total
               << " load_wait=" << stall_load_wait_total
@@ -640,6 +683,43 @@ extern "C" void dcache_stat_step(char load_hit,
     if (early_candidate != 0) dcache_early_candidate_total++;
     if (early_blocked != 0) dcache_early_blocked_total++;
     if (early_hit != 0) dcache_early_hit_total++;
+}
+
+extern "C" void fetch_stat_step(char group_accept,
+                                 char lane1_accept,
+                                 char backpressure,
+                                 char correction)
+{
+    if (group_accept != 0) fetch_group_accept_total++;
+    if (lane1_accept != 0) fetch_lane1_accept_total++;
+    if (backpressure != 0) fetch_backpressure_total++;
+    if (correction != 0) fetch_correction_total++;
+}
+
+extern "C" void pair_decode_stat_step(char pair_observe,
+                                        char raw,
+                                        char waw,
+                                        char control,
+                                        char serialized,
+                                        char dual_candidate)
+{
+    if (pair_observe != 0) pair_observe_total++;
+    if (raw != 0) pair_raw_total++;
+    if (waw != 0) pair_waw_total++;
+    if (control != 0) pair_control_total++;
+    if (serialized != 0) pair_serialized_total++;
+    if (dual_candidate != 0) pair_dual_candidate_total++;
+}
+
+extern "C" void issue_window_stat_step(char spill,
+                                         char bypass_issue,
+                                         char blocked_issue,
+                                         char blocked_wait)
+{
+    if (spill != 0) issue_window_spill_total++;
+    if (bypass_issue != 0) issue_window_bypass_total++;
+    if (blocked_issue != 0) issue_window_blocked_issue_total++;
+    if (blocked_wait != 0) issue_window_wait_cycles++;
 }
 
 extern "C" void branch_stat_step(int pc, int inst, char is_jump, char actual_taken, char mispredict)
