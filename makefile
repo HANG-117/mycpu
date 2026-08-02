@@ -16,8 +16,9 @@
 #   make test_csr_retire_counter      运行ROB双退休minstret计数测试
 #   make test_dual_fetch              运行双取指顺序、容量和slot1修正测试
 #   make test_pair_decode             运行双译码同包依赖与候选分类测试
+#   make test_blocked_issue           运行单项blocked-token精确tag唤醒与flush测试
 #   make test_dcache                  运行DCache与ROB-head store授权测试
-#   make ooo_smoke                    运行退休协议、ROB、寄存器堆、双取指和 pipeline 冒烟
+#   make ooo_smoke                    运行退休协议、ROB、blocked issue和 pipeline 冒烟
 #
 #   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
 #   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
@@ -135,7 +136,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
+        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_blocked_issue test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -198,6 +199,15 @@ test_pair_decode:
 		$(RTL_DIR)/core/decoder.sv $(RTL_DIR)/core/cpu_pair_decode.sv \
 		tests/tb_pair_decode.sv
 	/tmp/mycpu_pair_decode_obj/Vtb_pair_decode
+
+test_blocked_issue:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_blocked_issue_slot --Mdir /tmp/mycpu_blocked_issue_obj \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
+		$(RTL_DIR)/package/cpu_id_pkg.sv \
+		$(RTL_DIR)/core/cpu_blocked_issue_slot.sv \
+		tests/tb_blocked_issue_slot.sv
+	/tmp/mycpu_blocked_issue_obj/Vtb_blocked_issue_slot
 
 ooo_smoke:
 	@python3 regression/scripts/run_regression.py --profile smoke

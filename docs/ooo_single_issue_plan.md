@@ -123,10 +123,12 @@
   v2基线0.778%。按line放宽L0门禁的实验使linkedlist失败并已回退。
 - 当前活动 RTL 已接入一个只缓存blocked token且保留direct path的单项槽：
   老 token 未就绪时可让一条年轻ready简单ALU先发射，WB按generation tag唤醒
-  老 token。尚无该槽的独立定向测试和同镜像A/B记录，因此只视为有限乱序原型，
-  不能标记阶段2或完整乱序单发射完成。
-- 下一步先为单项槽补齐spill/wakeup/flush/年龄优先定向门禁并重跑full、性能和v2，
-  再接单宽RAT/free-list/PRF，把该槽扩展为多项oldest-ready IQ。无独立LSQ时的committed-store buffer已经
+  老 token。`test_blocked_issue`现已覆盖精确generation、spill/WB同拍、双源
+  唤醒、当拍consume和flush；统一runner单suite 1/1通过。整机同镜像A/B、full、
+  性能和v2仍未重跑，因此仍只视为有限乱序原型，不能标记阶段2或完整乱序完成。
+- 下一步先实现不接活动数据路的shadow RAT/RRAT/free-list/busy/PRF模块及守恒
+  断言；接通活动rename前必须恢复Spike构建门禁并重跑full、性能和v2。之后才把
+  单项槽扩展为多项oldest-ready IQ。无独立LSQ时的committed-store buffer已经
   试验失败并回退；store提前离开ROB前必须先复制地址/byte-enable/转发查询状态。
   126393-cycle结果保留为精确store起点，94290作为阶段0.6参考基线；历史
   87885-cycle结果只作为修复前健康参考。

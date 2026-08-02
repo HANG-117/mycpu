@@ -67,3 +67,43 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
   v2/MMIO 修改提交后建立；实际提交号以
   `git rev-parse checkpoint-00-v2-baseline` 为准。
 - 本步骤不修改 CPU/SoC 数据通路，不声称任何 IPC 或 PPA 改善。
+
+## 2026-08-02：步骤 1——既有 blocked-token 槽独立门禁
+
+### 目标和边界
+
+在扩展等待窗口前，证明现有一项槽不会被错误generation唤醒、不会丢失spill同拍
+完成，并能在恢复时无条件清空。本步骤只新增验证，不改变活动CPU RTL。
+
+### 修改
+
+- 新增`tests/tb_blocked_issue_slot.sv`和`make test_blocked_issue`；
+- manifest新增`blocked_issue` suite并加入smoke/full，统一runner和报告生命周期
+  不变；
+- 定向场景：reset、blocked spill、same-index/new-generation拒绝、matching wakeup、
+  same-edge spill+wakeup、两个源分别唤醒、same-edge wakeup+consume、flush resident
+  和flush覆盖新spill。
+
+### 验证结果
+
+- blocked issue：PASS；统一runner独立suite：1/1 PASS；
+- ROB、DCache、MEM/DCache、pair decode：全部PASS；
+- SimConfig、退休协议、寄存器堆、CSR退休计数、dual fetch：全部PASS；
+- 全核lint和manifest JSON解析：PASS；`git diff --check`退出码0；
+- 功能RTL未变，未执行性能A/B和PPA。
+
+### Spike工具链恢复记录
+
+- `make -B sim`失败于缺少`/usr/local/include/riscv/mmu.h`；本机无其他Spike安装；
+- 依据Spike官方README安装MSYS2 UCRT64 Boost 1.90和DTC 1.7.2，克隆官方源码
+  `3d8eb089bd289c59dcb506f197a172e02beb7b5b`；
+- configure能找到DTC、Boost头和lib目录，但找不到Boost.Regex库而退出。当前
+  MSYS2包确实没有`libboost_regex*`；未生成或安装Spike。失败的临时源码目录
+  已删除，已安装的Boost/DTC构建依赖保留；
+- full/performance/v2继续标为未验证。shadow模块可继续开发，但在接通活动rename
+  之前必须恢复Spike门禁。
+
+### 存档状态
+
+- checkpoint 01本地标签：`checkpoint-01-blocked-issue-gate`；实际提交号以
+  `git rev-parse checkpoint-01-blocked-issue-gate`为准。

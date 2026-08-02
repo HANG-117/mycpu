@@ -33,6 +33,7 @@
       "csr_retire_counter",
       "dual_fetch",
       "pair_decode",
+      "blocked_issue",
       "dcache",
       "pipeline"
     ],
@@ -44,6 +45,7 @@
       "csr_retire_counter",
       "dual_fetch",
       "pair_decode",
+      "blocked_issue",
       "dcache",
       "c_tests",
       "rv32ui",
@@ -179,6 +181,13 @@
       "enabled": true,
       "kind": "command",
       "command": ["make", "test_pair_decode"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "blocked_issue": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_blocked_issue"],
       "timeout_seconds": 120,
       "verdict": "exit_zero"
     },

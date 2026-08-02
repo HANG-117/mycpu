@@ -536,3 +536,13 @@ linkedlist错误。该失败方案不进入最终数据。按用户要求未运�
 另一个“refill仅阻塞相同16B line的L0 probe”实验产生表面0.845300 IPC，却让
 linkedlist在1943 commits失败，已经回退。后续需要为L0增加显式refill epoch或
 按L0索引的失效/更新协议，不能只比较cache-line地址。未运行Yosys/Vivado。
+
+## 2026-08-02：blocked issue独立门禁（非性能修改）
+
+- 本轮只为既有单项blocked-token槽增加定向测试和manifest入口，没有修改功能
+  RTL，不声明IPC、cycles或PPA变化；
+- `test_blocked_issue`、相邻ROB/DCache/pair-decode、其余非Spike smoke模块和
+  全核lint均PASS；统一runner的blocked_issue suite为1/1；
+- Spike simulator重建失败：官方源码`3d8eb089bd289c59dcb506f197a172e02beb7b5b`
+  配置需要Boost.Regex，而本机MSYS2 Boost 1.90未提供该链接库。因此没有重跑
+  固定五项、full或v2，同镜像A/B仍是进入活动rename前的硬门禁。

@@ -33,9 +33,10 @@ regression/
 ## 推荐入口
 
 ```bash
-make ooo_smoke       # 配置、退休协议、ROB、寄存器堆、双取指、pipeline
+make ooo_smoke       # 配置、退休协议、ROB、寄存器堆、blocked issue、pipeline
 make test_dual_fetch # 双槽顺序、跳转杀伤、队列容量和L1修正
 make test_pair_decode # lane1译码、同包RAW/WAW/控制/串行化分类
+make test_blocked_issue # blocked token的精确tag唤醒、consume和flush
 make run_all         # 17 个有源码 C 测试 + 40 个 RV32UI
 make run_rv32ui      # 强制 40 项覆盖门禁
 make run_csr         # 11 个 CSR/trap/interrupt 签名测试
@@ -46,8 +47,10 @@ make regression      # 上述模块/功能/CSR 的 full profile
 仿真统一输出 `[FETCH-STATS]` 与 `[PAIR-DECODE-STATS]`，`cases.csv` 与性能
 CSV 保存 fetch groups、有效slot1、队列反压、L1 correction以及同包RAW/WAW、
 控制、串行化和保守双ALU候选。它们用于覆盖率/性能归因，不参与PASS/FAIL。
-当前full profile为79/79；新增的 DCache/MEM 门禁覆盖 ROB-head store sink、
-连续 store tag、异常 store 和跨 store commit 的旧 early-load 重放。
+最近一次已执行的full profile为79/79。manifest新增`blocked_issue`后预期用例数为
+80，但本轮完整full因本机Spike构建依赖缺失尚未执行，不能写成80/80。新增的
+DCache/MEM门禁覆盖ROB-head store sink、连续store tag、异常store和跨store
+commit的旧early-load重放。
 
 也可直接选择 profile 或单项：
 

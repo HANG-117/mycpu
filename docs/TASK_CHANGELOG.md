@@ -1435,3 +1435,34 @@ MMIO和精确退休正确。
 - 完整 Spike 构建仍受本机缺少 `/usr/local/include/riscv/mmu.h` 阻塞，进入活动
   rename 数据通路前必须恢复该门禁；本地存档标签为
   `checkpoint-00-v2-baseline`。
+
+## 2026-08-02：乱序单发射 checkpoint 01——blocked-token 独立门禁
+
+### 修改
+
+- 新增`tests/tb_blocked_issue_slot.sv`与`make test_blocked_issue`，覆盖reset、
+  blocked spill、相同ROB index不同generation不得唤醒、正确tag当拍ready及锁存、
+  spill/WB同拍不丢唤醒、双源独立唤醒、wakeup+consume同拍和flush优先级；
+- `blocked_issue`加入统一manifest的smoke/full profile，`regression/README.md`
+  和验证架构同步说明；功能RTL未修改。
+
+### 实际验证
+
+- `make test_blocked_issue`：PASS，`[BLOCKED-ISSUE-SLOT-TEST] PASS`；
+- `make test_rob test_dcache test_pair_decode`：全部PASS，DCache和MEM/DCache两个
+  子testbench均通过；
+- `make test_sim_config test_retire_protocol test_regfile_commit
+  test_csr_retire_counter test_dual_fetch`：全部PASS；
+- `run_regression.py --suites blocked_issue`：1/1 PASS；manifest JSON解析PASS；
+- Verilator全核lint：PASS，保留既有TIMESCALEMOD和IROM端口位宽告警；
+  `git diff --check`退出码0，仅有本机LF→CRLF提示。
+
+### 环境阻塞与结论
+
+- `make -B sim`仍在`#include <riscv/mmu.h>`处失败。本轮按Spike官方说明安装
+  MSYS2 UCRT64 Boost/DTC，并克隆官方源码提交`3d8eb089...`；configure确认
+  DTC和Boost头可用，但MSYS2 Boost 1.90没有Boost.Regex链接库，配置终止；
+- 因此最近完整full仍是历史79/79；manifest加入新suite后预期80项，但没有本轮
+  80/80、性能或v2结论；活动rename接线前必须恢复Spike门禁；
+- 本轮测试证明现有槽自身的tag/ready/flush协议，没有证明通用RAT/PRF/IQ/LSQ，
+  也不构成完整乱序单发射。存档标签：`checkpoint-01-blocked-issue-gate`。
