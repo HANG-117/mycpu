@@ -1466,3 +1466,25 @@ MMIO和精确退休正确。
   80/80、性能或v2结论；活动rename接线前必须恢复Spike门禁；
 - 本轮测试证明现有槽自身的tag/ready/flush协议，没有证明通用RAT/PRF/IQ/LSQ，
   也不构成完整乱序单发射。存档标签：`checkpoint-01-blocked-issue-gate`。
+
+## 2026-08-02：乱序单发射 checkpoint 02A——shadow重命名状态
+
+### 修改
+
+- 新增未接入`myCPU`的`cpu_rename_state.sv`与`cpu_physical_regfile.sv`：48项PRF、
+  RAT/RRAT、free-list、ready/busy语义、单分配、提交释放和恢复到已提交状态；
+- `PHY_REG_NUM`统一为48，tag仍为6位；新增`test_rename_shadow`并接入smoke/full；
+- 该阶段没有改变活动寄存器读写、ROB分配字段、dispatch/issue或退休数据路，
+  因此仍不是活动rename，更不是完整RAT/PRF/IQ/LSQ乱序核。
+
+### 实际验证与临界记录
+
+- 第一轮定向功能PASS但出现新位宽和共享循环变量告警，清理后再建立存档；
+- 告警清理后的`make test_rename_shadow`：PASS，覆盖WAW、PRF写回、free-list耗尽、
+  同拍释放再分配、回收tag旧写回优先级和全量恢复；`make test_rob test_blocked_issue`：PASS；
+- 统一runner的`blocked_issue,rename_shadow`：2/2 PASS；manifest解析、全核lint和
+  `git diff --check`均通过，lint只有既有告警；
+- 最新完整full仍为历史79/79，当前manifest预期81项。Spike仍因Boost.Regex
+  缺失不可构建，五项性能与v2未执行，不声明IPC或PPA变化；
+- 本地存档标签：`checkpoint-02a-shadow-rename`。接线前硬门禁仍是恢复Spike并
+  重跑full、固定性能和官方v2。

@@ -58,6 +58,8 @@
 - 每拍最多为一条写 rd 的指令分配新物理寄存器；ROB 保存新/旧物理目的。
 - retirement 才释放 old physical destination；恢复时精确撤销年轻映射。
 - 先保持顺序 issue，证明重命名本身性能中性且架构结果不变。
+- checkpoint 02A已完成未接线shadow实现：48项PRF、RAT/RRAT、free-list、
+  ready/busy语义、同拍释放再分配和恢复定向均通过；活动ROB和操作数路径尚未切换。
 
 ### 阶段 2：单选择口等待队列
 
@@ -126,8 +128,8 @@
   老 token。`test_blocked_issue`现已覆盖精确generation、spill/WB同拍、双源
   唤醒、当拍consume和flush；统一runner单suite 1/1通过。整机同镜像A/B、full、
   性能和v2仍未重跑，因此仍只视为有限乱序原型，不能标记阶段2或完整乱序完成。
-- 下一步先实现不接活动数据路的shadow RAT/RRAT/free-list/busy/PRF模块及守恒
-  断言；接通活动rename前必须恢复Spike构建门禁并重跑full、性能和v2。之后才把
+- shadow RAT/RRAT/free-list/PRF及守恒断言已在checkpoint 02A实现并通过独立
+  与相邻门禁，但仍未接活动数据路。接通活动rename前必须恢复Spike构建门禁并重跑full、性能和v2。之后才把
   单项槽扩展为多项oldest-ready IQ。无独立LSQ时的committed-store buffer已经
   试验失败并回退；store提前离开ROB前必须先复制地址/byte-enable/转发查询状态。
   126393-cycle结果保留为精确store起点，94290作为阶段0.6参考基线；历史

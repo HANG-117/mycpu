@@ -439,3 +439,4 @@ MMIO、CSR、store 和中断必须保持顺序、精确、不可投机地产生�
 | 2026-08-02 | v2硬约束与当前发射状态审计 | 本轮代码未改变CPU/SoC数据通路；文档补记活动RTL已有一项blocked-token有限乱序旁路，但仍非完整RAT/PRF/IQ/LSQ乱序核 |
 | 2026-08-02 | 乱序单发射 checkpoint 00 | 仅建立实施日志、工作分支与存档流程；CPU/SoC 数据通路和外部接口无架构变化 |
 | 2026-08-02 | blocked issue checkpoint 01 | 仅新增现有`cpu_blocked_issue_slot`的定向验证和回归入口；CPU/SoC RTL、发射策略与外部接口无架构变化 |
+| 2026-08-02 | shadow rename checkpoint 02A | 新增未由`myCPU`例化的RAT/RRAT/free-list及48项PRF开发模块；活动寄存器堆、ROB字段、dispatch/issue/retirement和SoC外部接口均未切换 |

@@ -546,3 +546,13 @@ linkedlist在1943 commits失败，已经回退。后续需要为L0增加显式re
 - Spike simulator重建失败：官方源码`3d8eb089bd289c59dcb506f197a172e02beb7b5b`
   配置需要Boost.Regex，而本机MSYS2 Boost 1.90未提供该链接库。因此没有重跑
   固定五项、full或v2，同镜像A/B仍是进入活动rename前的硬门禁。
+
+## 2026-08-02：shadow重命名checkpoint 02A（非性能修改）
+
+- 新增的48项PRF、RAT/RRAT/free-list只由模块testbench例化，活动`myCPU`数据路
+  未改变，因此没有可归因的cycles、IPC、Fmax或面积结论；
+- `test_rename_shadow`、相邻ROB/blocked测试、统一runner 2/2和全核lint通过；
+  第一轮新告警已经清理后才封存；
+- 最新完整full仍是历史79/79，manifest预期81项；Spike构建缺口使固定五项和
+  v2无法重跑。接入活动rename后必须用同镜像A/B证明功能不变，并单独评估PRF
+  读写旁路、映射查询和free-list选择对Fmax/面积的影响。

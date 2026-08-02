@@ -40,6 +40,7 @@ flowchart LR
 | 双取指定向 | `tests/tb_dual_fetch_frontend.sv` | 检查双槽顺序、slot0杀伤、slot1重定向、队列反压与L1修正 |
 | 成对译码定向 | `tests/tb_pair_decode.sv` | 检查lane1译码以及RAW/WAW/控制/串行化/双ALU候选分类 |
 | 阻塞发射槽定向 | `tests/tb_blocked_issue_slot.sv` | 检查精确generation tag唤醒、spill/WB同拍、双源ready、consume与flush |
+| 影子重命名定向 | `tests/tb_rename_shadow.sv` | 检查RAT/RRAT/free-list/48项PRF、WAW、耗尽反压、同拍释放再分配、回收tag写回优先级和全量恢复 |
 | 签名检查 | `sim/signature_check.hpp` | 对已退休 GPR 写进行结构化 PASS/FAIL 判定 |
 | RTL DPI 发送端 | `rtl/core/cpu_verification_monitor.sv` | 每周期发送退休 bundle并采集性能事件 |
 | 退休控制 | `rtl/core/cpu_retire_ctrl.sv` | ROB年龄退休、GPR/CSR/terminal边界、对外双槽退休与影子断言 |
@@ -133,6 +134,7 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `make test_dual_fetch` | 关 | 不适用 | slot0/slot1 顺序、跳转杀伤、队列容量和L1修正 |
 | `make test_pair_decode` | 关 | 不适用 | lane1译码、同包RAW/WAW、控制屏障和保守双ALU候选 |
 | `make test_blocked_issue` | 关 | 不适用 | 单项blocked token精确tag唤醒、同拍spill/consume和flush优先级 |
+| `make test_rename_shadow` | 关 | 不适用 | 未接活动数据路的RAT/RRAT/free-list/PRF守恒与恢复 |
 | `make ooo_smoke` | 开 | 真实映射 | 退休协议、ROB 模块和 pipeline 差分冒烟 |
 | `make perf_baseline` | 开 | 真实映射 | 固定五项性能微套件与 CSV |
 | `make yosys_core` | 不适用 | 不适用 | 扁平化 myCPU 的 Xilinx-7 资源趋势报告 |
@@ -363,10 +365,11 @@ make perf_baseline
 
 以上字段由同一个 `stats.py` 写入 full regression 的 `cases.csv` 和性能 CSV，
 用于证明 slot1 覆盖、解释前端周期变化并保留历史双槽机会测量，不参与功能
-PASS/FAIL。`dual_fetch`、`pair_decode`、`blocked_issue`和`dcache`已加入
-smoke/full profile；最近一次已执行full仍为79/79，加入新suite后的预期总数为
-80。本轮完整full因Spike构建环境缺少可链接的Boost.Regex而未执行，不能标记
-80/80。
+PASS/FAIL。`dual_fetch`、`pair_decode`、`blocked_issue`、`rename_shadow`和
+`dcache`已加入smoke/full profile；最近一次已执行full仍为79/79，加入两个新
+suite后的预期总数为81。本轮完整full因Spike构建环境缺少可链接的Boost.Regex
+而未执行，不能标记81/81。`blocked_issue,rename_shadow`自定义runner已实际
+执行为2/2 PASS。
 
 `rob` 门禁还覆盖阶段0 dependency token：youngest producer identity、pending到
 ready的exact-tag读取、错误generation拒绝供值，以及EX2/MEM两个load年龄查询
@@ -465,3 +468,4 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-08-02 | v2硬约束审计 | `+v2_mode`与旧dataset兼容模式分离，官方v2终点收紧为唯一PC/指令；统一`[V2-MMIO]`、`[V2 REACHED...]`与RTL_ONLY输出。参数单测及全核lint通过，完整Spike构建因本机缺少`riscv/mmu.h`未执行 |
 | 2026-08-02 | 乱序单发射 checkpoint 00 | 新增逐步骤实施日志和绿色checkpoint规则；现有测试判定、报告目录与退休差分协议无变化，Spike构建缺口继续显式保留 |
 | 2026-08-02 | blocked issue checkpoint 01 | 新增`test_blocked_issue`并接入smoke/full；独立suite 1/1、全部非Spike smoke模块和全核lint通过。最新已执行full仍为79/79；新manifest预期80项，Spike构建因Boost.Regex缺失未执行 |
+| 2026-08-02 | shadow rename checkpoint 02A | 新增`test_rename_shadow`并接入smoke/full，覆盖RAT/RRAT/free-list/PRF守恒、WAW、耗尽、同拍释放再分配和恢复；与blocked suite统一runner 2/2，ROB相邻回归及全核lint通过。最新full仍为79/79，manifest预期81项，未声称81/81 |

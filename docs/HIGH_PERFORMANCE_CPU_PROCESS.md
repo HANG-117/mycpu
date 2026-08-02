@@ -294,6 +294,8 @@ Fmax 与验证复杂度可接受。
   用rename消除假WAW并用IQ在更宽窗口选择ready指令；
 - 按用户决定，先连续完成功能阶段，再统一进行Yosys/Vivado时序面积优化。
   因此双宽功能开发期间保留Fmax风险记录，但不以反复综合中断功能迭代。
+- checkpoint 02A已新增未接活动路径的48项PRF、RAT/RRAT、free-list和ready位图，
+  shadow定向与相邻ROB/blocked门禁通过；尚无活动rename、性能A/B或PPA结论。
 
 下一结构里程碑：
 
@@ -314,9 +316,9 @@ Fmax 与验证复杂度可接受。
 5. 阶段0.9用注册EX2年轻非Load作为miss detach收益门禁，v2由474670719改善到
    472692801 cycles，但仍比阶段0.6慢0.778%；refill按line放宽L0因linkedlist
    错误否决，所有长期性能工作必须把v2列为A/B门禁；
-6. 下一步增加blocked-token最小等待窗口，再增加最小LSQ/部分覆盖合并，并接入单宽
-   RAT/free list/PRF与只缓存blocked token的IQ单选择口，
-   保留普通direct path，解耦整数/分支、LSU、
-   MDU和完成仲裁；
+6. blocked-token独立门禁和shadow RAT/RRAT/free-list/PRF已完成。恢复Spike并
+   重跑full/固定五项/v2后，才接通单宽rename和ROB new/old physical字段；随后
+   将单项槽扩为oldest-ready IQ，保留普通direct path，再建设最小LSQ/部分覆盖
+   合并并解耦整数/分支、LSU、MDU和完成仲裁；
 7. 全部功能与完整回归稳定后，再集中运行Yosys筛查并用Vivado post-route
    签核Fmax/PPA。

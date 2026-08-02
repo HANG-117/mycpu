@@ -7,7 +7,8 @@ package cpu_rob_pkg;
     localparam int ROB_GENERATION_WIDTH = 8;
     localparam int ROB_TAG_WIDTH   = ROB_INDEX_WIDTH + ROB_GENERATION_WIDTH;
     localparam int ROB_COUNT_WIDTH = ROB_INDEX_WIDTH + 1;
-    localparam int PHY_REG_WIDTH   = 6;
+    localparam int PHY_REG_NUM     = 48;
+    localparam int PHY_REG_WIDTH   = $clog2(PHY_REG_NUM);
 
     typedef logic [ROB_TAG_WIDTH-1:0] rob_tag_t;
 

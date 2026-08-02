@@ -1,0 +1,203 @@
+module cpu_rename_state #(
+    parameter int PHY_REG_NUM = cpu_rob_pkg::PHY_REG_NUM
+) (
+    input  logic                              clk_i,
+    input  logic                              rst_i,
+
+    input  logic [4:0]                        src1_arch_i,
+    input  logic [4:0]                        src2_arch_i,
+    input  logic [4:0]                        dst_arch_i,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] src1_phy_o,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] src2_phy_o,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] old_dst_phy_o,
+
+    input  logic                              rename_valid_i,
+    input  logic                              rename_rd_wen_i,
+    output logic                              rename_ready_o,
+    output logic                              rename_fire_o,
+    output logic                              alloc_valid_o,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] new_dst_phy_o,
+
+    // Retirement updates only committed state and releases the stale
+    // destination saved in the ROB. A younger speculative mapping of the same
+    // architectural register remains in RAT.
+    input  logic                              commit_valid_i,
+    input  logic                              commit_rd_wen_i,
+    input  logic [4:0]                        commit_arch_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit_new_phy_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit_old_phy_i,
+
+    // Full recovery to committed state. Branch-selective recovery will later
+    // use a ROB walk; this input deliberately does not claim that capability.
+    input  logic                              flush_to_commit_i,
+
+    input  logic [4:0]                        debug_arch_i,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] debug_rat_phy_o,
+    output logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] debug_rrat_phy_o,
+    output logic [PHY_REG_NUM-1:0]            free_bitmap_o,
+    output logic [$clog2(PHY_REG_NUM+1)-1:0]  free_count_o
+);
+
+    import cpu_rob_pkg::*;
+
+    typedef logic [PHY_REG_WIDTH-1:0] phy_reg_t;
+    localparam phy_reg_t PHY_REG_LIMIT = phy_reg_t'(PHY_REG_NUM);
+
+    phy_reg_t rat_q  [0:31];
+    phy_reg_t rat_d  [0:31];
+    phy_reg_t rrat_q [0:31];
+    phy_reg_t rrat_d [0:31];
+    logic [PHY_REG_NUM-1:0] free_q;
+    logic [PHY_REG_NUM-1:0] free_d;
+
+    logic [PHY_REG_NUM-1:0] release_mask;
+    logic [PHY_REG_NUM-1:0] alloc_candidates;
+    logic                   rename_needs_alloc;
+    logic                   selected_valid;
+    logic                   commit_update_valid;
+    logic                   commit_release_valid;
+    phy_reg_t               selected_phy;
+    logic [$clog2(PHY_REG_NUM+1)-1:0] free_count_comb;
+
+    always_comb begin
+        src1_phy_o = (src1_arch_i == 5'd0) ? '0 : rat_q[src1_arch_i];
+        src2_phy_o = (src2_arch_i == 5'd0) ? '0 : rat_q[src2_arch_i];
+        old_dst_phy_o = (dst_arch_i == 5'd0) ? '0 : rat_q[dst_arch_i];
+        debug_rat_phy_o = (debug_arch_i == 5'd0) ? '0 : rat_q[debug_arch_i];
+        debug_rrat_phy_o = (debug_arch_i == 5'd0) ? '0 : rrat_q[debug_arch_i];
+
+        commit_update_valid = commit_valid_i && commit_rd_wen_i &&
+            (commit_arch_i != 5'd0) && (commit_new_phy_i != '0) &&
+            (commit_new_phy_i < PHY_REG_LIMIT);
+        commit_release_valid = commit_update_valid &&
+            (commit_old_phy_i != '0) &&
+            (commit_old_phy_i < PHY_REG_LIMIT) &&
+            (commit_old_phy_i != commit_new_phy_i);
+
+        release_mask = '0;
+        if (commit_release_valid)
+            release_mask[commit_old_phy_i] = 1'b1;
+
+        // A stale physical destination retired on this edge can be allocated
+        // immediately. The sequential update below clears it again if chosen.
+        alloc_candidates = free_q | release_mask;
+        selected_valid = 1'b0;
+        selected_phy = '0;
+        for (int idx = 1; idx < PHY_REG_NUM; idx = idx + 1) begin
+            if (!selected_valid && alloc_candidates[idx]) begin
+                selected_valid = 1'b1;
+                selected_phy = phy_reg_t'(idx);
+            end
+        end
+
+        rename_needs_alloc = rename_rd_wen_i && (dst_arch_i != 5'd0);
+        rename_ready_o = !flush_to_commit_i &&
+            (!rename_needs_alloc || selected_valid);
+        rename_fire_o = rename_valid_i && rename_ready_o;
+        alloc_valid_o = rename_fire_o && rename_needs_alloc;
+        new_dst_phy_o = alloc_valid_o ? selected_phy : '0;
+
+        free_bitmap_o = free_q;
+        free_count_comb = '0;
+        for (int idx = 0; idx < PHY_REG_NUM; idx = idx + 1) begin
+            if (free_q[idx])
+                free_count_comb = free_count_comb + 1'b1;
+        end
+        free_count_o = free_count_comb;
+    end
+
+    always_comb begin
+        for (int arch = 0; arch < 32; arch = arch + 1) begin
+            rat_d[arch] = rat_q[arch];
+            rrat_d[arch] = rrat_q[arch];
+        end
+        free_d = free_q;
+
+        if (commit_update_valid) begin
+            rrat_d[commit_arch_i] = commit_new_phy_i;
+            if (commit_release_valid)
+                free_d[commit_old_phy_i] = 1'b1;
+        end
+
+        if (alloc_valid_o) begin
+            rat_d[dst_arch_i] = selected_phy;
+            free_d[selected_phy] = 1'b0;
+        end
+
+        if (flush_to_commit_i) begin
+            free_d = '1;
+            for (int arch = 0; arch < 32; arch = arch + 1) begin
+                rat_d[arch] = rrat_d[arch];
+                free_d[rrat_d[arch]] = 1'b0;
+            end
+        end
+
+        rat_d[0] = '0;
+        rrat_d[0] = '0;
+        free_d[0] = 1'b0;
+    end
+
+    always_ff @(posedge clk_i) begin
+        if (rst_i) begin
+            for (int arch = 0; arch < 32; arch = arch + 1) begin
+                rat_q[arch] <= phy_reg_t'(arch);
+                rrat_q[arch] <= phy_reg_t'(arch);
+            end
+            for (int phy = 0; phy < PHY_REG_NUM; phy = phy + 1)
+                free_q[phy] <= (phy >= 32);
+        end else begin
+            for (int arch = 0; arch < 32; arch = arch + 1) begin
+                rat_q[arch] <= rat_d[arch];
+                rrat_q[arch] <= rrat_d[arch];
+            end
+            free_q <= free_d;
+        end
+    end
+
+`ifdef VERILATOR
+    always_ff @(posedge clk_i) begin
+        if (!rst_i) begin
+            assert (rat_q[0] == '0 && rrat_q[0] == '0)
+                else $fatal(1, "rename x0 mapping changed");
+            assert (!free_q[0])
+                else $fatal(1, "physical zero entered free list");
+            assert (!(flush_to_commit_i && rename_fire_o))
+                else $fatal(1, "rename fired during committed-state recovery");
+
+            if (commit_valid_i && commit_rd_wen_i &&
+                (commit_arch_i != 5'd0)) begin
+                assert ((commit_new_phy_i != '0) &&
+                        (commit_new_phy_i < PHY_REG_LIMIT))
+                    else $fatal(1, "retirement supplied invalid new physical destination");
+                assert (commit_old_phy_i < PHY_REG_LIMIT)
+                    else $fatal(1, "retirement supplied invalid stale physical destination");
+            end
+
+            if (alloc_valid_o) begin
+                assert ((new_dst_phy_o != '0) &&
+                        (new_dst_phy_o < PHY_REG_LIMIT))
+                    else $fatal(1, "rename allocated invalid physical destination");
+                assert (alloc_candidates[new_dst_phy_o])
+                    else $fatal(1, "rename allocated a non-free physical destination");
+            end
+
+            for (int arch = 0; arch < 32; arch = arch + 1) begin
+                assert ((rat_q[arch] < PHY_REG_LIMIT) &&
+                        (rrat_q[arch] < PHY_REG_LIMIT))
+                    else $fatal(1, "rename map contains out-of-range physical register");
+                assert (!free_q[rat_q[arch]])
+                    else $fatal(1, "active RAT mapping appears in free list");
+                assert (!free_q[rrat_q[arch]])
+                    else $fatal(1, "committed RAT mapping appears in free list");
+                for (int other = arch + 1; other < 32; other = other + 1) begin
+                    assert (rat_q[arch] != rat_q[other])
+                        else $fatal(1, "two architectural registers share a RAT mapping");
+                    assert (rrat_q[arch] != rrat_q[other])
+                        else $fatal(1, "two architectural registers share an RRAT mapping");
+                end
+            end
+        end
+    end
+`endif
+
+endmodule

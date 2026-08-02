@@ -468,7 +468,7 @@
 
 ## ADR-028：乱序单发射采用影子重命名和分阶段激活
 
-- 状态：已决定，RTL 尚未实现。
+- 状态：shadow RTL与定向测试已实现，尚未接入活动数据通路。
 - 参考：RSD 的 RenameLogic/ActiveList/Scheduler/LoadStoreUnit 用于划分职责；
   RIDECORE 用于交叉检查 Verilog/FPGA 边界；BOOM 用于核对 rename、ROB、IQ、
   LSU 和恢复不变量。MyCPU 不复制外部 RTL，也不继承其多发射宽度。
@@ -482,3 +482,7 @@
   比较分支 checkpoint。
 - 接受门禁：每个活动切换点必须通过模块定向、全核 lint、Spike/CSR/full/v2
   同镜像回归；失败实验记录后不得进入绿色 checkpoint。
+- 实施记录：checkpoint 02A已建立48项PRF、RAT/RRAT/free-list和ready位图，
+  `test_rename_shadow`及相邻ROB/blocked门禁通过。ready位图的反值即busy语义；
+  ROB的new/old physical字段和活动操作数路径尚未接线。由于本机Spike构建仍缺
+  Boost.Regex，本决策要求的活动切换门禁尚未满足。

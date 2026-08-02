@@ -17,6 +17,7 @@
 #   make test_dual_fetch              运行双取指顺序、容量和slot1修正测试
 #   make test_pair_decode             运行双译码同包依赖与候选分类测试
 #   make test_blocked_issue           运行单项blocked-token精确tag唤醒与flush测试
+#   make test_rename_shadow           运行未接线RAT/RRAT/free-list/PRF守恒测试
 #   make test_dcache                  运行DCache与ROB-head store授权测试
 #   make ooo_smoke                    运行退休协议、ROB、blocked issue和 pipeline 冒烟
 #
@@ -136,7 +137,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_blocked_issue test_dcache ooo_smoke \
+        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_blocked_issue test_rename_shadow test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -208,6 +209,15 @@ test_blocked_issue:
 		$(RTL_DIR)/core/cpu_blocked_issue_slot.sv \
 		tests/tb_blocked_issue_slot.sv
 	/tmp/mycpu_blocked_issue_obj/Vtb_blocked_issue_slot
+
+test_rename_shadow:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_rename_shadow --Mdir /tmp/mycpu_rename_shadow_obj \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
+		$(RTL_DIR)/core/cpu_rename_state.sv \
+		$(RTL_DIR)/core/cpu_physical_regfile.sv \
+		tests/tb_rename_shadow.sv
+	/tmp/mycpu_rename_shadow_obj/Vtb_rename_shadow
 
 ooo_smoke:
 	@python3 regression/scripts/run_regression.py --profile smoke

@@ -34,6 +34,7 @@
       "dual_fetch",
       "pair_decode",
       "blocked_issue",
+      "rename_shadow",
       "dcache",
       "pipeline"
     ],
@@ -46,6 +47,7 @@
       "dual_fetch",
       "pair_decode",
       "blocked_issue",
+      "rename_shadow",
       "dcache",
       "c_tests",
       "rv32ui",
@@ -188,6 +190,13 @@
       "enabled": true,
       "kind": "command",
       "command": ["make", "test_blocked_issue"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "rename_shadow": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_rename_shadow"],
       "timeout_seconds": 120,
       "verdict": "exit_zero"
     },

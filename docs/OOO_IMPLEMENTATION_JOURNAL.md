@@ -107,3 +107,47 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
 
 - checkpoint 01本地标签：`checkpoint-01-blocked-issue-gate`；实际提交号以
   `git rev-parse checkpoint-01-blocked-issue-gate`为准。
+
+## 2026-08-02：步骤 2A——shadow RAT/RRAT/free-list/PRF
+
+### 目标和边界
+
+先建立可独立证明的单宽重命名状态，再考虑接入活动流水。该步骤不例化到
+`myCPU.sv`，不改变架构寄存器读写、dispatch、issue、retirement 或 SoC 接口，
+因此不能声称活动重命名或完整乱序单发射已经实现。
+
+### 修改
+
+- `cpu_rob_pkg.sv`把物理寄存器规模统一为48项，tag宽度仍为6位；
+- 新增`cpu_rename_state.sv`：32项RAT、32项RRAT、p32–p47初始空闲、单分配口、
+  retirement释放old physical、同拍释放再分配和恢复到已提交映射；
+- 新增`cpu_physical_regfile.sv`：48×32位PRF及ready位图；allocation清ready，
+  writeback置ready并提供当拍旁路，恢复只保留已提交映射为live的语义；
+- 新增`tb_rename_shadow.sv`、`make test_rename_shadow`和manifest suite，并加入
+  smoke/full。ready位图的反值承担busy语义，没有另外声称一套活动busy table；
+- 模块内加入x0固定、映射范围、RAT/RRAT唯一性、映射不得出现在free-list、
+  recovery期间不得分配等断言。
+
+### 临界验证和实际结果
+
+- 第一轮`make test_rename_shadow`功能PASS，但Verilator报告tag比较位宽扩展和多个
+  always块共享循环变量的`MULTIDRIVEN`告警；未建立checkpoint；
+- 改为显式物理tag上限类型、局部循环变量和定宽free count后重跑：PASS，输出
+  `[RENAME-SHADOW-TEST] PASS`，上述新告警全部消失；
+- 定向覆盖reset映射、x0/无目的不分配、首次p32分配、PRF busy/写回旁路、WAW、
+  提交不得覆盖年轻RAT、old physical释放、free-list耗尽反压、无目的继续通过、
+  同拍提交释放再分配、回收tag上的旧写回不得压过新allocation和全量恢复；
+- `make test_rob test_blocked_issue`：两者PASS；统一runner执行
+  `blocked_issue,rename_shadow`：2/2 PASS；manifest JSON解析PASS；
+- Verilator整核`-Wall --lint-only -Wno-fatal -Wno-UNOPTFLAT`：退出码0，仅保留
+  既有timescale、unused、reset和IROM/端口类告警；`git diff --check`退出码0，
+  只有本机LF→CRLF提示；
+- 最近完整full仍是历史79/79。两个新增suite使当前manifest预期81项，但Spike
+  simulator仍因Boost.Regex缺失无法构建，所以没有81/81、五项性能或v2结论。
+
+### 存档状态和下一门禁
+
+- checkpoint 02A本地标签：`checkpoint-02a-shadow-rename`；实际提交号以
+  `git rev-parse checkpoint-02a-shadow-rename`为准；
+- 在接通活动rename前，必须恢复Spike构建并重跑full、固定五项和官方v2；之后
+  才允许让ROB实际携带new/old physical并把操作数读取迁移到PRF。
