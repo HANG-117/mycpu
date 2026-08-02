@@ -1,17 +1,18 @@
 module IROM_128bit (
-    input  logic [9:0]  a,    // 输入的 128-bit 块地址 (来自 student_top 的 cache_mem_addr[13:4])
+    input  logic [11:0] a,    // 128-bit block index for 64 KiB IROM
     output logic [127:0] spo   // 拼接好的 128-bit 输出
 );
 
     // 用于接收 4 个例化的 32-bit 输出
     wire [31:0] word0, word1, word2, word3;
 
-    // a[9:0] 是 128-bit 块地址，末两位直接拼出块内 4 个 32-bit 字地址。
+    // a[11:0] is the 128-bit block address.  The low two word bits select the
+    // four 32-bit words inside the block.
     // 不使用 base_addr + 常数，避免加法器进入 IROM 地址路径。
-    wire [15:0] word0_addr = {4'b0000, a, 2'b00};
-    wire [15:0] word1_addr = {4'b0000, a, 2'b01};
-    wire [15:0] word2_addr = {4'b0000, a, 2'b10};
-    wire [15:0] word3_addr = {4'b0000, a, 2'b11};
+    wire [13:0] word0_addr = {a, 2'b00};
+    wire [13:0] word1_addr = {a, 2'b01};
+    wire [13:0] word2_addr = {a, 2'b10};
+    wire [13:0] word3_addr = {a, 2'b11};
 
     // ============================================================
     // 例化 4 个 32-bit IROM

@@ -30,7 +30,7 @@ flowchart LR
     CDC --> BRIDGE["perip_bridge"]
 
     TOP --> CPU["myCPU<br/>RV32IM_Zicsr"]
-    CPU -->|"PC / PC+4"| IROM["two IROM read banks<br/>2 x (4096 x 32)"]
+    CPU -->|"PC / PC+4"| IROM["two IROM read banks<br/>2 x (16384 x 32)"]
     IROM -->|"slot0 / slot1"| CPU
 
     CPU -->|"uncached peripheral bus"| BRIDGE
@@ -275,23 +275,24 @@ RTL组织。SoC 地址映射没有变化。
 ### 5.1 指令侧
 
 当前指令侧使用两个内容相同的 `IROM` 只读 bank，形成两个独立的
-4096×32 组合读口：
+16384×32 组合读口：
 
 ```text
-slot0 index = pc[13:2]
+slot0 index = pc[15:2]
 slot1 index = (pc + 4)[13:2]
 ```
 
 Verilator 的两个 bank 使用同一个 `+hex_file` 和 `$readmemh` 初始化；FPGA 的
 两个 IROM 实例使用同一工程初始化镜像。该复制实现优先保证双读功能，器件
 原生双读/宽读映射和最终时序在双宽功能稳定后统一优化。
+当前仿真镜像仍以 32-bit word hex 为标准格式；后续双发射取指可以在保持 64 KiB 容量的前提下，把内部组织改成 8192×64。
 
 当前限制：
 
 - 顶层没有对 PC 地址范围做有效性检查，地址会按低位映射到 IROM；
 - 没有独立 ICache、总线握手或 `fence.i` invalidation；
 - 不支持从 DRAM 正确取指和自修改代码一致性；
-- `if_stage.sv` 当前会在两个固定 PC/指令组合上把官方数据集函数调用替换为 `addi a0,x0,1`。这是程序特化行为，必须在通用乱序核完成前删除并由真实硬件能力替代。
+- `if_stage.sv` 的官方数据集固定 PC/指令替换只在 Verilator `+dataset_patch_jal` 打开时启用；普通裸机和 RTOS 镜像默认看到原始 IROM 指令流。
 
 ### 5.2 数据侧
 
@@ -338,7 +339,7 @@ MEM -> DCache -> dram request/response -> perip_bridge
 
 | 地址/范围 | 当前语义 |
 |---|---|
-| `0x8000_0000`–`0x8000_3fff` | 预期 IROM 程序区域；硬件索引实际只使用 PC[13:2] |
+| `0x8000_0000`–`0x8000_ffff` | 预期 IROM 程序区域；硬件索引实际使用 PC[15:2] |
 | `0x8010_0000`–`0x8013_ffff` | DCache/DRAM/BRAM |
 | `0x0200_0000` | CLINT MSIP |
 | `0x0200_4000/4` | CLINT MTIMECMP low/high |

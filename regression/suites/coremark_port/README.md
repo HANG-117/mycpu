@@ -12,7 +12,7 @@ The port has three required pieces:
   always returns zero, including error cases.
 
 `coremark.ld` uses the existing address map (`0x80000000` IROM and `0x80100000` DRAM). Its
-16 KiB/256 KiB capacities reflect `rtl/ram/IROM.sv` and `rtl/ram/BRAM.sv`; they do not change
+64 KiB/256 KiB capacities reflect `rtl/ram/IROM.sv` and `rtl/ram/BRAM.sv`; they do not change
 the CPU memory map.
 
 The default is a fixed, single-context 2 KiB validation run. `mcycle` is recorded as a logical

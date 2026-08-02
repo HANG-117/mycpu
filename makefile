@@ -1,12 +1,6 @@
 # ==============================================================================
 # MyCPU Verilator + Spike 差分测试构建脚本
 # ==============================================================================
-#   make                              等价于 make all，构建仿真器并运行默认单测
-#   make all                          构建仿真器并运行默认单测
-#   make build                        编译 C 测试、转换 hex，并构建 Verilator 仿真器
-#   make sim                          仅构建 Verilator 仿真器，不主动重新生成 C 测试
-#   make prepare_tests                仅编译 tests/src 下的 C 测试并转换 hex
-#
 #   make run                          运行单个测试，默认 TEST=pipeline，默认开启 Spike 差分
 #   make run TEST=branch              运行 tests/elf/branch 对应测试
 #   make run TEST=branch DIFFTEST=0   运行单测但关闭 Spike 差分
@@ -30,14 +24,13 @@
 #   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
 #   make clean_dataset                清理官方数据集生成物和 reports
 #
-#   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
+#   make rtthread_nano_build          交叉编译 RT-Thread Nano BSP，生成 ELF/IROM HEX/DRAM HEX
+#   make rtthread_nano_run            在 Verilator RTL 中加载 RT-Thread 镜像并执行 smoke
+#   make rtthread_nano_clean          清理 RT-Thread Nano BSP build 目录
+#   RTTHREAD_MAX_CYCLES=<N>           设置 RT-Thread smoke 最大仿真周期，默认 2000000
+#   RTTHREAD_REPORT_DIR=<path>        设置 RT-Thread smoke 日志和 summary 输出目录
 #
-#   TEST=<name>                       指定单测名
-#   DIFFTEST=0                        关闭普通单测 Spike 差分
-#   DATASET_MAX_CYCLES=<N>            设置 dataset 最大仿真周期
-#   DATASET_PROGRESS_INTERVAL=<N>     设置 dataset 进度打印间隔
-#   DATASET_HISTORY_SIZE=<N>          设置 dataset 失败历史窗口大小
-#   DATASET_REPORT_KEEP=<N>           每种 dataset 模式保留最近 N 次日志，默认 2
+#   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
 # ==============================================================================
 
 SHELL := /bin/bash
@@ -79,6 +72,13 @@ DATASET_REPORT_DIR ?= regression/reports/dataset
 LEGACY_DATASET_REPORT_DIR = $(DATASET_DIR)/reports
 DATASET_REPORT_KEEP ?= 2
 DATASET_REPORT_PRUNE = $(SIM_DIR)/prune_dataset_reports.py
+
+RTTHREAD_BSP_DIR      = rtthread-nano-3.1.5/rt-thread/bsp/mycpu
+RTTHREAD_ELF          = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.elf
+RTTHREAD_IROM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.irom.hex
+RTTHREAD_DRAM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.dram.hex
+RTTHREAD_MAX_CYCLES ?= 2000000
+RTTHREAD_REPORT_DIR ?= regression/reports/rtthread
 
 # --- RTL 与 C 源文件查找 ---
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
@@ -134,6 +134,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
+        rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
@@ -263,6 +264,57 @@ run: build $(SIM_EXEC)
 	@echo "-------------------------------------------------------"
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
+rtthread_nano_build:
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) build
+
+rtthread_nano_run: sim rtthread_nano_build
+	@mkdir -p $(RTTHREAD_REPORT_DIR)
+	@echo "-------------------------------------------------------"
+	@echo "=> [RT-Thread Nano] Running MyCPU smoke image..."
+	@echo "-------------------------------------------------------"
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(RTTHREAD_REPORT_DIR)/rtthread_nano_$${TS}.log"; \
+	REPORT="$(RTTHREAD_REPORT_DIR)/rtthread_nano_$${TS}.summary.txt"; \
+	./$(SIM_EXEC) $(RTTHREAD_ELF) \
+		+hex_file=$(RTTHREAD_IROM_HEX) \
+		+dram_file=$(RTTHREAD_DRAM_HEX) \
+		+no_difftest \
+		+quiet_commit \
+		+no_wave \
+		+max_cycles=$(RTTHREAD_MAX_CYCLES) > "$$LOG" 2>&1; \
+	RUN_RESULT=$$?; \
+	cat "$$LOG"; \
+	START_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0x52540001" "$$LOG" || true); \
+	HEAP_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0x48454150" "$$LOG" || true); \
+	BAD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xbad0" "$$LOG" || true); \
+	PROD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xa500000" "$$LOG" || true); \
+	CONS_MARKS=$$(grep -c "BRIDGE-WR-SEG-REAL.*wdata=0x0000000" "$$LOG" || true); \
+	TRAP_FLUSH=$$(grep -Eo "trap_flush=[0-9]+" "$$LOG" | tail -1 | cut -d= -f2); \
+	TRAP_FLUSH=$${TRAP_FLUSH:-0}; \
+	{ \
+		echo "RT-Thread Nano smoke summary"; \
+		echo "Log          : $$LOG"; \
+		echo "Exit code    : $$RUN_RESULT"; \
+		echo "Start marker : $$START_MARK"; \
+		echo "Heap marker  : $$HEAP_MARK"; \
+		echo "Bad markers  : $$BAD_MARKS"; \
+		echo "Producer LED : $$PROD_MARKS"; \
+		echo "Consumer SEG : $$CONS_MARKS"; \
+		echo "Timer traps  : $$TRAP_FLUSH"; \
+		if [ "$$RUN_RESULT" -eq 0 ] && [ "$$START_MARK" -ge 1 ] && [ "$$HEAP_MARK" -ge 1 ] && [ "$$BAD_MARKS" -eq 0 ] && [ "$$PROD_MARKS" -ge 4 ] && [ "$$CONS_MARKS" -ge 4 ] && [ "$$TRAP_FLUSH" -gt 0 ]; then \
+			echo "RESULT       : PASSED"; \
+		else \
+			echo "RESULT       : FAILED"; \
+		fi; \
+	} > "$$REPORT"; \
+	echo "-------------------------------------------------------"; \
+	echo "=> RT-Thread Nano smoke report: $$REPORT"; \
+	echo "-------------------------------------------------------"; \
+	if grep -q "RESULT       : PASSED" "$$REPORT"; then exit 0; else exit 1; fi
+
+rtthread_nano_clean:
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) clean
+
 run_all:
 	@python3 regression/scripts/run_regression.py --profile run_all
 
@@ -327,6 +379,7 @@ run_core_diff: sim prepare_dataset
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
+		+dataset_patch_jal \
 		+dataset_flat_mmio \
 		+v2_mode \
 		+v2_flat_mmio \
@@ -419,6 +472,7 @@ run_dataset: sim prepare_dataset
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
+		+dataset_patch_jal \
 		+v2_mode \
 		+no_difftest \
 		+quiet_commit \
@@ -462,11 +516,11 @@ run_dataset: sim prepare_dataset
 		fi; \
 		echo ""; \
 		echo "-------------------- MMIO Summary -------------------"; \
-		echo "MMIO-WR total      : $$(grep -c -E '\\[MMIO-WR\\]|\\[BRIDGE-WR-MMIO\\]|\\[BRIDGE-WR-LED\\]|\\[BRIDGE-WR-SEG\\]|\\[BRIDGE-WR-CNT\\]' "$$LOG" || true)"; \
-		echo "MMIO-RD total      : $$(grep -c -E '\\[MMIO-RD\\]|\\[BRIDGE-RD-MMIO\\]|\\[BRIDGE-RD-CNT\\]' "$$LOG" || true)"; \
-		echo "LED writes         : $$(grep -c -E '\\[BRIDGE-WR-LED\\]|addr=0x80200040' "$$LOG" || true)"; \
-		echo "SEG writes         : $$(grep -c -E '\\[BRIDGE-WR-SEG\\]|addr=0x80200020' "$$LOG" || true)"; \
-		echo "CNT writes         : $$(grep -c -E '\\[BRIDGE-WR-CNT\\]|addr=0x80200050' "$$LOG" || true)"; \
+		echo "MMIO-WR total      : $$(grep -F -c -e '[MMIO-WR]' -e '[BRIDGE-WR-MMIO' -e '[BRIDGE-WR-LED' -e '[BRIDGE-WR-SEG' -e '[BRIDGE-WR-CNT' "$$LOG" || true)"; \
+		echo "MMIO-RD total      : $$(grep -F -c -e '[MMIO-RD]' -e '[BRIDGE-RD-MMIO' -e '[BRIDGE-RD-CNT' "$$LOG" || true)"; \
+		echo "LED writes         : $$(grep -F -c -e '[BRIDGE-WR-LED' -e 'addr=0x80200040' "$$LOG" || true)"; \
+		echo "SEG writes         : $$(grep -F -c -e '[BRIDGE-WR-SEG' -e 'addr=0x80200020' "$$LOG" || true)"; \
+		echo "CNT writes         : $$(grep -F -c -e '[BRIDGE-WR-CNT' -e 'addr=0x80200050' "$$LOG" || true)"; \
 		echo ""; \
 		echo "---------------- Performance / BP Stats ------------"; \
 		grep -E '^\[SIM-STATS\]|^\[BP-STATS|^\[STALL-STATS\]|^\[RAW-STATS\]|^\[LOAD-POT-STATS\]|^\[DCACHE-STATS\]' "$$LOG" | tail -30 || true; \

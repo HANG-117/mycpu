@@ -41,7 +41,7 @@ module perip_bridge(
     output logic         irq_ext_o
 );
     localparam IROM_ADDR_START = 32'h8000_0000;
-    localparam IROM_ADDR_END   = 32'h8000_4000;
+    localparam IROM_ADDR_END   = 32'h8001_0000;
 
     localparam SW0_ADDR  = 32'h8020_0000;
     localparam SW1_ADDR  = 32'h8020_0004;
@@ -63,7 +63,16 @@ module perip_bridge(
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
     logic [31:0] clint_rdata;
     logic        clint_hit;
+    logic        irom_hit;
     logic [39:0] seg_output;
+
+    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
+                      (perip_addr <  IROM_ADDR_END);
+
+    IROM u_irom_data_read (
+        .a   (perip_addr[15:2]),
+        .spo (irom_rdata)
+    );
 
     // ============================================================
     // 仿真器 Verilator 使用的数据集平坦 MMIO 影子 RAM
@@ -218,6 +227,8 @@ module perip_bridge(
     always_comb begin
         if (dataset_flat_mmio_hit) begin
             perip_rdata = dataset_flat_mmio_rdata;
+        end else if (irom_hit) begin
+            perip_rdata = irom_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
         end else if (perip_addr == CNT_ADDR) begin

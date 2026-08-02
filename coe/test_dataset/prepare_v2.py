@@ -18,6 +18,7 @@
 # ==============================================================================
 
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -68,6 +69,28 @@ def find_tool(names):
             return p
     return None
 
+def select_march(gcc):
+    for march in ("rv32im_zicsr", "rv32im"):
+        cmd = [
+            gcc,
+            "-x", "c", "-",
+            "-c",
+            f"-march={march}",
+            "-mabi=ilp32",
+            "-o", os.devnull,
+        ]
+        result = subprocess.run(
+            cmd,
+            input=b"",
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if result.returncode == 0:
+            return march
+
+    raise RuntimeError("toolchain does not support rv32im_zicsr or rv32im")
+
 def build_elf(out_dir: Path, irom_bin: Path, dram_bin: Path, out_elf: Path):
     gcc = find_tool([
         "riscv32-unknown-elf-gcc",
@@ -79,6 +102,8 @@ def build_elf(out_dir: Path, irom_bin: Path, dram_bin: Path, out_elf: Path):
             "找不到 riscv32-unknown-elf-gcc 或 riscv64-unknown-elf-gcc，"
             "无法生成给 Spike 加载的 v2.elf。"
         )
+
+    march = select_march(gcc)
 
     asm = out_dir / "v2_image.S"
     lds = out_dir / "v2_link.ld"
@@ -113,7 +138,7 @@ def build_elf(out_dir: Path, irom_bin: Path, dram_bin: Path, out_elf: Path):
         gcc,
         "-nostdlib",
         "-nostartfiles",
-        "-march=rv32im_zicsr",
+        f"-march={march}",
         "-mabi=ilp32",
         "-T", str(lds.name),
         str(asm.name),

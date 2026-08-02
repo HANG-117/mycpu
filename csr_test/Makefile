@@ -1,10 +1,12 @@
 CROSS ?= riscv64-unknown-elf-
-ARCH  ?= rv32im_zicsr
 ABI   ?= ilp32
 
 CC      := $(CROSS)gcc
 OBJDUMP := $(CROSS)objdump
 OBJCOPY := $(CROSS)objcopy
+
+TOOLCHAIN_ARCH := $(shell if printf '' | $(CC) -x c - -c -march=rv32im_zicsr -mabi=$(ABI) -o /tmp/mycpu_csr_march_probe.o >/dev/null 2>&1; then echo rv32im_zicsr; else echo rv32im; fi)
+ARCH  ?= $(TOOLCHAIN_ARCH)
 
 OUT_DIR := out
 SRC_DIR := tests

@@ -156,11 +156,11 @@ module student_top#(
     // The FPGA IP is read-only, so using two instances is behaviorally
     // equivalent to a dual-read ROM while preserving the existing COE image.
     IROM u_irom_lane0(
-            .a({4'b0000, pc_curr[13:2]}),
+            .a(pc_curr[15:2]),
             .spo(inst)
         );
     IROM u_irom_lane1(
-            .a({4'b0000, pc_next[13:2]}),
+            .a({4'b0000, pc_next[15:2]}),
             .spo(inst_next)
         );
 `ifdef BOARD_DIAG_LED
