@@ -82,7 +82,7 @@ module miniSoc(
     assign perip_rdata = clint_hit ? clint_rdata : 32'd0;
 
     IROM IROM_inst (
-        .a   ({4'b0000, pc[13:2]}),
+        .a   (pc[15:2]),
         .spo (instr)
     );
 

@@ -29,6 +29,14 @@ if ! command -v riscv64-unknown-elf-objdump >/dev/null 2>&1; then
     exit 1
 fi
 
+march=rv32im_zicsr
+if ! printf '' | riscv64-unknown-elf-gcc -x c - -c \
+    -march="$march" -mabi=ilp32 -o /tmp/mycpu_c_march_probe.o \
+    >/dev/null 2>&1; then
+    march=rv32im
+fi
+echo "Using RISC-V ISA string: $march"
+
 # 检查 src 目录下是否有 .c 文件
 shopt -s nullglob
 c_files=(src/*.c)
@@ -82,7 +90,7 @@ for c_file in "${c_files[@]}"; do
 
         # 编译 C 文件和启动汇编，生成不带后缀的 ELF。
         if ! riscv64-unknown-elf-gcc \
-            -march=rv32im_zicsr -mabi=ilp32 \
+            -march="$march" -mabi=ilp32 \
             -mcmodel=medany -ffreestanding \
             -nostdlib -nostartfiles \
             -T link.ld \

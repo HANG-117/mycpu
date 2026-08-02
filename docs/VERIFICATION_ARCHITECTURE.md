@@ -143,6 +143,7 @@ counter CSR 读取值与仿真时间模型不同，平台允许使用 RTL 值重
 | `+no_difftest` | 不创建 Spike，输出 RTL_ONLY |
 | `+ecall_exit` | 普通测试按 a7=93、gp/a0 判定退出 |
 | `+v2_mode` / `+dataset_mode` | 启用官方长程序终点和稀疏进度 |
+| `+dataset_patch_jal` | 仅官方数据集目标启用固定 PC JAL 替换；普通镜像不传 |
 | `+v2_flat_mmio` | 启用 0x80200000–0x80200fff shadow RAM |
 | `+no_wave` | 禁止波形 |
 | `+vcd` / `+wave` | 请求 VCD |

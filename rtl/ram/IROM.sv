@@ -1,8 +1,8 @@
 module IROM (
-    input  logic [15:0] a,
+    input  logic [13:0] a,
     output logic [31:0] spo
 );
-    logic [31:0] mem [0:4095];
+    logic [31:0] mem [0:16383];
     string hex_file; // 声明一个字符串变量用来存路径
 
     initial begin

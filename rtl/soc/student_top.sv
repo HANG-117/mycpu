@@ -149,7 +149,7 @@ module student_top#(
     );
 
     IROM u_irom(
-            .a({4'b0000, pc_curr[13:2]}),
+            .a(pc_curr[15:2]),
             .spo(inst)
         );
 `ifdef BOARD_DIAG_LED

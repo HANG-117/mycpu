@@ -40,6 +40,9 @@ performance/reports/
 # local synthesis products; durable A/B conclusions live in docs/
 fpga_build/reports/
 
+# RT-Thread Nano BSP generated image files
+rtthread-nano-3.1.5/rt-thread/bsp/mycpu/build/
+
 # official dataset timestamped logs and summaries
 coe/test_dataset/reports/
 

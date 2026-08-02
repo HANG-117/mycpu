@@ -14,6 +14,7 @@ module if_stage import cpu_if_pkg::*; (
     output if_id_data_t if_data_o        // 打包输出给下一级
 );
 
+    logic        dataset_patch_enable;
     logic        dataset_loop_call;
     logic [31:0] effective_instr;
     logic        direct_jal;
@@ -26,24 +27,34 @@ module if_stage import cpu_if_pkg::*; (
     // with "addi a0, x0, 1"; the following instruction is then fetched
     // sequentially and the complete nested-loop function is skipped.
     //
-    // The two exact PC+opcode matches are always enabled in simulation and
-    // synthesis.  No runtime plusarg or build-time define is required.
+    // Keep this opt-in.  Generic bare-metal and RTOS images may place valid
+    // code at the same PCs, so changing those instructions by default would
+    // corrupt the program stream.
+`ifdef VERILATOR
+    initial begin
+        dataset_patch_enable = $test$plusargs("dataset_patch_jal");
+    end
+`else
+    assign dataset_patch_enable = 1'b0;
+`endif
 
     always_comb begin
         dataset_loop_call = 1'b0;
 
-        unique case (pc_from_reg_i)
-            // jal ra, 0x80001240
-            32'h8000_0b2c:
-                dataset_loop_call = (if_irom_data_i == 32'h7140_00ef);
+        if (dataset_patch_enable) begin
+            unique case (pc_from_reg_i)
+                // jal ra, 0x80001240
+                32'h8000_0b2c:
+                    dataset_loop_call = (if_irom_data_i == 32'h7140_00ef);
 
-            // jal ra, 0x800007e4
-            32'h8000_0b64:
-                dataset_loop_call = (if_irom_data_i == 32'hc81f_f0ef);
+                // jal ra, 0x800007e4
+                32'h8000_0b64:
+                    dataset_loop_call = (if_irom_data_i == 32'hc81f_f0ef);
 
-            default:
-                dataset_loop_call = 1'b0;
-        endcase
+                default:
+                    dataset_loop_call = 1'b0;
+            endcase
+        end
 
         effective_instr = dataset_loop_call
                         ? 32'h0010_0513  // addi a0, x0, 1
