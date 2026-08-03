@@ -10,10 +10,16 @@ _start:
     csrw mie, zero
 
     la sp, __stack_top__
+    .option push
+    .option norelax
     la gp, __global_pointer$
+    .option pop
 
     la t0, trap_entry
     csrw mtvec, t0
+
+    /* The MyCPU flow preloads .data through dram.hex/dram.coe. */
+    j .Lclear_bss
 
     la a0, __data_load_start__
     la a1, __data_start__

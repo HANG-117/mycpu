@@ -350,6 +350,9 @@ MEM -> DCache -> dram request/response -> perip_bridge
 | `0x8020_0020` | SEG |
 | `0x8020_0040` | LED |
 | `0x8020_0050` | CNT |
+| `0x8020_0060` | UART TXDATA, write low 8 bits |
+| `0x8020_0064` | UART RXDATA, read low 8 bits and consume latched byte |
+| `0x8020_0068` | UART STATUS, bit0 rx_valid, bit1 tx_busy, bit2 tx_ready |
 
 Verilator 的 `+v2_flat_mmio`/兼容别名 `+dataset_flat_mmio` 会把
 `[0x8020_0000, 0x8020_1000)` 替换为 shadow RAM。综合和真实板级模式不会启用该 RAM。

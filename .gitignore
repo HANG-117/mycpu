@@ -42,6 +42,7 @@ fpga_build/reports/
 
 # RT-Thread Nano BSP generated image files
 rtthread-nano-3.1.5/rt-thread/bsp/mycpu/build/
+rtthread-nano-3.1.5/rt-thread/applications/coremark/.git/
 
 # official dataset timestamped logs and summaries
 coe/test_dataset/reports/

@@ -3,7 +3,6 @@
 
 #include "board.h"
 
-#define MSTATUS_MIE        (1u << 3)
 #define MIE_MSIE           (1u << 3)
 #define MIE_MTIE           (1u << 7)
 #define MCAUSE_INTERRUPT   0x80000000u
@@ -34,9 +33,6 @@ static void enable_machine_timer_irq(void)
 
     mask = MIE_MTIE;
     __asm__ volatile ("csrs mie, %0" :: "r"(mask) : "memory");
-
-    mask = MSTATUS_MIE;
-    __asm__ volatile ("csrs mstatus, %0" :: "r"(mask) : "memory");
 }
 
 int rt_hw_tick_init(void)

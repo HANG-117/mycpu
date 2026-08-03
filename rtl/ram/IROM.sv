@@ -1,5 +1,5 @@
 module IROM (
-    input  logic [15:0] a,
+    input  logic [13:0] a,
     output logic [31:0] spo
 );
     logic [31:0] mem [0:16383];
@@ -14,6 +14,5 @@ module IROM (
             $display("[RTL] WARNING: No hex_file specified. Memory uninitialized!");
         end
     end
-    assign spo = mem[a[11:0]];
+    assign spo = mem[a];
 endmodule
-

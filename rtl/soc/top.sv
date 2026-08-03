@@ -36,11 +36,20 @@ module top(
     wire [7:0] virtual_key;
     wire [63:0] virtual_sw;
 
+    wire cpu_uart_rx_ready;
+    wire [7:0] cpu_uart_rx_data;
+    wire cpu_uart_rx_consume;
+    wire cpu_uart_tx_start;
+    wire [7:0] cpu_uart_tx_data;
+    wire cpu_uart_tx_busy;
+
+`ifndef CPU_UART_CONSOLE
     wire [7:0] rx_data;
     wire rx_ready;
     wire tx_start;
     wire [7:0] tx_data;
     wire tx_busy;
+`endif
 
     pll pll_inst(
         .clk_in1_p(i_sys_clk_p),
@@ -49,6 +58,29 @@ module top(
         .clk_out2(cpu_clk),
         .locked(w_clk_rst)
     );
+
+`ifdef CPU_UART_CONSOLE
+    assign virtual_sw = 64'd0;
+    assign virtual_key = 8'd0;
+
+    uart #(
+        .CLK_FREQ(300000000),
+        .BAUD_RATE(9600)
+    ) uart_inst(
+        .clk(cpu_clk),
+        .rst_n(w_clk_rst),
+        .rx(i_uart_rx),
+        .rx_data(cpu_uart_rx_data),
+        .rx_ready(cpu_uart_rx_ready),
+        .tx(o_uart_tx),
+        .tx_data(cpu_uart_tx_data),
+        .tx_start(cpu_uart_tx_start),
+        .tx_busy(cpu_uart_tx_busy)
+    );
+`else
+    assign cpu_uart_rx_ready = 1'b0;
+    assign cpu_uart_rx_data = 8'd0;
+    assign cpu_uart_tx_busy = 1'b0;
 
     uart #(
         .CLK_FREQ(50000000),
@@ -78,6 +110,7 @@ module top(
         .seg(virtual_seg),
         .led(virtual_led)
     );
+`endif
 
     student_top student_top_inst(
         .w_cpu_clk(cpu_clk),
@@ -86,7 +119,13 @@ module top(
         .virtual_key(virtual_key),
         .virtual_sw(virtual_sw),
         .virtual_led(virtual_led),
-        .virtual_seg(virtual_seg)
+        .virtual_seg(virtual_seg),
+        .cpu_uart_rx_valid(cpu_uart_rx_ready),
+        .cpu_uart_rx_data(cpu_uart_rx_data),
+        .cpu_uart_rx_consume(cpu_uart_rx_consume),
+        .cpu_uart_tx_valid(cpu_uart_tx_start),
+        .cpu_uart_tx_data(cpu_uart_tx_data),
+        .cpu_uart_tx_busy(cpu_uart_tx_busy)
     );
 
 endmodule

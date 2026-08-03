@@ -32,6 +32,7 @@ struct SimConfig {
     bool no_wave = false;
     bool wave_requested = false;
     bool detailed_commit_trace = false;
+    bool ignore_x31_fail = false;
 
     bool vcd_enabled() const
     {

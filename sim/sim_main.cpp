@@ -50,6 +50,7 @@ static bool dataset_mode = false;
 static bool no_wave = false;
 static bool wave_requested = false;
 static bool vcd_enabled = false;
+static bool ignore_x31_fail = false;
 
 // Detailed per-commit PC/instruction output is opt-in.  Long bare-metal
 // programs otherwise generate logs large enough to obscure their result.
@@ -861,7 +862,7 @@ static void process_retire_packet(const mycpu::verify::RetirePacket& packet,
         commit_count++;
         maybe_exit_on_signature(wen, reg_waddr, reg_wdata);
 
-        if (wen && reg_waddr == 31) {
+        if (!ignore_x31_fail && wen && reg_waddr == 31) {
             uint32_t value = reg_wdata;
             if (value >= 0xE1u && value <= 0xEFu) {
                 std::cerr << "\n[RTL-ONLY] Trap failure code detected in x31: "
@@ -1025,6 +1026,7 @@ int main(int argc, char** argv)
     no_wave = sim_config.no_wave;
     wave_requested = sim_config.wave_requested;
     detailed_commit_trace = sim_config.detailed_commit_trace;
+    ignore_x31_fail = sim_config.ignore_x31_fail;
     progress_interval = sim_config.progress_interval;
     next_progress_cycle = progress_interval;
     history_size = sim_config.history_size;
@@ -1096,6 +1098,9 @@ int main(int argc, char** argv)
     // 创建 RTL 顶层与 VCD 波形
     // ------------------------------------------------------------
     Vstudent_top* top = new Vstudent_top();
+    top->cpu_uart_rx_valid = 0;
+    top->cpu_uart_rx_data = 0;
+    top->cpu_uart_tx_busy = 0;
 
     if (vcd_enabled) {
         tfp = new VerilatedVcdC();

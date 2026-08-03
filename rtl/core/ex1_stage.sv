@@ -22,6 +22,7 @@ module ex1_stage(
     input  logic [4:0]   fwd_mem_wb_rd_i,
     input  logic         fwd_mem_wb_rd_valid_i,
     input  logic         fwd_mem_wb_valid_i,
+    input  cpu_rob_pkg::rob_tag_t fwd_mem_wb_tag_i,
     input  logic [31:0]  wb_wdata_i,
 
     input  logic         rob_src1_ready_i,
@@ -62,6 +63,10 @@ module ex1_stage(
     logic        rs1_ex_mem_match;
     logic        rs2_ex2_match;
     logic        rs2_ex_mem_match;
+    logic        mem_wb_forward_valid;
+    logic        rs1_mem_wb_match;
+    logic        rs2_mem_wb_match;
+    logic        ex_mem_load_resolved_by_mem_wb;
     logic        rs1_result_available;
     logic        rs2_result_available;
     logic        operand_wait;
@@ -104,6 +109,17 @@ module ex1_stage(
                               fwd_ex_mem_valid_i &&
                               (fwd_ex_mem_data_i.rob_tag ==
                                data_i.rs2_producer_tag);
+    assign mem_wb_forward_valid = fwd_mem_wb_valid_i &&
+                                  fwd_mem_wb_rd_valid_i &&
+                                  (fwd_mem_wb_rd_i != 5'd0);
+    assign rs1_mem_wb_match = data_i.rs1_producer_valid &&
+                              mem_wb_forward_valid &&
+                              (fwd_mem_wb_tag_i ==
+                               data_i.rs1_producer_tag);
+    assign rs2_mem_wb_match = data_i.rs2_producer_valid &&
+                              mem_wb_forward_valid &&
+                              (fwd_mem_wb_tag_i ==
+                               data_i.rs2_producer_tag);
 
     assign ex2_load_dependency = valid_i && fwd_ex2_valid_i &&
                                  fwd_ex2_ctrl_i.load &&
@@ -122,19 +138,27 @@ module ex1_stage(
                                fwd_ex_mem_early_bypass_safe_i) ||
                               (fwd_ex_mem_data_i.is_dram &&
                                fwd_ex_mem_result_valid_i);
+    assign ex_mem_load_resolved_by_mem_wb =
+                              (ctrl_i.uses_rs1 && rs1_ex_mem_match &&
+                               rs1_mem_wb_match) ||
+                              (ctrl_i.uses_rs2 && rs2_ex_mem_match &&
+                               rs2_mem_wb_match);
     assign ex_mem_load_wait = ex_mem_load_dependency &&
-                              !ex_mem_load_result_available;
+                              !ex_mem_load_result_available &&
+                              !ex_mem_load_resolved_by_mem_wb;
     assign rs1_result_available = data_i.rs1_ready ||
                                   (rs1_ex2_match &&
                                    fwd_ex2_bypass_valid_i) ||
                                   (rs1_ex_mem_match &&
                                    ex_mem_load_result_available) ||
+                                  rs1_mem_wb_match ||
                                   rob_src1_ready_i;
     assign rs2_result_available = data_i.rs2_ready ||
                                   (rs2_ex2_match &&
                                    fwd_ex2_bypass_valid_i) ||
                                   (rs2_ex_mem_match &&
                                    ex_mem_load_result_available) ||
+                                  rs2_mem_wb_match ||
                                   rob_src2_ready_i;
     assign operand_wait =
         (ctrl_i.uses_rs1 && data_i.rs1_producer_valid &&
@@ -284,6 +308,8 @@ module ex1_stage(
                      fwd_ex_mem_data_i.bypass_valid &&
                      fwd_ex_mem_early_bypass_safe_i)
                 ex_rs1_val = fwd_ex_mem_data_i.bypass_value;
+            else if (rs1_mem_wb_match)
+                ex_rs1_val = wb_wdata_i;
             else if (rob_src1_ready_i)
                 ex_rs1_val = rob_src1_value_i;
         end
@@ -299,6 +325,8 @@ module ex1_stage(
                      fwd_ex_mem_data_i.bypass_valid &&
                      fwd_ex_mem_early_bypass_safe_i)
                 ex_rs2_val = fwd_ex_mem_data_i.bypass_value;
+            else if (rs2_mem_wb_match)
+                ex_rs2_val = wb_wdata_i;
             else if (rob_src2_ready_i)
                 ex_rs2_val = rob_src2_value_i;
         end

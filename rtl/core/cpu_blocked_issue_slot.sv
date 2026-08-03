@@ -14,6 +14,10 @@ module cpu_blocked_issue_slot (
     input  logic                         wb_valid_i,
     input  cpu_rob_pkg::rob_tag_t        wb_tag_i,
     input  logic [31:0]                  wb_value_i,
+    input  logic                         spill_rs1_tag_ready_i,
+    input  logic [31:0]                  spill_rs1_tag_value_i,
+    input  logic                         spill_rs2_tag_ready_i,
+    input  logic [31:0]                  spill_rs2_tag_value_i,
 
     output logic                         valid_o,
     output logic                         ready_o,
@@ -51,13 +55,25 @@ module cpu_blocked_issue_slot (
                 // A producer can complete on the same edge that its blocked
                 // consumer moves out of ID/EX.  Fold that broadcast into the
                 // captured token so the wakeup cannot be lost.
-                if (wb_valid_i && spill_data_i.rs1_producer_valid &&
+                if (spill_rs1_tag_ready_i &&
+                    spill_data_i.rs1_producer_valid &&
+                    !spill_data_i.rs1_ready) begin
+                    data_o.rs1_val   <= spill_rs1_tag_value_i;
+                    data_o.rs1_ready <= 1'b1;
+                end else if (wb_valid_i &&
+                    spill_data_i.rs1_producer_valid &&
                     !spill_data_i.rs1_ready &&
                     (spill_data_i.rs1_producer_tag == wb_tag_i)) begin
                     data_o.rs1_val   <= wb_value_i;
                     data_o.rs1_ready <= 1'b1;
                 end
-                if (wb_valid_i && spill_data_i.rs2_producer_valid &&
+                if (spill_rs2_tag_ready_i &&
+                    spill_data_i.rs2_producer_valid &&
+                    !spill_data_i.rs2_ready) begin
+                    data_o.rs2_val   <= spill_rs2_tag_value_i;
+                    data_o.rs2_ready <= 1'b1;
+                end else if (wb_valid_i &&
+                    spill_data_i.rs2_producer_valid &&
                     !spill_data_i.rs2_ready &&
                     (spill_data_i.rs2_producer_tag == wb_tag_i)) begin
                     data_o.rs2_val   <= wb_value_i;

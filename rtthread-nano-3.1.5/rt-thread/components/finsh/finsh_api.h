@@ -33,6 +33,14 @@ extern struct finsh_syscall *_syscall_table_begin, *_syscall_table_end;
 /* find out system call, which should be implemented in user program */
 struct finsh_syscall* finsh_syscall_lookup(const char* name);
 
+#ifdef FINSH_FUNCTION_EXPORT_CMD
+#undef FINSH_FUNCTION_EXPORT_CMD
+#endif
+
+#ifdef FINSH_VAR_EXPORT
+#undef FINSH_VAR_EXPORT
+#endif
+
 #ifdef FINSH_USING_SYMTAB
 
 #ifdef __TI_COMPILER_VERSION__

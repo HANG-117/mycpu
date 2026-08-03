@@ -29,16 +29,23 @@ void mycpu_board_fault(rt_ubase_t mcause, rt_ubase_t mepc)
 
 void rt_hw_us_delay(rt_uint32_t us)
 {
-    rt_uint64_t start;
-    rt_uint64_t now;
-    rt_uint64_t wait_cycles;
+    rt_uint32_t start;
+    rt_uint32_t now;
+    rt_uint32_t cycles_per_us;
+    rt_uint32_t wait_cycles;
 
-    start = *((volatile rt_uint64_t *)MYCPU_CLINT_MTIME);
-    wait_cycles = ((rt_uint64_t)MYCPU_CPU_FREQ_HZ * us) / 1000000ull;
+    cycles_per_us = MYCPU_CPU_FREQ_HZ / 1000000u;
+    if (cycles_per_us == 0)
+    {
+        cycles_per_us = 1;
+    }
+
+    start = *((volatile rt_uint32_t *)MYCPU_CLINT_MTIME);
+    wait_cycles = cycles_per_us * us;
 
     do
     {
-        now = *((volatile rt_uint64_t *)MYCPU_CLINT_MTIME);
+        now = *((volatile rt_uint32_t *)MYCPU_CLINT_MTIME);
     } while ((now - start) < wait_cycles);
 }
 

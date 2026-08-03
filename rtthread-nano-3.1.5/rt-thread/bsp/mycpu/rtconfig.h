@@ -21,6 +21,13 @@
 #define RT_USING_HEAP
 #define RT_USING_SMALL_MEM
 
-/* No UART is mapped in the current SoC, so keep console/device/FinSH off. */
+#ifdef RTTHREAD_APP_COREMARK
+#define RT_USING_CONSOLE
+#define RT_CONSOLEBUF_SIZE 128
+#define RT_USING_FINSH
+#define RT_USING_HEAP
+#undef RT_MAIN_THREAD_STACK_SIZE
+#define RT_MAIN_THREAD_STACK_SIZE 2048
+#endif
 
 #endif

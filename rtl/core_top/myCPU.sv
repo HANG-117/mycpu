@@ -782,6 +782,10 @@ module myCPU(
         .wb_valid_i  (wb_rd_wen),
         .wb_tag_i    (mem_wb_data.rob_tag),
         .wb_value_i  (wb_rd_wdata),
+        .spill_rs1_tag_ready_i(rob_ex_rs1_ready),
+        .spill_rs1_tag_value_i(rob_ex_rs1_value),
+        .spill_rs2_tag_ready_i(rob_ex_rs2_ready),
+        .spill_rs2_tag_value_i(rob_ex_rs2_value),
         .valid_o     (blocked_issue_valid),
         .ready_o     (blocked_issue_ready),
         .data_o      (blocked_issue_data),
@@ -838,7 +842,8 @@ module myCPU(
         .fwd_ex_mem_load_addr_offset_i(ex_mem_data.addr_offset),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
-        .fwd_mem_wb_valid_i(mem_wb_valid),
+        .fwd_mem_wb_valid_i(wb_rd_wen),
+        .fwd_mem_wb_tag_i  (mem_wb_data.rob_tag),
         .wb_wdata_i        (wb_rd_wdata),
         .rob_src1_ready_i  (rob_ex_rs1_ready),
         .rob_src1_value_i  (rob_ex_rs1_value),
@@ -1224,6 +1229,61 @@ module myCPU(
     );
 
 `ifdef VERILATOR
+    integer issue_debug_prints;
+
+    initial begin
+        issue_debug_prints = 0;
+    end
+
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            issue_debug_prints <= 0;
+        end else if ($test$plusargs("issue_debug") &&
+            (issue_debug_prints < 200) &&
+            ((id_ex_valid && ((id_ex_data.pc == 32'h8000_3b7c) ||
+                              (id_ex_data.pc == 32'h8000_3b80))) ||
+             (blocked_issue_valid &&
+                              ((blocked_issue_data.pc == 32'h8000_3b7c) ||
+                               (blocked_issue_data.pc == 32'h8000_3b80))) ||
+             (issue_valid && ((issue_data.pc == 32'h8000_3b7c) ||
+                              (issue_data.pc == 32'h8000_3b80))) ||
+             (ex1_ex2_valid &&
+                              ((ex1_ex2_data.pc == 32'h8000_3b7c) ||
+                               (ex1_ex2_data.pc == 32'h8000_3b80))) ||
+             (ex_mem_valid && ((ex_mem_data.pc == 32'h8000_3b7c) ||
+                               (ex_mem_data.pc == 32'h8000_3b80))) ||
+             (mem_wb_valid && ((mem_wb_data.pc == 32'h8000_3b7c) ||
+                               (mem_wb_data.pc == 32'h8000_3b80))))) begin
+            issue_debug_prints <= issue_debug_prints + 1;
+            $display("[ISSUE-DBG] idex_v=%0b pc=0x%08h r1r=%0b r1p=%0b r1tag=0x%0h r2r=%0b r2p=%0b r2tag=0x%0h allow=%0b",
+                     id_ex_valid, id_ex_data.pc,
+                     id_ex_data.rs1_ready, id_ex_data.rs1_producer_valid,
+                     id_ex_data.rs1_producer_tag,
+                     id_ex_data.rs2_ready, id_ex_data.rs2_producer_valid,
+                     id_ex_data.rs2_producer_tag, ex1_allowin);
+            $display("[ISSUE-DBG] blocked_v=%0b ready=%0b pc=0x%08h r1r=%0b r1p=%0b r1tag=0x%0h r2r=%0b r2p=%0b r2tag=0x%0h consume=%0b",
+                     blocked_issue_valid, blocked_issue_ready,
+                     blocked_issue_data.pc,
+                     blocked_issue_data.rs1_ready,
+                     blocked_issue_data.rs1_producer_valid,
+                     blocked_issue_data.rs1_producer_tag,
+                     blocked_issue_data.rs2_ready,
+                     blocked_issue_data.rs2_producer_valid,
+                     blocked_issue_data.rs2_producer_tag,
+                     blocked_issue_consume);
+            $display("[ISSUE-DBG] issue_v=%0b pc=0x%08h ex1_result=%0b ex2_allow=%0b rob_rs1_ready=%0b rob_rs2_ready=%0b",
+                     issue_valid, issue_data.pc, ex1_result_valid,
+                     ex2_allowin, rob_ex_rs1_ready, rob_ex_rs2_ready);
+            $display("[ISSUE-DBG] ex1ex2_v=%0b pc=0x%08h tag=0x%0h exmem_v=%0b pc=0x%08h tag=0x%0h load=%0b result_fwd=%0b memwb_v=%0b pc=0x%08h tag=0x%0h wb_wen=%0b rd=x%0d wdata=0x%08h redirect=%0b recover=%0b",
+                     ex1_ex2_valid, ex1_ex2_data.pc, ex1_ex2_data.rob_tag,
+                     ex_mem_valid, ex_mem_data.pc, ex_mem_data.rob_tag,
+                     ex_mem_ctrl.load, mem_result_forward_valid,
+                     mem_wb_valid, mem_wb_data.pc, mem_wb_data.rob_tag,
+                     wb_rd_wen, wb_rd_addr, wb_rd_wdata,
+                     redirect_valid, mem_mispredict);
+        end
+    end
+
     // Optional front/back-end dispatch classifier paired with retire_debug.
     // It is deliberately event-only so ordinary test runs remain quiet.
     always_ff @(posedge cpu_clk) begin

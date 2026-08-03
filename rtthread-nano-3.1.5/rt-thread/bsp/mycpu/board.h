@@ -14,9 +14,16 @@
 
 #define MYCPU_MMIO_SEG        0x80200020u
 #define MYCPU_MMIO_LED        0x80200040u
+#define MYCPU_MMIO_UART_TXDATA 0x80200060u
+#define MYCPU_MMIO_UART_RXDATA 0x80200064u
+#define MYCPU_MMIO_UART_STATUS 0x80200068u
+
+#define MYCPU_UART_STATUS_RX_VALID 0x1u
+#define MYCPU_UART_STATUS_TX_BUSY  0x2u
+#define MYCPU_UART_STATUS_TX_READY 0x4u
 
 #ifndef MYCPU_CPU_FREQ_HZ
-#define MYCPU_CPU_FREQ_HZ     50000000u
+#define MYCPU_CPU_FREQ_HZ     300000000u
 #endif
 
 #define MYCPU_REG32(addr)     (*(volatile rt_uint32_t *)(addr))

@@ -59,6 +59,8 @@ SimConfig parse_sim_config(int argc, char* const argv[])
             config.wave_requested = true;
         } else if (arg == "+trace") {
             config.detailed_commit_trace = true;
+        } else if (arg == "+ignore_x31_fail") {
+            config.ignore_x31_fail = true;
         } else if (has_prefix(arg, "+max_cycles=")) {
             const std::string value =
                 arg.substr(std::string("+max_cycles=").size());

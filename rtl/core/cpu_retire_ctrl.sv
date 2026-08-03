@@ -414,15 +414,17 @@ module cpu_retire_ctrl (
 
             if (rob_complete.lane0.valid && !trap_flush_i) begin
                 if (!rob_complete_accept[0]) begin
-                    $display("[ROB-COMPLETE-REJECT] wb_tag=0x%0h head=0x%0h irq=%0b recover=%0b trap_flush=%0b retire0=%0b tag0=0x%0h exc0=%0b mret0=%0b retire1=%0b tag1=0x%0h exc1=%0b mret1=%0b",
-                             wb_data_i.rob_tag, rob_head_tag, irq_pending_i,
-                             recover_valid_i, trap_flush_i,
-                             rob_retire_accept[0], rob_retire.lane0.tag,
-                             rob_retire.lane0.exception_valid,
-                             rob_retire.lane0.is_mret,
-                             rob_retire_accept[1], rob_retire.lane1.tag,
-                             rob_retire.lane1.exception_valid,
-                             rob_retire.lane1.is_mret);
+                    if ($test$plusargs("retire_debug")) begin
+                        $display("[ROB-COMPLETE-REJECT] wb_tag=0x%0h head=0x%0h irq=%0b recover=%0b trap_flush=%0b retire0=%0b tag0=0x%0h exc0=%0b mret0=%0b retire1=%0b tag1=0x%0h exc1=%0b mret1=%0b",
+                                 wb_data_i.rob_tag, rob_head_tag, irq_pending_i,
+                                 recover_valid_i, trap_flush_i,
+                                 rob_retire_accept[0], rob_retire.lane0.tag,
+                                 rob_retire.lane0.exception_valid,
+                                 rob_retire.lane0.is_mret,
+                                 rob_retire_accept[1], rob_retire.lane1.tag,
+                                 rob_retire.lane1.exception_valid,
+                                 rob_retire.lane1.is_mret);
+                    end
                     assert (irq_pending_i ||
                         (rob_retire_accept[0] &&
                          (rob_retire.lane0.exception_valid ||
