@@ -204,15 +204,14 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign id_data_o.rs1_producer_valid = dec_uses_rs1 &&
                                                    rs1_producer_valid_i;
     assign id_data_o.rs1_producer_tag = rs1_producer_tag_i;
-    assign id_data_o.rs1_ready = !dec_uses_rs1 ||
-                                 !rs1_producer_valid_i ||
-                                 rs1_value_ready_i;
+    // The active PRF busy/ready state is authoritative. Producer-valid only
+    // carries the exact ROB identity used by the current blocked-token wakeup;
+    // it must not make an unexpectedly busy physical mapping look ready.
+    assign id_data_o.rs1_ready = !dec_uses_rs1 || rs1_value_ready_i;
     assign id_data_o.rs2_producer_valid = dec_uses_rs2 &&
                                                    rs2_producer_valid_i;
     assign id_data_o.rs2_producer_tag = rs2_producer_tag_i;
-    assign id_data_o.rs2_ready = !dec_uses_rs2 ||
-                                 !rs2_producer_valid_i ||
-                                 rs2_value_ready_i;
+    assign id_data_o.rs2_ready = !dec_uses_rs2 || rs2_value_ready_i;
     assign id_data_o.pred_target   = data_i.pred_target;
     assign id_data_o.branch_target = data_i.pc + id_data_o.imm;
     assign id_data_o.pc_plus4      = data_i.pc + 32'd4;

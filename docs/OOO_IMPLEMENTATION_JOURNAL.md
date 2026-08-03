@@ -264,3 +264,47 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
 - 03B将真正例化RAT/RRAT/free-list/PRF，ROB allocation填入new/old physical，
   PRF只接受ROB认可的completion，ID源值切到physical映射；保持单dispatch、当前
   blocked-slot和架构GPR退休镜像，随后执行模块、full、固定五项与v2硬门禁。
+
+## 2026-08-03：步骤 3B——活动 RAT/PRF 最小切换
+
+### 活动接线
+
+- `myCPU`例化`cpu_rename_state`和`cpu_physical_regfile`。rename fire严格等于真实
+  ID→EX/ROB dispatch fire；ID源值和ready来自RAT映射PRF；
+- `cpu_retire_ctrl`把dispatch的new/old physical写入ROB，且只把ROB认可的WB
+  completion转换成PRF写回；双退休、选择恢复和trap全量恢复接入rename；
+- `id_stage`把PRF busy/ready作为权威，精确ROB producer identity仅保留给现有
+  blocked-token的当拍唤醒；架构GPR继续只在accepted retirement写入；
+- 增加集成断言：rename/ROB dispatch fire一致、目的分配非零且不等于live old
+  mapping、非目的指令不分配、physical WB不写p0。
+
+### 临界失败、诊断和修复
+
+1. 首次pipeline在cycle 0触发`physical register zero changed`。原因是SoC两级
+   `safe_cpu_rst`未在仿真第一边沿对新模块可见，assertion早于第一次真实reset；
+   在rename/PRF增加`reset_seen_q`，仅延迟断言武装，不改变功能同步复位；
+2. CSR runner先通过镜像准备，随后在`_prepare/simulator`尝试默认`make sim`而
+   INFRA_ERROR。原因是runner虽然支持`MYCPU_SIM`执行路径，prepare收集仍无条件
+   构建默认模拟器；修复为显式覆盖时只跳过`simulator`准备，各case仍检查文件；
+3. 首次完整v2无错执行到280M cycles / 225167008 commits后，在2004秒被外层工具
+   超时终止。该轮记录为基础设施超时，不算PASS；扩大为70分钟窗口后从头完整跑通。
+
+### 实际验证
+
+- Python runner语法检查PASS；rename、ROB、blocked-slot三组定向PASS；CSR 11/11；
+- 完整SoC重新构建成功；53模块`-Wall --lint-only`退出码0，仅既有告警；
+- full归档`regression/reports/history/20260803_165809`：相同78个实际测试全部PASS，
+  加2个prepare共80条PASS；02B的额外第81条只是默认simulator构建；
+- 固定五项5/5：94275 cycles / 79067 commits / weighted IPC 0.838685，与02B逐项
+  完全一致；
+- v2 100k探针无mismatch；最终有效全量日志
+  `regression/reports/dataset/run_core_diff_20260803_173420.log`为472694835 cycles /
+  380344568 commits / IPC 0.804630，cycle 472694819首次最终自旋，稳定16拍。
+
+### 存档边界与下一步
+
+- 计划标签：`checkpoint-03b-active-rename`；只有文档同步、diff检查、提交和标签
+  核验完成后才视为绿色存档；
+- 本阶段已是活动rename，但仍没有多项IQ或独立LSQ。下一步新增参数化深度4 IQ，
+  将physical src/dst、ready、ROB年龄、flush和WB wakeup作为第一批独立定向门禁，
+  保持每拍单选择/单发射；IQ未通过full/性能/v2前不进入LSQ。

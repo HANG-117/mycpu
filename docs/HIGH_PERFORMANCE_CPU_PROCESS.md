@@ -329,3 +329,8 @@ Fmax 与验证复杂度可接受。
 9. checkpoint 03A补齐活动切换前的恢复不变量：ROB按年龄扫描分支恢复后的存活
    physical集合，rename支持双退休和同拍WAW次序。接口已送到顶层但未消费，
    因此没有cycles/IPC/PPA变化；03B才切换PRF读写并触发完整A/B门禁。
+10. checkpoint 03B已把RAT/RRAT/free-list/48项PRF接入活动路径；同工具链full、
+    五项和v2均PASS，且五项94275/79067/0.838685、v2
+    472694835/380344568/0.804630与02B逐项相同。该结果证明切换性能中性，不是
+    乱序收益；下一阶段以深度4参数化oldest-ready IQ替换单项blocked槽，先完成
+    physical-source wakeup、flush和单端口选择，再用相同门禁评估实际IPC变化。

@@ -75,6 +75,7 @@ module cpu_rename_state #(
     logic                   commit1_release_valid;
     phy_reg_t               selected_phy;
     logic [$clog2(PHY_REG_NUM+1)-1:0] free_count_comb;
+    logic                   reset_seen_q;
 
     always_comb begin
         src1_phy_o = (src1_arch_i == 5'd0) ? '0 : rat_q[src1_arch_i];
@@ -187,6 +188,8 @@ module cpu_rename_state #(
     end
 
     always_ff @(posedge clk_i) begin
+        if (rst_i)
+            reset_seen_q <= 1'b1;
         if (rst_i) begin
             for (int arch = 0; arch < 32; arch = arch + 1) begin
                 rat_q[arch] <= phy_reg_t'(arch);
@@ -205,7 +208,7 @@ module cpu_rename_state #(
 
 `ifdef VERILATOR
     always_ff @(posedge clk_i) begin
-        if (!rst_i) begin
+        if (!rst_i && reset_seen_q) begin
             assert (rat_q[0] == '0 && rrat_q[0] == '0)
                 else $fatal(1, "rename x0 mapping changed");
             assert (!free_q[0])

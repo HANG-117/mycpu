@@ -158,3 +158,16 @@
 - accepted completion physical、双退休new/old physical及恢复结果已穿过
   `cpu_retire_ctrl`到`myCPU`观察线，但活动ROB allocation仍填零physical，RAT/PRF
   仍未例化。下一步03B才把这些接口变成真实数据路并执行完整Spike A/B。
+
+## checkpoint 03B后状态
+
+- RAT/RRAT/free-list/48项PRF已正式进入活动数据路；ID读取RAT映射PRF，ROB保存
+  new/old physical，accepted completion写PRF，双退休和分支恢复维护精确映射；
+- 架构GPR仍在accepted retirement更新，作为架构状态镜像；dispatch/issue仍每拍
+  最多一条，现有调度只有direct path和一个blocked-token槽。当前因此是“活动
+  重命名 + 有限一项越过”，不是带通用IQ/LSQ的完整乱序单发射；
+- 模块定向、CSR、相同78项full测试、固定五项和官方v2全量均PASS。五项与v2
+  数值和02B完全相同，证明功能切换性能中性；
+- 下一步骤是参数化深度4 IQ：dispatch保存physical src/dst和ready，按ROB年龄
+  选择最老ready且端口兼容的一项，每拍最多单发；所有WB/flush/wakeup必须按
+  physical/ROB generation身份，不再扩大架构rd旁路。IQ绿色后再建设最小LSQ。

@@ -465,12 +465,18 @@ def collect_prepare_steps(
     suite_names: list[str],
 ) -> list[str]:
     steps: list[str] = []
+    simulator_overridden = bool(os.environ.get("MYCPU_SIM", "").strip())
     for suite_name in suite_names:
         for step in config["suites"][suite_name].get("prepare", []):
             if step not in config["prepare_steps"]:
                 raise ConfigurationError(
                     f"suite {suite_name} references unknown prepare step {step}"
                 )
+            # An explicitly selected simulator is an input artifact.  The test
+            # commands validate that it exists, so rebuilding the default
+            # obj_dir simulator here would be both redundant and surprising.
+            if step == "simulator" and simulator_overridden:
+                continue
             if step not in steps:
                 steps.append(step)
     return steps

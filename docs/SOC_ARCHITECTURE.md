@@ -442,3 +442,19 @@ MMIO、CSR、store 和中断必须保持顺序、精确、不可投机地产生�
 | 2026-08-02 | shadow rename checkpoint 02A | 新增未由`myCPU`例化的RAT/RRAT/free-list及48项PRF开发模块；活动寄存器堆、ROB字段、dispatch/issue/retirement和SoC外部接口均未切换 |
 | 2026-08-03 | Spike门禁恢复 checkpoint 02B | 仅修改本机构建、镜像转换和回归runner；CPU/SoC RTL、活动数据路、地址空间与外部接口均未改变，shadow rename仍未接线 |
 | 2026-08-03 | rename恢复接口 checkpoint 03A | ROB新增存活窗口物理映射扫描输出，retire/top新增未消费的physical handoff；活动GPR读写、dispatch/issue、地址空间和SoC外部接口仍未切换 |
+| 2026-08-03 | 活动rename checkpoint 03B | RAT/RRAT/free-list/48项PRF进入活动数据路，ROB携带new/old physical并在退休/分支恢复时维护映射；架构GPR保留退休镜像，SoC地址、MMIO和外部接口不变；dispatch/issue仍单宽且只有单项blocked槽，尚无通用IQ/LSQ |
+
+## 10. checkpoint 03B后的活动寄存器路径
+
+```text
+IF/ID arch rs1/rs2 -> RAT -> PRF value/ready -> ID/现有单项blocked槽
+                         dispatch dst -> free-list -> ROB(new/old physical)
+accepted completion -------------------------------> PRF
+accepted ROB retirement -> RRAT/free old physical + 架构GPR镜像
+branch recovery -> ROB存活扫描 -> RAT/free-list选择恢复
+```
+
+这已经是活动物理寄存器重命名，但还不是完整乱序单发射：取指/译码可以缓冲两条，
+rename/dispatch/issue每拍仍最多一条；只有原有单项blocked token允许有限越过，没有
+多项oldest-ready IQ，也没有独立LSQ或通用完成仲裁。MMIO、CSR、store、异常和中断
+仍只从accepted ROB head产生精确架构副作用。

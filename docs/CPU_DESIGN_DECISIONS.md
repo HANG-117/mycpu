@@ -518,3 +518,19 @@
 - 证据：rename/ROB/retire定向PASS，统一runner 2/2和全核lint PASS；测试包含
   x5的p32→p33存活WAW、p35年轻杀死和completion tag→p32 identity。03A不改变
   活动GPR/ROB physical字段，完整Spike门禁留给03B活动切换。
+
+## ADR-031：活动rename先保持现有单项issue边界
+
+- 状态：已采用，checkpoint 03B门禁通过。
+- 决策：RAT/RRAT/free-list/48项PRF先独立进入真实数据路；ID从RAT映射PRF读取，
+  ROB保存new/old physical，accepted completion写PRF，accepted retirement更新
+  RRAT并释放旧映射。架构GPR暂作退休镜像，避免把rename、通用IQ和外部架构状态
+  迁移混成一个不可定位的大改动；
+- 调度边界：继续单rename、单dispatch、单issue和现有一个blocked-token槽。
+  producer-valid只用于精确ROB身份唤醒当前被阻塞token；通用IQ接入时必须把所有
+  源/目的和完成仲裁收敛到physical identity，不能把架构rd旁路扩成多项调度器；
+- 复位断言：SoC安全复位有同步延迟，rename/PRF assertion只在实际观察到reset后
+  武装；功能状态仍同步复位，不用assertion门控掩盖真实运行错误；
+- 证据：模块定向、CSR、相同78项full测试、五项性能和官方v2全量均PASS；性能与
+  02B逐项一致。由此允许进入深度4、oldest-ready、单选择口IQ阶段，但不宣称当前
+  已有通用IQ、LSQ或完整乱序单发射。

@@ -31,6 +31,7 @@ module cpu_physical_regfile #(
     logic [PHY_REG_NUM-1:0] ready_q;
     logic wb_valid_range;
     logic alloc_valid_range;
+    logic reset_seen_q;
 
     assign wb_valid_range = wb_valid_i && (wb_phy_i != '0) &&
                             (wb_phy_i < PHY_REG_LIMIT);
@@ -74,6 +75,8 @@ module cpu_physical_regfile #(
     end
 
     always_ff @(posedge clk_i) begin
+        if (rst_i)
+            reset_seen_q <= 1'b1;
         if (rst_i) begin
             for (int phy = 0; phy < PHY_REG_NUM; phy = phy + 1)
                 values_q[phy] <= '0;
@@ -101,7 +104,7 @@ module cpu_physical_regfile #(
 
 `ifdef VERILATOR
     always_ff @(posedge clk_i) begin
-        if (!rst_i) begin
+        if (!rst_i && reset_seen_q) begin
             assert (ready_q[0] && (values_q[0] == 32'd0))
                 else $fatal(1, "physical register zero changed");
             assert (!(flush_to_commit_i && alloc_valid_i))

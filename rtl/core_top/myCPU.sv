@@ -313,6 +313,23 @@ module myCPU(
     logic [31:0] rename_recover_map_valid;
     logic [32*PHY_REG_WIDTH-1:0] rename_recover_map_phy;
     logic [PHY_REG_NUM-1:0] rename_recover_live_phy;
+    phy_reg_t    rename_src1_phy;
+    phy_reg_t    rename_src2_phy;
+    phy_reg_t    rename_old_dst_phy;
+    phy_reg_t    rename_new_dst_phy;
+    logic        rename_ready;
+    logic        rename_fire;
+    logic        rename_alloc_valid;
+    logic        rename_dispatch_fire;
+    logic [PHY_REG_NUM-1:0] rename_free_bitmap;
+    logic [$clog2(PHY_REG_NUM+1)-1:0] rename_free_count;
+    phy_reg_t    rename_debug_rat_phy;
+    phy_reg_t    rename_debug_rrat_phy;
+    logic [31:0] prf_rs1_value;
+    logic [31:0] prf_rs2_value;
+    logic        prf_rs1_ready;
+    logic        prf_rs2_ready;
+    logic [PHY_REG_NUM-1:0] prf_ready_bitmap;
 
     retire_bundle_t retire_bundle;
 
@@ -460,6 +477,8 @@ module myCPU(
         .ex1_allowin_i          (id_backend_allowin),
         .id_data_i              (id_data),
         .id_ctrl_i              (id_ctrl),
+        .dispatch_new_phy_i     (rename_new_dst_phy),
+        .dispatch_old_phy_i     (rename_old_dst_phy),
         .redirect_valid_i       (redirect_valid),
         .trap_flush_i           (trap_flush),
         .wb_complete_valid_i    (commit_en),
@@ -670,18 +689,74 @@ module myCPU(
     // ============================================================
     // 译码（ID）
     // ============================================================
+    assign rename_dispatch_fire = id_issue_valid && id_backend_allowin &&
+                                  !redirect_valid && !trap_flush;
+
+    cpu_rename_state u_cpu_rename_state (
+        .clk_i                  (cpu_clk),
+        .rst_i                  (cpu_rst),
+        .src1_arch_i            (if_id_data.instr[19:15]),
+        .src2_arch_i            (if_id_data.instr[24:20]),
+        .dst_arch_i             (if_id_data.instr[11:7]),
+        .src1_phy_o             (rename_src1_phy),
+        .src2_phy_o             (rename_src2_phy),
+        .old_dst_phy_o          (rename_old_dst_phy),
+        .rename_valid_i         (rename_dispatch_fire),
+        .rename_rd_wen_i        (id_ctrl.rd_valid),
+        .rename_ready_o         (rename_ready),
+        .rename_fire_o          (rename_fire),
+        .alloc_valid_o          (rename_alloc_valid),
+        .new_dst_phy_o          (rename_new_dst_phy),
+        .commit0_valid_i        (rename_commit0_valid),
+        .commit0_rd_wen_i       (rename_commit0_valid),
+        .commit0_arch_i         (rename_commit0_arch),
+        .commit0_new_phy_i      (rename_commit0_new_phy),
+        .commit0_old_phy_i      (rename_commit0_old_phy),
+        .commit1_valid_i        (rename_commit1_valid),
+        .commit1_rd_wen_i       (rename_commit1_valid),
+        .commit1_arch_i         (rename_commit1_arch),
+        .commit1_new_phy_i      (rename_commit1_new_phy),
+        .commit1_old_phy_i      (rename_commit1_old_phy),
+        .recover_valid_i        (rename_recover_valid),
+        .recover_map_valid_i    (rename_recover_map_valid),
+        .recover_map_phy_i      (rename_recover_map_phy),
+        .recover_live_phy_i     (rename_recover_live_phy),
+        .flush_to_commit_i      (trap_flush),
+        .debug_arch_i           (5'd0),
+        .debug_rat_phy_o        (rename_debug_rat_phy),
+        .debug_rrat_phy_o       (rename_debug_rrat_phy),
+        .free_bitmap_o          (rename_free_bitmap),
+        .free_count_o           (rename_free_count)
+    );
+
+    cpu_physical_regfile u_cpu_physical_regfile (
+        .clk_i              (cpu_clk),
+        .rst_i              (cpu_rst),
+        .flush_to_commit_i  (trap_flush),
+        .read1_phy_i        (rename_src1_phy),
+        .read2_phy_i        (rename_src2_phy),
+        .read1_value_o      (prf_rs1_value),
+        .read2_value_o      (prf_rs2_value),
+        .read1_ready_o      (prf_rs1_ready),
+        .read2_ready_o      (prf_rs2_ready),
+        .alloc_valid_i      (rename_alloc_valid),
+        .alloc_phy_i        (rename_new_dst_phy),
+        .wb_valid_i         (phy_wb_valid),
+        .wb_phy_i           (phy_wb_rd),
+        .wb_value_i         (phy_wb_value),
+        .ready_bitmap_o     (prf_ready_bitmap)
+    );
+
     id_stage u_id(
         .data_i              (if_id_data),
-        .reg_rdata1_i        (rob_rs1_bypass_valid ?
-                              rob_rs1_bypass_value : reg_rdata1),
-        .reg_rdata2_i        (rob_rs2_bypass_valid ?
-                              rob_rs2_bypass_value : reg_rdata2),
+        .reg_rdata1_i        (prf_rs1_value),
+        .reg_rdata2_i        (prf_rs2_value),
         .rs1_producer_valid_i(rob_rs1_producer_valid),
         .rs1_producer_tag_i  (rob_rs1_producer_tag),
-        .rs1_value_ready_i   (!rob_rs1_pending),
+        .rs1_value_ready_i   (prf_rs1_ready),
         .rs2_producer_valid_i(rob_rs2_producer_valid),
         .rs2_producer_tag_i  (rob_rs2_producer_tag),
-        .rs2_value_ready_i   (!rob_rs2_pending),
+        .rs2_value_ready_i   (prf_rs2_ready),
         .if_id_pred_taken_i  (if_id_pred_taken),
         .if_id_pred_target_i (if_id_data.pred_target),
         .rob_tag_i           (rob_alloc_tag0),
@@ -691,7 +766,7 @@ module myCPU(
 
         .if_id_valid_i       (if_id_valid),
         .ex1_ready_i         (id_backend_allowin),
-        .dispatch_ready_i    (rob_dispatch_ready),
+        .dispatch_ready_i    (rob_dispatch_ready && rename_ready),
         .id_ex_valid_i       (id_ex_valid),
         .id_ex_rd_i          (id_ex_data.rd),
         .id_ex_rd_valid_i    (id_ex_ctrl.rd_valid),
@@ -1254,6 +1329,37 @@ module myCPU(
     );
 
 `ifdef VERILATOR
+    logic rename_check_armed_q = 1'b0;
+
+    // Active-rename boundary invariants.  These assertions deliberately sit
+    // at the integration boundary: a rename token, its ROB allocation, and
+    // its PRF allocation must describe the same issued instruction.
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            rename_check_armed_q <= 1'b1;
+        end else if (rename_check_armed_q) begin
+            assert (rename_fire == rename_dispatch_fire)
+                else $fatal(1, "rename and ROB dispatch fires diverged");
+
+            if (rename_dispatch_fire && id_ctrl.rd_valid &&
+                (id_data.rd != 5'd0)) begin
+                assert (rename_alloc_valid)
+                    else $fatal(1, "destination dispatch missed PRF allocation");
+                assert (rename_new_dst_phy != '0)
+                    else $fatal(1, "destination dispatch allocated physical zero");
+                assert (rename_new_dst_phy != rename_old_dst_phy)
+                    else $fatal(1, "destination dispatch reused its live mapping");
+            end else begin
+                assert (!rename_alloc_valid)
+                    else $fatal(1, "non-destination dispatch allocated a PRF entry");
+            end
+
+            if (phy_wb_valid)
+                assert (phy_wb_rd != '0)
+                    else $fatal(1, "accepted completion wrote physical zero");
+        end
+    end
+
     // Optional front/back-end dispatch classifier paired with retire_debug.
     // It is deliberately event-only so ordinary test runs remain quiet.
     always_ff @(posedge cpu_clk) begin

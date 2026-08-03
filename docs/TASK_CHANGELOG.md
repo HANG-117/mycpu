@@ -1548,3 +1548,37 @@ MMIO和精确退休正确。
   timescale、unused、reset和空pin类告警；`git diff --check`退出码0；
 - 因活动数据路未变，本阶段不重跑full、固定性能或v2，不沿用02B结果冒充本轮
   证据。存档标签：`checkpoint-03a-rename-recovery`。
+
+## 2026-08-03：乱序单发射 checkpoint 03B——活动 RAT/PRF 最小切换
+
+### 修改
+
+- `myCPU`正式例化48项`cpu_rename_state`和`cpu_physical_regfile`：ID源操作数由
+  RAT映射后的PRF提供，PRF ready/busy成为源就绪依据；目的寄存器在真实dispatch
+  拍从free-list分配，新/旧physical写入ROB；
+- PRF只接受ROB按exact-generation tag认可的completion；ROB双退休更新RRAT并释放
+  old physical，普通分支使用03A的存活映射/physical集合选择恢复，trap仍全量恢复；
+- 架构GPR保留为accepted retirement镜像和对外架构状态，不再是ID源值主路径；
+  dispatch和issue仍单宽，调度仍是direct path加一个blocked-token槽，尚无通用IQ/LSQ；
+- 顶层增加rename/ROB/PRF同token动态断言；rename和PRF断言用`reset_seen_q`门控，
+  避免SoC两级安全复位尚未在仿真首拍生效时检查未初始化状态；
+- 统一runner在显式`MYCPU_SIM`时跳过默认`simulator`准备步骤；各测试命令仍检查
+  覆盖路径是否存在，不会把缺失模拟器误判为PASS。
+
+### 临界验证和存档证据
+
+- 首次整机运行在cycle 0触发“physical register zero changed”；确认是安全复位首拍
+  可见性问题后只延迟断言武装，不改变同步复位功能。修复后rename、ROB、blocked-slot
+  三组定向均PASS；CSR 11/11 PASS；
+- 完整SoC重新构建成功；最终53模块`-Wall --lint-only`退出码0，只保留既有
+  timescale、unused、空pin、reset网络等告警；
+- full执行相同78项实际测试并全部PASS，加两个镜像准备步骤共80条PASS记录；旧02B
+  的第81条是现已按显式`MYCPU_SIM`跳过的冗余默认模拟器构建。归档：
+  `regression/reports/history/20260803_165809`；
+- 固定性能5/5逐项与02B相同：94275 cycles / 79067 commits / weighted IPC
+  0.838685。说明活动rename功能切换性能中性，不代表已有通用乱序调度收益；
+- v2 100k探针无mismatch。首次完整运行无错到280M cycles后被2004秒外层工具超时
+  终止；扩大到70分钟窗口后全量PASS：472694835 cycles / 380344568 commits /
+  IPC 0.804630，cycle 472694819首次进入最终自旋并稳定16拍；
+- 计划存档标签：`checkpoint-03b-active-rename`。下一阶段才把单项blocked槽替换为
+  参数化oldest-ready IQ，并把操作数唤醒身份全面收敛到physical tag。

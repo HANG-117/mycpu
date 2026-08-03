@@ -471,3 +471,20 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-08-02 | shadow rename checkpoint 02A | 新增`test_rename_shadow`并接入smoke/full，覆盖RAT/RRAT/free-list/PRF守恒、WAW、耗尽、同拍释放再分配和恢复；与blocked suite统一runner 2/2，ROB相邻回归及全核lint通过。最新full仍为79/79，manifest预期81项，未声称81/81 |
 | 2026-08-03 | Spike门禁恢复 checkpoint 02B | 官方Spike在MSYS POSIX ABI下恢复；runner支持`MYCPU_SIM`/`.exe`和无git命令时的HEAD解析，ELF转换增加已与官方objcopy逐字节核对的后备路径；full 81/81、固定性能5/5、v2 472694835/380344568/0.804630均PASS |
 | 2026-08-03 | rename恢复接口 checkpoint 03A | 扩展`tb_rename_shadow`/`tb_rob`覆盖双退休WAW、ROB年龄扫描、隐藏physical保活、年轻映射杀死和completion→physical identity；定向三项、统一runner 2/2和全核lint PASS。活动数据路未变，未重跑full/v2 |
+| 2026-08-03 | 活动rename checkpoint 03B | 增加rename/ROB/PRF集成断言；模块定向、CSR 11/11、相同78项full测试、固定性能5/5和v2全量Spike差分均PASS；显式`MYCPU_SIM`跳过冗余默认simulator准备，因此full归档为80条PASS记录而非02B的81条 |
+
+## 14. checkpoint 03B验证边界
+
+- 顶层动态断言检查rename fire与ROB dispatch同token、目的分配为非零且不复用当前
+  live mapping、非目的指令不分配PRF、accepted physical WB不写p0；模块内部继续
+  检查RAT/RRAT/free-list/PRF零寄存器与守恒；
+- 首次整机仿真在SoC安全复位生效前触发p0断言，修复为观察到真实reset后才武装
+  assertion；功能同步复位语义不变。该失败和修复均属于验证记录；
+- full归档`20260803_165809`含2个prepare和78个实际测试，全部PASS；runner仅在
+  明确给出`MYCPU_SIM`时跳过默认构建，测试用例仍对可执行文件做存在性检查；
+- v2 100k探针无mismatch；第一轮全量在280M cycles后因外层2004秒超时终止，
+  第二轮用70分钟窗口完整PASS。有效报告为
+  `regression/reports/dataset/run_core_diff_20260803_173420.summary.txt`；
+- Spike checker仍以退休PC/instruction/GPR为主，PRF内部状态由RTL断言和定向测试
+  覆盖，不等价于独立参考模型逐physical比较。IQ接入时必须新增oldest-ready、
+  physical wakeup、flush和端口兼容定向，不能只沿用本阶段测试。

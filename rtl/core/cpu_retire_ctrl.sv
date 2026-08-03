@@ -6,6 +6,8 @@ module cpu_retire_ctrl (
     input  logic                            ex1_allowin_i,
     input  cpu_id_pkg::id_ex_data_t         id_data_i,
     input  cpu_id_pkg::id_ex_ctrl_t         id_ctrl_i,
+    input  cpu_rob_pkg::phy_reg_t            dispatch_new_phy_i,
+    input  cpu_rob_pkg::phy_reg_t            dispatch_old_phy_i,
     input  logic                            redirect_valid_i,
     input  logic                            trap_flush_i,
 
@@ -162,6 +164,10 @@ module cpu_retire_ctrl (
         rob_alloc.lane0.rd_wen    =
             id_ctrl_i.rd_valid && (id_data_i.rd != 5'd0);
         rob_alloc.lane0.rd        = id_data_i.rd;
+        rob_alloc.lane0.new_phy_rd = rob_alloc.lane0.rd_wen
+                                           ? dispatch_new_phy_i : '0;
+        rob_alloc.lane0.old_phy_rd = rob_alloc.lane0.rd_wen
+                                           ? dispatch_old_phy_i : '0;
         rob_alloc.lane0.is_branch = id_ctrl_i.branch || id_ctrl_i.jump;
         rob_alloc.lane0.is_store  = id_ctrl_i.store;
         rob_alloc.lane0.is_csr    = id_ctrl_i.csr;
@@ -319,7 +325,7 @@ module cpu_retire_ctrl (
     assign gpr_commit1_wdata_o = rob_retire.lane1.rd_wdata;
 
     assign phy_wb_valid_o = rob_complete_accept[0] && wb_rd_wen_i &&
-                            !wb_ctrl_i.exc_valid;
+                            !wb_ctrl_i.exc_valid && (phy_wb_rd_o != '0);
     assign phy_wb_value_o = wb_rd_wdata_i;
     assign rename_commit0_valid_o = rob_retire_accept[0] &&
                                     rob_retire.lane0.rd_wen;
