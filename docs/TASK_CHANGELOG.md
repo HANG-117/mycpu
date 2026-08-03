@@ -1488,3 +1488,38 @@ MMIO和精确退休正确。
   缺失不可构建，五项性能与v2未执行，不声明IPC或PPA变化；
 - 本地存档标签：`checkpoint-02a-shadow-rename`。接线前硬门禁仍是恢复Spike并
   重跑full、固定性能和官方v2。
+
+## 2026-08-03：乱序单发射 checkpoint 02B——恢复 Spike 完整门禁
+
+### 修改
+
+- 恢复官方 Spike 提交`3d8eb089bd289c59dcb506f197a172e02beb7b5b`的本机
+  MSYS POSIX 构建和安装；使用`-D_DEFAULT_SOURCE -D__addr_t_defined`，并把
+  Windows checkout 中的`spike_dasm_option_parser.cc`链接占位按官方目标文件
+  语义改成包含`../fesvr/option_parser.cc`；
+- `makefile`新增可覆盖`OBJ_DIR`、独立`--Mdir`和`HOST_MSYS_POSIX=1`路径：
+  Verilator仍由UCRT64生成模型，生成后的C++改由MSYS `/usr/bin/g++`链接官方
+  Spike静态库；默认构建路径不变；
+- `tests/convert_all.py`增加UTF-8输出和ELF32 little-endian section纯Python后备
+  提取；有官方RISC-V objcopy时仍优先使用；
+- 统一回归和性能runner增加`MYCPU_SIM`覆盖与Windows `.exe`自动发现；回归报告
+  在找不到git可执行文件时直接读取`.git/HEAD`、loose ref或packed-refs；
+- 本阶段没有修改活动CPU/SoC RTL，没有把shadow RAT/PRF接入数据路。
+
+### 实际验证与临界记录
+
+- `make prepare_tests`：17个C程序、32个ELF转换完成；纯Python ELF后备提取与
+  官方`riscv64-unknown-elf-objcopy`对graph IROM/DRAM逐字节及SHA-256一致，
+  pipeline的`.text` 540字节、135行hex也逐字节一致；
+- 重新导入40个允许的RV32UI测试，构建11个CSR测试；`make regression`最终
+  81/81 PASS，报告归档为`regression/reports/history/20260803_140857`，报告内
+  checkpoint正确识别为`8a18353f6b6f8c9f786e588cb198975dbf28651e`；
+- 固定性能5/5 PASS：94275 cycles / 79067 commits / weighted IPC 0.838685；
+  当前计数与旧工具链阶段0.9的79206 commits相差139，虽然Spike结果一致，仍只
+  作为2B当前基线，不声明IPC提升；
+- 官方v2全量Spike差分PASS，在cycle 472694819首次到达唯一最终自旋，稳定16拍
+  后停止：472694835 cycles / 380344568 commits / IPC 0.804630；相对阶段0.9
+  多2034 cycles（约0.00043%），提交数相同；
+- 100k-cycle v2探针也无mismatch；可执行文件删除后按新make路径重新链接，再跑
+  pipeline差分PASS，证明不是依赖残留可执行文件；
+- 存档标签：`checkpoint-02b-spike-gates`。下一步才允许接通活动rename。

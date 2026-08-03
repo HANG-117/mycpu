@@ -137,3 +137,15 @@
 
 旧的 [乱序双发射路线](ooo_dual_issue_plan.md) 仅保留历史决策和已经完成的双取指
 证据，不再作为后端扩宽计划。
+
+## checkpoint 02B后状态
+
+- 官方Spike提交`3d8eb089...`已在MSYS POSIX ABI路径恢复，full 81/81、固定性能
+  5/5与官方v2全量差分全部PASS；活动切换前的工具硬门禁已解除；
+- 当前固定基线为94275 cycles / 79067 commits / 0.838685，v2基线为
+  472694835 / 380344568 / 0.804630。由于本阶段没有CPU RTL变化且commit统计与
+  旧环境有差异，这些数字不构成性能优化；
+- 下一步骤是活动rename最小切换：ROB携带架构目的、新/旧physical tag，源操作数
+  从RAT映射并由PRF/完成旁路提供，retirement更新RRAT并释放旧physical；先保持
+  顺序dispatch和现有direct path。该步骤通过定向、81项full、五项和v2后才建立
+  下一个绿色checkpoint，再扩展为多项oldest-ready IQ。

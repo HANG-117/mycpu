@@ -469,3 +469,4 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 | 2026-08-02 | 乱序单发射 checkpoint 00 | 新增逐步骤实施日志和绿色checkpoint规则；现有测试判定、报告目录与退休差分协议无变化，Spike构建缺口继续显式保留 |
 | 2026-08-02 | blocked issue checkpoint 01 | 新增`test_blocked_issue`并接入smoke/full；独立suite 1/1、全部非Spike smoke模块和全核lint通过。最新已执行full仍为79/79；新manifest预期80项，Spike构建因Boost.Regex缺失未执行 |
 | 2026-08-02 | shadow rename checkpoint 02A | 新增`test_rename_shadow`并接入smoke/full，覆盖RAT/RRAT/free-list/PRF守恒、WAW、耗尽、同拍释放再分配和恢复；与blocked suite统一runner 2/2，ROB相邻回归及全核lint通过。最新full仍为79/79，manifest预期81项，未声称81/81 |
+| 2026-08-03 | Spike门禁恢复 checkpoint 02B | 官方Spike在MSYS POSIX ABI下恢复；runner支持`MYCPU_SIM`/`.exe`和无git命令时的HEAD解析，ELF转换增加已与官方objcopy逐字节核对的后备路径；full 81/81、固定性能5/5、v2 472694835/380344568/0.804630均PASS |

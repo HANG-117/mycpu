@@ -114,6 +114,36 @@ def load_config() -> dict[str, Any]:
     return config
 
 
+def git_commit_from_metadata() -> str:
+    git_entry = ROOT / ".git"
+    try:
+        if git_entry.is_file():
+            marker = git_entry.read_text(encoding="utf-8").strip()
+            if not marker.startswith("gitdir: "):
+                return "UNKNOWN"
+            git_dir = (ROOT / marker.removeprefix("gitdir: ")).resolve()
+        else:
+            git_dir = git_entry
+
+        head = (git_dir / "HEAD").read_text(encoding="ascii").strip()
+        if not head.startswith("ref: "):
+            return head
+        ref_name = head.removeprefix("ref: ")
+        loose_ref = git_dir / ref_name
+        if loose_ref.is_file():
+            return loose_ref.read_text(encoding="ascii").strip()
+        packed_refs = git_dir / "packed-refs"
+        if packed_refs.is_file():
+            for line in packed_refs.read_text(encoding="ascii").splitlines():
+                if line and not line.startswith(("#", "^")):
+                    commit, name = line.split(" ", 1)
+                    if name == ref_name:
+                        return commit
+    except (OSError, UnicodeError, ValueError):
+        pass
+    return "UNKNOWN"
+
+
 def git_commit() -> str:
     try:
         result = subprocess.run(
@@ -123,9 +153,11 @@ def git_commit() -> str:
             text=True,
             check=False,
         )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
     except OSError:
-        return "UNKNOWN"
-    return result.stdout.strip() if result.returncode == 0 else "UNKNOWN"
+        pass
+    return git_commit_from_metadata()
 
 
 def safe_name(value: str) -> str:
@@ -361,10 +393,22 @@ def image_paths(name: str) -> tuple[Path, Path, Path]:
     )
 
 
+def simulator_path() -> Path:
+    override = os.environ.get("MYCPU_SIM", "").strip()
+    if override:
+        path = Path(override)
+        return path if path.is_absolute() else ROOT / path
+
+    default = ROOT / "obj_dir" / "Vstudent_top"
+    windows_executable = default.with_suffix(".exe")
+    return windows_executable if windows_executable.is_file() else default
+
+
 def generated_command(suite: dict[str, Any], name: str) -> tuple[list[str], list[Path]]:
     elf, irom, dram = image_paths(name)
+    simulator = simulator_path()
     command = [
-        str(ROOT / "obj_dir" / "Vstudent_top"),
+        str(simulator),
         str(elf),
         f"+hex_file={irom}",
         f"+dram_file={dram}",
@@ -375,7 +419,7 @@ def generated_command(suite: dict[str, Any], name: str) -> tuple[list[str], list
         command.append("+ecall_exit")
     if not suite.get("difftest", True):
         command.append("+no_difftest")
-    return command, [elf, irom, dram, ROOT / "obj_dir" / "Vstudent_top"]
+    return command, [elf, irom, dram, simulator]
 
 
 def csr_command(
@@ -385,7 +429,7 @@ def csr_command(
     name = case["name"]
     elf = ROOT / "csr_test" / "out" / f"{name}.elf"
     image = ROOT / "csr_test" / "out" / f"{name}.hex"
-    simulator = ROOT / "obj_dir" / "Vstudent_top"
+    simulator = simulator_path()
     signature_reg = int(case["reg"])
     if not 1 <= signature_reg <= 31:
         raise ConfigurationError(f"{name}: signature register must be x1..x31")

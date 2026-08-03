@@ -40,8 +40,9 @@ SHELL := /bin/bash
 TOP_MODULE = student_top
 RTL_DIR    = ./rtl
 SIM_DIR    = ./sim
-OBJ_DIR    = ./obj_dir
-SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
+OBJ_DIR    ?= ./obj_dir
+HOST_EXEEXT ?=
+SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)$(HOST_EXEEXT)
 
 TEST ?= pipeline
 DIFFTEST ?= 1
@@ -122,8 +123,10 @@ SPIKE_INC  = $(SPIKE_PATH)/include
 SPIKE_LIB  = $(SPIKE_PATH)/lib
 
 # --- 构建参数 ---
-VFLAGS  = --cc --exe --build -j 8
+VERILATOR_BUILD_FLAGS = --build -j 8
+VFLAGS  = --cc --exe $(VERILATOR_BUILD_FLAGS)
 VFLAGS += --top-module $(TOP_MODULE)
+VFLAGS += --Mdir $(OBJ_DIR)
 VFLAGS += $(addprefix -I, $(V_INC_DIRS))
 VFLAGS += -Wno-fatal
 VFLAGS += --trace
@@ -131,7 +134,18 @@ VFLAGS += --assert
 VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
-LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
+LDFLAGS = -L$(SPIKE_LIB) -lriscv -ldisasm -lsoftfloat -lfesvr -lfdt \
+	-Wl,-rpath,$(SPIKE_LIB)
+
+# The official Spike build uses the MSYS/POSIX ABI on Windows.  Cygwin hides
+# several POSIX declarations in strict C++ mode and also owns the addr_t name,
+# so opt in to the same compatibility defines used to build Spike itself.
+HOST_MSYS_POSIX ?= 0
+ifeq ($(HOST_MSYS_POSIX),1)
+HOST_EXEEXT = .exe
+VERILATOR_BUILD_FLAGS =
+CFLAGS += -D_DEFAULT_SOURCE -D__addr_t_defined
+endif
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
@@ -277,6 +291,10 @@ $(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC) $(C_HEADERS)
 	@echo "=> [1/2] Building Verilator simulation model..."
 	@echo "-------------------------------------------------------"
 	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
+ifeq ($(HOST_MSYS_POSIX),1)
+	$(MAKE) -C $(OBJ_DIR) -f V$(TOP_MODULE).mk -j 8 \
+		CXX=/usr/bin/g++ LINK=/usr/bin/g++ AR=/usr/bin/ar
+endif
 
 run: build $(SIM_EXEC)
 	@echo "-------------------------------------------------------"

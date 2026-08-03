@@ -151,3 +151,67 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
   `git rev-parse checkpoint-02a-shadow-rename`为准；
 - 在接通活动rename前，必须恢复Spike构建并重跑full、固定五项和官方v2；之后
   才允许让ROB实际携带new/old physical并把操作数读取迁移到PRF。
+
+## 2026-08-03：步骤 2B——Spike/完整门禁恢复
+
+### 目标和边界
+
+解除活动rename之前唯一剩余的工具链硬阻塞，恢复可重复的Spike全量差分、固定
+五项和官方v2。本步骤只调整本机构建、镜像转换及runner，不修改CPU/SoC RTL，
+所以不能声称活动RAT/PRF、通用IQ或LSQ已经实现。
+
+### 失败路径和临界判断
+
+- 官方Spike源码固定在`3d8eb089bd289c59dcb506f197a172e02beb7b5b`。UCRT64
+  直接构建先后暴露POSIX syscall/类型兼容问题，不作为最终链接ABI；
+- MSYS2 Boost 1.90没有旧式Boost.Regex链接库。改用Spike官方可配置的
+  `--with-boost=no --with-boost-regex=no`，避免继续绑定缺失库；
+- Windows checkout把`spike_dasm/spike_dasm_option_parser.cc`符号链接保存成
+  单行路径文本；临时源码树中改为`#include "../fesvr/option_parser.cc"`，保持官方
+  目标文件语义，没有改动Spike执行模型；
+- MSYS动态库命名无法满足Cygwin/MSYS `-l`查找后，将同一官方构建产出的
+  `libriscv.a`、`libsoftfloat.a`和`libfdt.a`安装到`/usr/local/lib`。最终链接顺序
+  固定为`-lriscv -ldisasm -lsoftfloat -lfesvr -lfdt`。
+
+### 可重复构建和代码修改
+
+- Spike configure使用`CPPFLAGS=-D__addr_t_defined`、`CXXFLAGS=-D_DEFAULT_SOURCE`、
+  `--with-boost=no --with-boost-regex=no`，MSYS `/usr/bin/g++`完成构建和安装；
+- `makefile`允许覆盖`OBJ_DIR`并把它传给Verilator `--Mdir`；新增
+  `HOST_MSYS_POSIX=1`，关闭Verilator内建`--build`后显式用MSYS g++/ar构建模型。
+  默认UCRT64路径不变；
+- `tests/convert_all.py`固定UTF-8输出并增加最小ELF32 little-endian section提取
+  后备；`regression/scripts/run_regression.py`和`sim/run_perf_suite.py`支持
+  `MYCPU_SIM`与Windows `.exe`发现，回归runner还增加无git命令时的HEAD解析；
+- 活动RTL保持checkpoint 02A状态：单dispatch、最多单select、16项ROB、一个
+  blocked-token有限旁路槽；shadow RAT/PRF仍未由`myCPU`例化。
+
+### 临界验证和实际结果
+
+- `make prepare_tests`：17个C源和32个ELF全部就绪。graph IROM/DRAM分别用后备
+  提取和官方RISC-V objcopy生成，长度与SHA-256完全一致；pipeline `.text`为
+  540字节，后备二进制与官方objcopy逐字节一致，hex为135行，DRAM为空；
+- `tests/import_rv32ui.py`构建/导入40项允许测试；`make -C csr_test all`构建11项
+  RV32IM_Zicsr测试；
+- 第一次full 81/81 PASS但报告checkpoint为UNKNOWN；修复无git命令的元数据后
+  第二次仍81/81 PASS，当前报告归档`20260803_140857`并正确记录02A提交号；
+- 固定性能5/5 PASS：pipeline 2278/1795、divtest 2101/1064、branch 6783/5642、
+  linkedlist 6143/4569、sort 76970/65997；总计94275 cycles / 79067 commits /
+  weighted IPC 0.838685，branch mispredict 1002；
+- 官方v2 100k-cycle探针无mismatch；全量日志
+  `regression/reports/dataset/run_core_diff_20260803_141419.log`在cycle 472694819、
+  commit 380344552首次进入最终自旋，稳定16拍后以472694835 cycles、380344568
+  commits、IPC 0.804630 PASS；
+- 删除/移走旧simulator后按新make路径重新链接`Vstudent_top.exe`，再跑pipeline
+  差分仍PASS（2278 cycles），证明结果不依赖旧二进制；
+- 当前固定集commit总数比阶段0.9少139，v2则提交数相同且周期多2034。该差异
+  被记录为新工具链基线风险，不做性能收益解释；本步骤没有运行Yosys/Vivado。
+
+### 存档状态和下一门禁
+
+- 计划标签：`checkpoint-02b-spike-gates`；实际提交号以
+  `git rev-parse checkpoint-02b-spike-gates^{commit}`为准；
+- 只有本节证据、临时文件清理和工作树核验完成后才创建标签；
+- 下一步是让ROB、RAT/RRAT和PRF真正携带new/old physical tag，保持单dispatch、
+  单issue与精确head retirement。任何活动接线失败都回到本checkpoint分析，不把
+  未通过full/v2的中间状态标成绿色存档。

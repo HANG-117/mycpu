@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -55,6 +56,16 @@ FIELDS = (
 )
 
 
+def simulator_path() -> Path:
+    override = os.environ.get("MYCPU_SIM", "").strip()
+    if override:
+        path = Path(override)
+        return path if path.is_absolute() else ROOT / path
+    default = ROOT / "obj_dir" / "Vstudent_top"
+    windows_executable = default.with_suffix(".exe")
+    return windows_executable if windows_executable.is_file() else default
+
+
 def parse_stats(output: str) -> dict[str, str]:
     parsed = parse_all_stats(output)
     return {
@@ -98,7 +109,10 @@ def main() -> int:
         if build.returncode:
             return build.returncode
 
-    simulator = ROOT / "obj_dir" / "Vstudent_top"
+    simulator = simulator_path()
+    if not simulator.is_file():
+        print(f"[PERF] missing simulator: {simulator}")
+        return 2
     rows: list[dict[str, str]] = []
     failed = False
 

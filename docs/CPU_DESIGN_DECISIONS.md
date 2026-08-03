@@ -486,3 +486,19 @@
   `test_rename_shadow`及相邻ROB/blocked门禁通过。ready位图的反值即busy语义；
   ROB的new/old physical字段和活动操作数路径尚未接线。由于本机Spike构建仍缺
   Boost.Regex，本决策要求的活动切换门禁尚未满足。
+
+## ADR-029：本机 Spike 使用 MSYS POSIX ABI 独立链接路径
+
+- 状态：已采用，checkpoint 02B门禁通过。
+- 问题：UCRT64 Verilator可正常生成模型，但官方Spike直接用UCRT64构建会遇到
+  POSIX系统调用和链接兼容问题；MSYS2 Boost 1.90又不再提供旧式Boost.Regex
+  链接库，导致活动rename前的full/v2硬门禁长期不可运行。
+- 决策：保留UCRT64 Verilator作为模型生成器；当`HOST_MSYS_POSIX=1`时，显式用
+  MSYS `/usr/bin/g++`、`ar`和官方Spike静态库构建生成模型。官方Spike配置使用
+  `--with-boost=no --with-boost-regex=no`与必要兼容宏；默认make路径保持原语义。
+- 镜像兼容：`tests/convert_all.py`只在目标objcopy不可用时使用受限的ELF32
+  little-endian section提取后备实现；graph和pipeline均已与官方objcopy做
+  byte-for-byte核对，不把后备实现扩展成通用ELF链接器。
+- 证据：可执行文件移走后能够从生成模型重新链接；full 81/81、性能5/5、v2
+  全量Spike差分PASS。由此解除ADR-028的工具门禁，但shadow RAT/PRF仍未接入，
+  下一步必须单独证明活动重命名正确性。
