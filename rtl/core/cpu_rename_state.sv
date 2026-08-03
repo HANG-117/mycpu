@@ -21,11 +21,26 @@ module cpu_rename_state #(
     // Retirement updates only committed state and releases the stale
     // destination saved in the ROB. A younger speculative mapping of the same
     // architectural register remains in RAT.
-    input  logic                              commit_valid_i,
-    input  logic                              commit_rd_wen_i,
-    input  logic [4:0]                        commit_arch_i,
-    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit_new_phy_i,
-    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit_old_phy_i,
+    input  logic                              commit0_valid_i,
+    input  logic                              commit0_rd_wen_i,
+    input  logic [4:0]                        commit0_arch_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit0_new_phy_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit0_old_phy_i,
+    input  logic                              commit1_valid_i,
+    input  logic                              commit1_rd_wen_i,
+    input  logic [4:0]                        commit1_arch_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit1_new_phy_i,
+    input  logic [cpu_rob_pkg::PHY_REG_WIDTH-1:0] commit1_old_phy_i,
+
+    // A branch recovery keeps the resolving entry and every older ROB entry.
+    // The ROB scans that surviving window in age order and returns both the
+    // youngest mapping per architectural register and every still-live
+    // physical destination.  This preserves intermediate physical values that
+    // older surviving consumers may still reference.
+    input  logic                              recover_valid_i,
+    input  logic [31:0]                       recover_map_valid_i,
+    input  logic [32*cpu_rob_pkg::PHY_REG_WIDTH-1:0] recover_map_phy_i,
+    input  logic [PHY_REG_NUM-1:0]            recover_live_phy_i,
 
     // Full recovery to committed state. Branch-selective recovery will later
     // use a ROB walk; this input deliberately does not claim that capability.
@@ -54,8 +69,10 @@ module cpu_rename_state #(
     logic [PHY_REG_NUM-1:0] alloc_candidates;
     logic                   rename_needs_alloc;
     logic                   selected_valid;
-    logic                   commit_update_valid;
-    logic                   commit_release_valid;
+    logic                   commit0_update_valid;
+    logic                   commit0_release_valid;
+    logic                   commit1_update_valid;
+    logic                   commit1_release_valid;
     phy_reg_t               selected_phy;
     logic [$clog2(PHY_REG_NUM+1)-1:0] free_count_comb;
 
@@ -66,17 +83,26 @@ module cpu_rename_state #(
         debug_rat_phy_o = (debug_arch_i == 5'd0) ? '0 : rat_q[debug_arch_i];
         debug_rrat_phy_o = (debug_arch_i == 5'd0) ? '0 : rrat_q[debug_arch_i];
 
-        commit_update_valid = commit_valid_i && commit_rd_wen_i &&
-            (commit_arch_i != 5'd0) && (commit_new_phy_i != '0) &&
-            (commit_new_phy_i < PHY_REG_LIMIT);
-        commit_release_valid = commit_update_valid &&
-            (commit_old_phy_i != '0) &&
-            (commit_old_phy_i < PHY_REG_LIMIT) &&
-            (commit_old_phy_i != commit_new_phy_i);
+        commit0_update_valid = commit0_valid_i && commit0_rd_wen_i &&
+            (commit0_arch_i != 5'd0) && (commit0_new_phy_i != '0) &&
+            (commit0_new_phy_i < PHY_REG_LIMIT);
+        commit0_release_valid = commit0_update_valid &&
+            (commit0_old_phy_i != '0) &&
+            (commit0_old_phy_i < PHY_REG_LIMIT) &&
+            (commit0_old_phy_i != commit0_new_phy_i);
+        commit1_update_valid = commit1_valid_i && commit1_rd_wen_i &&
+            (commit1_arch_i != 5'd0) && (commit1_new_phy_i != '0) &&
+            (commit1_new_phy_i < PHY_REG_LIMIT);
+        commit1_release_valid = commit1_update_valid &&
+            (commit1_old_phy_i != '0) &&
+            (commit1_old_phy_i < PHY_REG_LIMIT) &&
+            (commit1_old_phy_i != commit1_new_phy_i);
 
         release_mask = '0;
-        if (commit_release_valid)
-            release_mask[commit_old_phy_i] = 1'b1;
+        if (commit0_release_valid)
+            release_mask[commit0_old_phy_i] = 1'b1;
+        if (commit1_release_valid)
+            release_mask[commit1_old_phy_i] = 1'b1;
 
         // A stale physical destination retired on this edge can be allocated
         // immediately. The sequential update below clears it again if chosen.
@@ -91,7 +117,7 @@ module cpu_rename_state #(
         end
 
         rename_needs_alloc = rename_rd_wen_i && (dst_arch_i != 5'd0);
-        rename_ready_o = !flush_to_commit_i &&
+        rename_ready_o = !flush_to_commit_i && !recover_valid_i &&
             (!rename_needs_alloc || selected_valid);
         rename_fire_o = rename_valid_i && rename_ready_o;
         alloc_valid_o = rename_fire_o && rename_needs_alloc;
@@ -113,15 +139,38 @@ module cpu_rename_state #(
         end
         free_d = free_q;
 
-        if (commit_update_valid) begin
-            rrat_d[commit_arch_i] = commit_new_phy_i;
-            if (commit_release_valid)
-                free_d[commit_old_phy_i] = 1'b1;
+        if (commit0_update_valid) begin
+            rrat_d[commit0_arch_i] = commit0_new_phy_i;
+            if (commit0_release_valid)
+                free_d[commit0_old_phy_i] = 1'b1;
+        end
+        // lane1 is younger and therefore wins a same-architectural-register
+        // dual retirement after lane0 has released its stale mapping.
+        if (commit1_update_valid) begin
+            rrat_d[commit1_arch_i] = commit1_new_phy_i;
+            if (commit1_release_valid)
+                free_d[commit1_old_phy_i] = 1'b1;
         end
 
         if (alloc_valid_o) begin
             rat_d[dst_arch_i] = selected_phy;
             free_d[selected_phy] = 1'b0;
+        end
+
+        if (recover_valid_i) begin
+            free_d = '1;
+            for (int arch = 0; arch < 32; arch = arch + 1) begin
+                rat_d[arch] = rrat_d[arch];
+                free_d[rrat_d[arch]] = 1'b0;
+                if (recover_map_valid_i[arch])
+                    rat_d[arch] = recover_map_phy_i[
+                        arch*PHY_REG_WIDTH +: PHY_REG_WIDTH
+                    ];
+            end
+            for (int phy = 0; phy < PHY_REG_NUM; phy = phy + 1) begin
+                if (recover_live_phy_i[phy])
+                    free_d[phy] = 1'b0;
+            end
         end
 
         if (flush_to_commit_i) begin
@@ -161,16 +210,48 @@ module cpu_rename_state #(
                 else $fatal(1, "rename x0 mapping changed");
             assert (!free_q[0])
                 else $fatal(1, "physical zero entered free list");
-            assert (!(flush_to_commit_i && rename_fire_o))
-                else $fatal(1, "rename fired during committed-state recovery");
+            assert (!((flush_to_commit_i || recover_valid_i) && rename_fire_o))
+                else $fatal(1, "rename fired during recovery");
 
-            if (commit_valid_i && commit_rd_wen_i &&
-                (commit_arch_i != 5'd0)) begin
-                assert ((commit_new_phy_i != '0) &&
-                        (commit_new_phy_i < PHY_REG_LIMIT))
-                    else $fatal(1, "retirement supplied invalid new physical destination");
-                assert (commit_old_phy_i < PHY_REG_LIMIT)
-                    else $fatal(1, "retirement supplied invalid stale physical destination");
+            if (commit0_valid_i && commit0_rd_wen_i &&
+                (commit0_arch_i != 5'd0)) begin
+                assert ((commit0_new_phy_i != '0) &&
+                        (commit0_new_phy_i < PHY_REG_LIMIT))
+                    else $fatal(1, "retirement lane0 supplied invalid new physical destination");
+                assert (commit0_old_phy_i < PHY_REG_LIMIT)
+                    else $fatal(1, "retirement lane0 supplied invalid stale physical destination");
+            end
+            if (commit1_valid_i && commit1_rd_wen_i &&
+                (commit1_arch_i != 5'd0)) begin
+                assert ((commit1_new_phy_i != '0) &&
+                        (commit1_new_phy_i < PHY_REG_LIMIT))
+                    else $fatal(1, "retirement lane1 supplied invalid new physical destination");
+                assert (commit1_old_phy_i < PHY_REG_LIMIT)
+                    else $fatal(1, "retirement lane1 supplied invalid stale physical destination");
+            end
+
+            if (recover_valid_i) begin
+                assert (!recover_map_valid_i[0])
+                    else $fatal(1, "recovery supplied an x0 speculative mapping");
+                assert (!recover_live_phy_i[0])
+                    else $fatal(1, "recovery marked physical zero speculative-live");
+                for (int arch = 1; arch < 32; arch = arch + 1) begin
+                    if (recover_map_valid_i[arch]) begin
+                        assert ((recover_map_phy_i[
+                                    arch*PHY_REG_WIDTH +: PHY_REG_WIDTH
+                                ] != '0) &&
+                                (recover_map_phy_i[
+                                    arch*PHY_REG_WIDTH +: PHY_REG_WIDTH
+                                ] < PHY_REG_LIMIT))
+                            else $fatal(1, "recovery supplied an invalid speculative mapping");
+                        assert (recover_live_phy_i[
+                                    recover_map_phy_i[
+                                        arch*PHY_REG_WIDTH +: PHY_REG_WIDTH
+                                    ]
+                                ])
+                            else $fatal(1, "recovery mapping was absent from the live physical set");
+                    end
+                end
             end
 
             if (alloc_valid_o) begin

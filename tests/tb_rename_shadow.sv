@@ -21,11 +21,20 @@ module tb_rename_shadow;
     logic rename_fire;
     logic alloc_valid;
     phy_reg_t new_dst_phy;
-    logic commit_valid;
-    logic commit_rd_wen;
-    logic [4:0] commit_arch;
-    phy_reg_t commit_new_phy;
-    phy_reg_t commit_old_phy;
+    logic commit0_valid;
+    logic commit0_rd_wen;
+    logic [4:0] commit0_arch;
+    phy_reg_t commit0_new_phy;
+    phy_reg_t commit0_old_phy;
+    logic commit1_valid;
+    logic commit1_rd_wen;
+    logic [4:0] commit1_arch;
+    phy_reg_t commit1_new_phy;
+    phy_reg_t commit1_old_phy;
+    logic recover_valid;
+    logic [31:0] recover_map_valid;
+    logic [32*PHY_REG_WIDTH-1:0] recover_map_phy;
+    logic [PHY_REG_NUM-1:0] recover_live_phy;
     logic flush_to_commit;
     logic [4:0] debug_arch;
     phy_reg_t debug_rat_phy;
@@ -46,6 +55,7 @@ module tb_rename_shadow;
     phy_reg_t first_old;
     phy_reg_t second_new;
     phy_reg_t second_old;
+    phy_reg_t third_new;
     integer k;
 
     cpu_rename_state u_rename (
@@ -63,11 +73,20 @@ module tb_rename_shadow;
         .rename_fire_o(rename_fire),
         .alloc_valid_o(alloc_valid),
         .new_dst_phy_o(new_dst_phy),
-        .commit_valid_i(commit_valid),
-        .commit_rd_wen_i(commit_rd_wen),
-        .commit_arch_i(commit_arch),
-        .commit_new_phy_i(commit_new_phy),
-        .commit_old_phy_i(commit_old_phy),
+        .commit0_valid_i(commit0_valid),
+        .commit0_rd_wen_i(commit0_rd_wen),
+        .commit0_arch_i(commit0_arch),
+        .commit0_new_phy_i(commit0_new_phy),
+        .commit0_old_phy_i(commit0_old_phy),
+        .commit1_valid_i(commit1_valid),
+        .commit1_rd_wen_i(commit1_rd_wen),
+        .commit1_arch_i(commit1_arch),
+        .commit1_new_phy_i(commit1_new_phy),
+        .commit1_old_phy_i(commit1_old_phy),
+        .recover_valid_i(recover_valid),
+        .recover_map_valid_i(recover_map_valid),
+        .recover_map_phy_i(recover_map_phy),
+        .recover_live_phy_i(recover_live_phy),
         .flush_to_commit_i(flush_to_commit),
         .debug_arch_i(debug_arch),
         .debug_rat_phy_o(debug_rat_phy),
@@ -112,11 +131,20 @@ module tb_rename_shadow;
         begin
             rename_valid = 1'b0;
             rename_rd_wen = 1'b0;
-            commit_valid = 1'b0;
-            commit_rd_wen = 1'b0;
-            commit_arch = '0;
-            commit_new_phy = '0;
-            commit_old_phy = '0;
+            commit0_valid = 1'b0;
+            commit0_rd_wen = 1'b0;
+            commit0_arch = '0;
+            commit0_new_phy = '0;
+            commit0_old_phy = '0;
+            commit1_valid = 1'b0;
+            commit1_rd_wen = 1'b0;
+            commit1_arch = '0;
+            commit1_new_phy = '0;
+            commit1_old_phy = '0;
+            recover_valid = 1'b0;
+            recover_map_valid = '0;
+            recover_map_phy = '0;
+            recover_live_phy = '0;
             flush_to_commit = 1'b0;
             wb_valid = 1'b0;
             wb_phy = '0;
@@ -234,14 +262,14 @@ module tb_rename_shadow;
         rename_valid = 1'b0;
         rename_rd_wen = 1'b0;
 
-        commit_valid = 1'b1;
-        commit_rd_wen = 1'b1;
-        commit_arch = 5'd5;
-        commit_new_phy = first_new;
-        commit_old_phy = first_old;
+        commit0_valid = 1'b1;
+        commit0_rd_wen = 1'b1;
+        commit0_arch = 5'd5;
+        commit0_new_phy = first_new;
+        commit0_old_phy = first_old;
         tick();
-        commit_valid = 1'b0;
-        commit_rd_wen = 1'b0;
+        commit0_valid = 1'b0;
+        commit0_rd_wen = 1'b0;
         debug_arch = 5'd5;
         #1;
         check_condition(debug_rat_phy == second_new &&
@@ -283,11 +311,11 @@ module tb_rename_shadow;
 
         // Retirement can release and reallocate a stale physical destination
         // in the same cycle. p32 is the second x5 writer's stale destination.
-        commit_valid = 1'b1;
-        commit_rd_wen = 1'b1;
-        commit_arch = 5'd5;
-        commit_new_phy = second_new;
-        commit_old_phy = second_old;
+        commit0_valid = 1'b1;
+        commit0_rd_wen = 1'b1;
+        commit0_arch = 5'd5;
+        commit0_new_phy = second_new;
+        commit0_old_phy = second_old;
         dst_arch = 5'd6;
         rename_valid = 1'b1;
         rename_rd_wen = 1'b1;
@@ -299,8 +327,8 @@ module tb_rename_shadow;
                         new_dst_phy == second_old,
                         "same-cycle commit release was not reusable");
         tick();
-        commit_valid = 1'b0;
-        commit_rd_wen = 1'b0;
+        commit0_valid = 1'b0;
+        commit0_rd_wen = 1'b0;
         rename_valid = 1'b0;
         rename_rd_wen = 1'b0;
         wb_valid = 1'b0;
@@ -327,6 +355,95 @@ module tb_rename_shadow;
         check_condition(read1_ready && read1_value == 32'h3333_4444,
                         "recovery lost the committed PRF value");
         check_condition(ready_bitmap[0], "recovery damaged physical zero");
+
+        // Dual retirement applies lane0 then the younger lane1.  A same-x7
+        // WAW pair must commit lane1's mapping and release both stale physical
+        // destinations without losing a free-list entry.
+        begin_dest_rename(5'd7);
+        first_new = new_dst_phy;
+        first_old = old_dst_phy;
+        tick();
+        rename_valid = 1'b0;
+        rename_rd_wen = 1'b0;
+        begin_dest_rename(5'd7);
+        second_new = new_dst_phy;
+        second_old = old_dst_phy;
+        tick();
+        rename_valid = 1'b0;
+        rename_rd_wen = 1'b0;
+        check_condition(second_old == first_new,
+                        "dual-retire WAW setup lost the intermediate mapping");
+
+        commit0_valid = 1'b1;
+        commit0_rd_wen = 1'b1;
+        commit0_arch = 5'd7;
+        commit0_new_phy = first_new;
+        commit0_old_phy = first_old;
+        commit1_valid = 1'b1;
+        commit1_rd_wen = 1'b1;
+        commit1_arch = 5'd7;
+        commit1_new_phy = second_new;
+        commit1_old_phy = second_old;
+        tick();
+        commit0_valid = 1'b0;
+        commit0_rd_wen = 1'b0;
+        commit1_valid = 1'b0;
+        commit1_rd_wen = 1'b0;
+        debug_arch = 5'd7;
+        #1;
+        check_condition(debug_rat_phy == second_new &&
+                        debug_rrat_phy == second_new,
+                        "younger dual-retire mapping did not win");
+        check_condition(free_bitmap[first_old] && free_bitmap[first_new] &&
+                        free_count == 16,
+                        "dual retirement did not release both stale mappings");
+
+        // Selective branch recovery rebuilds the speculative RAT over RRAT.
+        // The first x8 destination is hidden by a younger surviving x8 writer,
+        // but remains non-free because an older surviving consumer may still
+        // reference it by physical identity.
+        begin_dest_rename(5'd8);
+        first_new = new_dst_phy;
+        tick();
+        rename_valid = 1'b0;
+        rename_rd_wen = 1'b0;
+        begin_dest_rename(5'd8);
+        second_new = new_dst_phy;
+        tick();
+        rename_valid = 1'b0;
+        rename_rd_wen = 1'b0;
+        begin_dest_rename(5'd9);
+        third_new = new_dst_phy;
+        tick();
+        rename_valid = 1'b0;
+        rename_rd_wen = 1'b0;
+        recover_map_valid = '0;
+        recover_map_phy = '0;
+        recover_live_phy = '0;
+        recover_map_valid[8] = 1'b1;
+        recover_map_valid[9] = 1'b1;
+        recover_map_phy[8*PHY_REG_WIDTH +: PHY_REG_WIDTH] = second_new;
+        recover_map_phy[9*PHY_REG_WIDTH +: PHY_REG_WIDTH] = third_new;
+        recover_live_phy[first_new] = 1'b1;
+        recover_live_phy[second_new] = 1'b1;
+        recover_live_phy[third_new] = 1'b1;
+        recover_valid = 1'b1;
+        #1;
+        check_condition(!rename_ready && !rename_fire,
+                        "rename was not paused during selective recovery");
+        tick();
+        recover_valid = 1'b0;
+        debug_arch = 5'd8;
+        #1;
+        check_condition(debug_rat_phy == second_new &&
+                        !free_bitmap[first_new] &&
+                        !free_bitmap[second_new] &&
+                        !free_bitmap[third_new] && free_count == 13,
+                        "selective recovery lost a surviving physical mapping");
+        debug_arch = 5'd9;
+        #1;
+        check_condition(debug_rat_phy == third_new,
+                        "selective recovery lost the second architectural mapping");
 
         $display("[RENAME-SHADOW-TEST] PASS");
         $finish;

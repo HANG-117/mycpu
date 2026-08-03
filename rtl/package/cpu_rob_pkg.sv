@@ -11,6 +11,7 @@ package cpu_rob_pkg;
     localparam int PHY_REG_WIDTH   = $clog2(PHY_REG_NUM);
 
     typedef logic [ROB_TAG_WIDTH-1:0] rob_tag_t;
+    typedef logic [PHY_REG_WIDTH-1:0] phy_reg_t;
 
     typedef struct packed {
         logic                       valid;

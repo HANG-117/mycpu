@@ -1523,3 +1523,28 @@ MMIO和精确退休正确。
 - 100k-cycle v2探针也无mismatch；可执行文件删除后按新make路径重新链接，再跑
   pipeline差分PASS，证明不是依赖残留可执行文件；
 - 存档标签：`checkpoint-02b-spike-gates`。下一步才允许接通活动rename。
+
+## 2026-08-03：乱序单发射 checkpoint 03A——选择性 rename 恢复接口
+
+### 修改
+
+- `cpu_rename_state`由单退休口扩为年龄有序双退休口；同拍WAW由年轻lane1更新
+  RRAT，两条old physical均释放，并继续支持同拍释放再分配；
+- ROB在接受分支恢复时按head→recovery tag扫描存活窗口，导出每个架构寄存器
+  最年轻存活映射和全部存活new physical集合；被更年轻WAW隐藏但仍可能被老
+  consumer引用的physical不会误入free-list；
+- ROB导出accepted completion对应的new physical；`cpu_retire_ctrl`再导出物理
+  写回、双退休new/old physical和恢复扫描结果，`myCPU`只接到观察信号；
+- 本阶段仍未例化活动RAT/PRF，寄存器读来自架构GPR，ROB allocation的physical
+  字段仍为零，CPU行为没有切换。
+
+### 临界验证
+
+- `make test_rename_shadow test_rob`：PASS，覆盖双退休WAW、选择恢复期间暂停rename、
+  隐藏physical保活、杀死年轻映射和accepted completion physical identity；
+- `make test_retire_protocol test_rob test_rename_shadow`：三项PASS；统一runner执行
+  `rob,rename_shadow`为2/2 PASS；
+- 全核Verilator `-Wall --lint-only`退出码0，没有新增宽度/索引错误；保留项目既有
+  timescale、unused、reset和空pin类告警；`git diff --check`退出码0；
+- 因活动数据路未变，本阶段不重跑full、固定性能或v2，不沿用02B结果冒充本轮
+  证据。存档标签：`checkpoint-03a-rename-recovery`。

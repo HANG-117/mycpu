@@ -75,6 +75,10 @@ module tb_rob;
     logic tag_live_query_valid;
     rob_tag_t tag_live_query;
     logic tag_live_query_live;
+    logic [31:0] recover_map_valid;
+    logic [32*PHY_REG_WIDTH-1:0] recover_map_phy;
+    logic [PHY_REG_NUM-1:0] recover_live_phy;
+    phy_reg_t complete0_phy;
     logic [1:0] retire_accept;
     rob_retire_bundle_t retire;
     retire_bundle_t retire_arch;
@@ -150,6 +154,10 @@ module tb_rob;
         .tag_live_query_valid_i(tag_live_query_valid),
         .tag_live_query_i(tag_live_query),
         .tag_live_query_o(tag_live_query_live),
+        .recover_map_valid_o(recover_map_valid),
+        .recover_map_phy_o(recover_map_phy),
+        .recover_live_phy_o(recover_live_phy),
+        .complete0_phy_o(complete0_phy),
         .retire_accept_o(retire_accept),
         .retire_o(retire),
         .retire_bundle_o(retire_arch),
@@ -518,6 +526,78 @@ module tb_rob;
         );
         complete_one(tag_e, 32'heeee_0015, 1'b0, 1'b1);
         expect_retire_one(32'h8000_0110, 32'heeee_0015, 1'b0);
+
+        // The rename recovery scan must preserve every surviving physical
+        // destination, including p32 hidden by a younger surviving x5 WAW.
+        // It must expose only the youngest surviving mapping per architectural
+        // register and exclude the x5 writer younger than the recovery tag.
+        reset_dut();
+        retire_capacity = 2'd0;
+        @(negedge clk);
+        alloc = '0;
+        alloc.lane0.valid = 1'b1;
+        alloc.lane0.pc = 32'h8000_0180;
+        alloc.lane0.rd_wen = 1'b1;
+        alloc.lane0.rd = 5'd5;
+        alloc.lane0.new_phy_rd = phy_reg_t'(32);
+        alloc.lane0.old_phy_rd = phy_reg_t'(5);
+        alloc.lane1.valid = 1'b1;
+        alloc.lane1.pc = 32'h8000_0184;
+        alloc.lane1.rd_wen = 1'b1;
+        alloc.lane1.rd = 5'd5;
+        alloc.lane1.new_phy_rd = phy_reg_t'(33);
+        alloc.lane1.old_phy_rd = phy_reg_t'(32);
+        #1;
+        tag_a = alloc_tag0;
+        tag_b = alloc_tag1;
+        @(posedge clk);
+        #1;
+        @(negedge clk);
+        alloc = '0;
+        alloc.lane0.valid = 1'b1;
+        alloc.lane0.pc = 32'h8000_0188;
+        alloc.lane0.rd_wen = 1'b1;
+        alloc.lane0.rd = 5'd6;
+        alloc.lane0.new_phy_rd = phy_reg_t'(34);
+        alloc.lane0.old_phy_rd = phy_reg_t'(6);
+        alloc.lane1.valid = 1'b1;
+        alloc.lane1.pc = 32'h8000_018c;
+        alloc.lane1.rd_wen = 1'b1;
+        alloc.lane1.rd = 5'd5;
+        alloc.lane1.new_phy_rd = phy_reg_t'(35);
+        alloc.lane1.old_phy_rd = phy_reg_t'(33);
+        #1;
+        tag_c = alloc_tag0;
+        tag_d = alloc_tag1;
+        @(posedge clk);
+        #1;
+        alloc = '0;
+        @(negedge clk);
+        recover_valid = 1'b1;
+        recover_tag = tag_c;
+        complete = '0;
+        complete.lane0.valid = 1'b1;
+        complete.lane0.tag = tag_a;
+        complete.lane0.rd_wdata = 32'h1234_5678;
+        #1;
+        if (!recover_accept || !complete_accept[0] ||
+            complete0_phy != phy_reg_t'(32))
+            $fatal(1, "ROB did not expose the accepted completion physical destination");
+        if (!recover_map_valid[5] || !recover_map_valid[6] ||
+            recover_map_phy[5*PHY_REG_WIDTH +: PHY_REG_WIDTH] != phy_reg_t'(33) ||
+            recover_map_phy[6*PHY_REG_WIDTH +: PHY_REG_WIDTH] != phy_reg_t'(34))
+            $fatal(1, "ROB recovery scan returned the wrong youngest mappings");
+        if (!recover_live_phy[32] || !recover_live_phy[33] ||
+            !recover_live_phy[34] || recover_live_phy[35] ||
+            recover_live_phy[0])
+            $fatal(1, "ROB recovery scan returned the wrong live physical set");
+        @(posedge clk);
+        #1;
+        recover_valid = 1'b0;
+        recover_tag = '0;
+        complete = '0;
+        if (entry_count != 3)
+            $fatal(1, "ROB recovery scan test kept the wrong entry count");
 
         // A younger exception may retire after one older normal instruction,
         // then all entries younger than the exception are discarded.

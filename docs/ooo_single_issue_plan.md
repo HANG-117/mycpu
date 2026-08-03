@@ -149,3 +149,12 @@
   从RAT映射并由PRF/完成旁路提供，retirement更新RRAT并释放旧physical；先保持
   顺序dispatch和现有direct path。该步骤通过定向、81项full、五项和v2后才建立
   下一个绿色checkpoint，再扩展为多项oldest-ready IQ。
+
+## checkpoint 03A后状态
+
+- 活动切换前的分支恢复边界已具备：ROB按年龄扫描到recovery tag，分别导出最终
+  arch映射和全部存活physical writer；rename恢复拍暂停分配；
+- rename已支持双退休，保证lane1年轻WAW覆盖RRAT并释放两条stale physical；
+- accepted completion physical、双退休new/old physical及恢复结果已穿过
+  `cpu_retire_ctrl`到`myCPU`观察线，但活动ROB allocation仍填零physical，RAT/PRF
+  仍未例化。下一步03B才把这些接口变成真实数据路并执行完整Spike A/B。

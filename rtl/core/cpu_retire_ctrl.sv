@@ -81,6 +81,25 @@ module cpu_retire_ctrl (
     input  cpu_rob_pkg::rob_tag_t           tag_live_query_i,
     output logic                            tag_live_query_o,
 
+    // Physical-register handoff.  These signals are exported before the
+    // architectural read path is switched so the ROB/rename boundary can be
+    // verified independently from the active datapath change.
+    output logic                            phy_wb_valid_o,
+    output cpu_rob_pkg::phy_reg_t           phy_wb_rd_o,
+    output logic [31:0]                     phy_wb_value_o,
+    output logic                            rename_commit0_valid_o,
+    output logic [4:0]                      rename_commit0_arch_o,
+    output cpu_rob_pkg::phy_reg_t           rename_commit0_new_phy_o,
+    output cpu_rob_pkg::phy_reg_t           rename_commit0_old_phy_o,
+    output logic                            rename_commit1_valid_o,
+    output logic [4:0]                      rename_commit1_arch_o,
+    output cpu_rob_pkg::phy_reg_t           rename_commit1_new_phy_o,
+    output cpu_rob_pkg::phy_reg_t           rename_commit1_old_phy_o,
+    output logic                            rename_recover_valid_o,
+    output logic [31:0]                     rename_recover_map_valid_o,
+    output logic [32*cpu_rob_pkg::PHY_REG_WIDTH-1:0] rename_recover_map_phy_o,
+    output logic [cpu_rob_pkg::PHY_REG_NUM-1:0] rename_recover_live_phy_o,
+
     output logic                            gpr_commit0_wen_o,
     output logic [4:0]                      gpr_commit0_rd_o,
     output logic [31:0]                     gpr_commit0_wdata_o,
@@ -277,6 +296,10 @@ module cpu_retire_ctrl (
         .tag_live_query_valid_i (tag_live_query_valid_i),
         .tag_live_query_i       (tag_live_query_i),
         .tag_live_query_o       (tag_live_query_o),
+        .recover_map_valid_o    (rename_recover_map_valid_o),
+        .recover_map_phy_o      (rename_recover_map_phy_o),
+        .recover_live_phy_o     (rename_recover_live_phy_o),
+        .complete0_phy_o        (phy_wb_rd_o),
         .retire_accept_o        (rob_retire_accept),
         .retire_o               (rob_retire),
         .retire_bundle_o        (rob_retire_arch),
@@ -294,6 +317,21 @@ module cpu_retire_ctrl (
                                  rob_retire.lane1.rd_wen;
     assign gpr_commit1_rd_o    = rob_retire.lane1.rd;
     assign gpr_commit1_wdata_o = rob_retire.lane1.rd_wdata;
+
+    assign phy_wb_valid_o = rob_complete_accept[0] && wb_rd_wen_i &&
+                            !wb_ctrl_i.exc_valid;
+    assign phy_wb_value_o = wb_rd_wdata_i;
+    assign rename_commit0_valid_o = rob_retire_accept[0] &&
+                                    rob_retire.lane0.rd_wen;
+    assign rename_commit0_arch_o = rob_retire.lane0.rd;
+    assign rename_commit0_new_phy_o = rob_retire.lane0.new_phy_rd;
+    assign rename_commit0_old_phy_o = rob_retire.lane0.old_phy_rd;
+    assign rename_commit1_valid_o = rob_retire_accept[1] &&
+                                    rob_retire.lane1.rd_wen;
+    assign rename_commit1_arch_o = rob_retire.lane1.rd;
+    assign rename_commit1_new_phy_o = rob_retire.lane1.new_phy_rd;
+    assign rename_commit1_old_phy_o = rob_retire.lane1.old_phy_rd;
+    assign rename_recover_valid_o = rob_recover_accept;
 
     // An interrupt is taken after exactly one accepted instruction so the
     // boundary PC is unambiguous.  CSR lane0 serialization is enforced inside

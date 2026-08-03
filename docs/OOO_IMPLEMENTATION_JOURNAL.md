@@ -215,3 +215,52 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
 - 下一步是让ROB、RAT/RRAT和PRF真正携带new/old physical tag，保持单dispatch、
   单issue与精确head retirement。任何活动接线失败都回到本checkpoint分析，不把
   未通过full/v2的中间状态标成绿色存档。
+
+## 2026-08-03：步骤 3A——双退休与选择性 rename 恢复接口
+
+### 接线前审计
+
+- 活动流水每拍只dispatch/issue一条，但ROB可以同拍退休两条；原shadow rename
+  只有一个commit口，直接接入会漏掉lane1的RRAT更新和old physical释放；
+- 分支误预测只杀恢复tag之后的年轻项。若直接`RAT=RRAT`，会丢掉所有更老未退休
+  writer；若free-list只保留最终RAT映射，又会释放被存活WAW覆盖但仍可能被更老
+  consumer引用的中间physical；
+- WB只有一个执行completion口，但必须在ROB通过exact-generation tag接受后才
+  写PRF；否则迟到的被杀结果可能污染已回收physical。
+
+### 修改
+
+- `cpu_rob_pkg`增加统一`phy_reg_t`；
+- `cpu_rename_state`改为年龄有序双commit口：lane0先更新、年轻lane1后更新；两条
+  stale physical进入release mask，allocation可同拍复用并最终清除选中项；
+- rename增加选择恢复输入：32位arch-valid、32×6位arch→physical映射和48位
+  surviving-physical位图。恢复以更新后的RRAT为底，覆盖存活映射并保留全部存活
+  physical，恢复拍`rename_ready=0`；terminal全量恢复仍具有最终优先级；
+- ROB在accepted recovery拍从head到recovery tag按年龄扫描；同arch后遇到的年轻
+  writer覆盖map，但每个writer的new physical都进入live位图；同时导出accepted
+  lane0 completion对应的ROB new physical；
+- `cpu_retire_ctrl`导出physical WB、两条退休new/old physical和恢复扫描；`myCPU`
+  只连接到未消费观察线。本阶段不例化rename/PRF，不改变活动数据路。
+
+### 临界验证和结果
+
+- 首次命令因沙箱不能重写MSYS `/tmp`而失败，没有进入RTL；在明确授权的同一
+  构建目录重跑后，`test_rename_shadow`和`test_rob`均PASS；
+- rename定向新增：同拍x7 WAW双退休由lane1映射获胜、两条old physical释放；
+  synthetic selective recovery保留被x8年轻映射隐藏的旧physical，并暂停rename；
+- ROB定向新增：p32→p33的存活x5 WAW、存活x6→p34、被杀年轻x5→p35；恢复输出
+  x5→p33/x6→p34，live={p32,p33,p34}且不含p35，并把accepted completion tag
+  正确映射到p32；
+- `test_retire_protocol test_rob test_rename_shadow`三项PASS；统一runner的
+  `rob,rename_shadow`为2/2 PASS；全核`-Wall --lint-only`退出码0，没有新增宽度/
+  part-select/index错误，只有既有告警；`git diff --check`退出码0；
+- 活动RTL行为未切换，因此没有重跑full、固定五项或v2，也不把02B结果记录成
+  本轮结果。
+
+### 存档与下一门禁
+
+- 计划标签：`checkpoint-03a-rename-recovery`；实际提交号以
+  `git rev-list -n 1 checkpoint-03a-rename-recovery`为准；
+- 03B将真正例化RAT/RRAT/free-list/PRF，ROB allocation填入new/old physical，
+  PRF只接受ROB认可的completion，ID源值切到physical映射；保持单dispatch、当前
+  blocked-slot和架构GPR退休镜像，随后执行模块、full、固定五项与v2硬门禁。

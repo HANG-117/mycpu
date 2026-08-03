@@ -502,3 +502,19 @@
 - 证据：可执行文件移走后能够从生成模型重新链接；full 81/81、性能5/5、v2
   全量Spike差分PASS。由此解除ADR-028的工具门禁，但shadow RAT/PRF仍未接入，
   下一步必须单独证明活动重命名正确性。
+
+## ADR-030：分支恢复扫描必须保留全部存活物理目的
+
+- 状态：恢复接口已实现并定向验证，活动RAT/PRF尚未切换。
+- 问题：误预测时直接令RAT=RRAT会丢掉比分支更老但未退休的writer；只保存每个
+  架构寄存器的最终存活映射又会错误释放被后续WAW覆盖的physical，而更老的存活
+  consumer仍可能引用该physical。
+- 决策：16项ROB在接受恢复的组合拍按年龄从head扫描到recovery tag（含恢复项），
+  同时输出两类信息：每个arch的最年轻存活new physical用于重建RAT，以及所有
+  存活writer的new physical位图用于重建free-list。恢复拍暂停rename。terminal
+  trap/MRET/IRQ仍用RRAT全量恢复；普通分支不做错误的全量回滚。
+- 双退休：rename按lane0后lane1应用RRAT更新，lane1为年轻项；两条old physical
+  都释放，allocation最后清除其同拍复用项。
+- 证据：rename/ROB/retire定向PASS，统一runner 2/2和全核lint PASS；测试包含
+  x5的p32→p33存活WAW、p35年轻杀死和completion tag→p32 identity。03A不改变
+  活动GPR/ROB physical字段，完整Spike门禁留给03B活动切换。

@@ -92,6 +92,14 @@ module rob (
     input  logic                              tag_live_query_valid_i,
     input  cpu_rob_pkg::rob_tag_t             tag_live_query_i,
     output logic                              tag_live_query_o,
+    // Rename recovery scan.  On an accepted branch recovery, map_valid/map_phy
+    // describe the youngest surviving writer of each architectural register;
+    // live_phy marks every surviving physical destination, including mappings
+    // hidden by a younger WAW but still referenced by older consumers.
+    output logic [31:0]                       recover_map_valid_o,
+    output logic [32*cpu_rob_pkg::PHY_REG_WIDTH-1:0] recover_map_phy_o,
+    output logic [cpu_rob_pkg::PHY_REG_NUM-1:0] recover_live_phy_o,
+    output cpu_rob_pkg::phy_reg_t             complete0_phy_o,
     output logic [1:0]                        retire_accept_o,
     output cpu_rob_pkg::rob_retire_bundle_t   retire_o,
     output cpu_retire_pkg::retire_bundle_t    retire_bundle_o,
@@ -650,6 +658,38 @@ module rob (
         if (tag_live_query_o && recover_accept_o &&
             (tag_live_query_distance_d > recover_distance_d))
             tag_live_query_o = 1'b0;
+
+        recover_map_valid_o = '0;
+        recover_map_phy_o = '0;
+        recover_live_phy_o = '0;
+        if (recover_accept_o) begin
+            for (int recover_age = 0;
+                 recover_age < ROB_ENTRY_NUM;
+                 recover_age = recover_age + 1) begin
+                if ((recover_age <= int'(recover_distance_d)) &&
+                    entries_q[head_index_q + ROB_INDEX_WIDTH'(recover_age)].valid &&
+                    entries_q[head_index_q + ROB_INDEX_WIDTH'(recover_age)].rd_wen) begin
+                    recover_map_valid_o[
+                        entries_q[head_index_q + ROB_INDEX_WIDTH'(recover_age)].rd
+                    ] = 1'b1;
+                    recover_map_phy_o[
+                        entries_q[head_index_q + ROB_INDEX_WIDTH'(recover_age)].rd *
+                            PHY_REG_WIDTH +: PHY_REG_WIDTH
+                    ] = entries_q[
+                        head_index_q + ROB_INDEX_WIDTH'(recover_age)
+                    ].new_phy_rd;
+                    recover_live_phy_o[
+                        entries_q[head_index_q + ROB_INDEX_WIDTH'(recover_age)].new_phy_rd
+                    ] = 1'b1;
+                end
+            end
+        end
+
+        complete0_phy_o = '0;
+        if (complete_accept_o[0])
+            complete0_phy_o = entries_q[
+                complete_i.lane0.tag[ROB_INDEX_WIDTH-1:0]
+            ].new_phy_rd;
 
         // Flush/terminal retirement discards the live window.  Recovery may
         // still accept completions for the recovery instruction or older

@@ -298,6 +298,21 @@ module myCPU(
     logic [4:0]  gpr_irq_bridge_rd;
     logic [31:0] gpr_irq_bridge_wdata;
     logic [1:0]  rob_retire_count;
+    logic        phy_wb_valid;
+    phy_reg_t    phy_wb_rd;
+    logic [31:0] phy_wb_value;
+    logic        rename_commit0_valid;
+    logic [4:0]  rename_commit0_arch;
+    phy_reg_t    rename_commit0_new_phy;
+    phy_reg_t    rename_commit0_old_phy;
+    logic        rename_commit1_valid;
+    logic [4:0]  rename_commit1_arch;
+    phy_reg_t    rename_commit1_new_phy;
+    phy_reg_t    rename_commit1_old_phy;
+    logic        rename_recover_valid;
+    logic [31:0] rename_recover_map_valid;
+    logic [32*PHY_REG_WIDTH-1:0] rename_recover_map_phy;
+    logic [PHY_REG_NUM-1:0] rename_recover_live_phy;
 
     retire_bundle_t retire_bundle;
 
@@ -486,6 +501,21 @@ module myCPU(
         .tag_live_query_valid_i (pending_load_tag_query_valid),
         .tag_live_query_i       (pending_load_tag_query),
         .tag_live_query_o       (pending_load_tag_live),
+        .phy_wb_valid_o          (phy_wb_valid),
+        .phy_wb_rd_o             (phy_wb_rd),
+        .phy_wb_value_o          (phy_wb_value),
+        .rename_commit0_valid_o  (rename_commit0_valid),
+        .rename_commit0_arch_o   (rename_commit0_arch),
+        .rename_commit0_new_phy_o(rename_commit0_new_phy),
+        .rename_commit0_old_phy_o(rename_commit0_old_phy),
+        .rename_commit1_valid_o  (rename_commit1_valid),
+        .rename_commit1_arch_o   (rename_commit1_arch),
+        .rename_commit1_new_phy_o(rename_commit1_new_phy),
+        .rename_commit1_old_phy_o(rename_commit1_old_phy),
+        .rename_recover_valid_o  (rename_recover_valid),
+        .rename_recover_map_valid_o(rename_recover_map_valid),
+        .rename_recover_map_phy_o(rename_recover_map_phy),
+        .rename_recover_live_phy_o(rename_recover_live_phy),
         .store_commit_valid_o   (store_commit_valid),
         .store_commit_tag_o     (store_commit_tag),
         .store_commit_addr_o    (store_commit_addr),
