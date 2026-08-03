@@ -334,3 +334,6 @@ Fmax 与验证复杂度可接受。
     472694835/380344568/0.804630与02B逐项相同。该结果证明切换性能中性，不是
     乱序收益；下一阶段以深度4参数化oldest-ready IQ替换单项blocked槽，先完成
     physical-source wakeup、flush和单端口选择，再用相同门禁评估实际IPC变化。
+11. checkpoint 04A已完成未接线深度4 IQ和physical token字段：模块定向、相邻
+    4/4、全核lint及pipeline烟测通过。首轮宽度告警已清零；活动cycles仍为2278，
+    因此没有性能结论。04B接线继续限制年轻越过为simple-ALU，LSQ之前不放宽load。

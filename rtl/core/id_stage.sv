@@ -2,6 +2,9 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  if_id_data_t data_i,
     input  logic [31:0] reg_rdata1_i,
     input  logic [31:0] reg_rdata2_i,
+    input  cpu_rob_pkg::phy_reg_t rs1_phy_i,
+    input  cpu_rob_pkg::phy_reg_t rs2_phy_i,
+    input  cpu_rob_pkg::phy_reg_t dst_phy_i,
     input  logic        rs1_producer_valid_i,
     input  cpu_rob_pkg::rob_tag_t rs1_producer_tag_i,
     input  logic        rs1_value_ready_i,
@@ -219,6 +222,9 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign id_data_o.rs1           = data_i.instr[19:15];
     assign id_data_o.rs2           = data_i.instr[24:20];
     assign id_data_o.rd            = data_i.instr[11:7];
+    assign id_data_o.rs1_phy       = rs1_phy_i;
+    assign id_data_o.rs2_phy       = rs2_phy_i;
+    assign id_data_o.dst_phy       = dst_phy_i;
 
     assign id_data_o.csr_addr      = data_i.instr[31:20];
     assign id_data_o.csr_zimm      = data_i.instr[19:15];

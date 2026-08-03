@@ -35,6 +35,11 @@ package cpu_id_pkg;
         logic [4:0]  rs1;
         logic [4:0]  rs2;
         logic [4:0]  rd;
+        // Physical identities are carried with the token so a multi-entry
+        // issue queue can wake operands without architectural WAW ambiguity.
+        cpu_rob_pkg::phy_reg_t rs1_phy;
+        cpu_rob_pkg::phy_reg_t rs2_phy;
+        cpu_rob_pkg::phy_reg_t dst_phy;
         logic [31:0] rs1_val;
         logic [31:0] rs2_val;
         // Stage-0 dependency token.  When valid, the operand belongs to the

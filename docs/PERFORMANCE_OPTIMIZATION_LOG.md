@@ -608,3 +608,10 @@ cycle 472694819首次进入最终自旋并稳定16拍。因此本阶段结论是
 正确且性能中性”，不是IPC优化。全核lint只提供静态正确性证据，未运行Yosys或
 Vivado，PRF读端、free-list priority select和ROB恢复扫描的Fmax/面积影响仍未知；
 按用户决定，集中PPA优化继续留到IQ/LSQ功能稳定以后。
+
+## 2026-08-03：独立IQ checkpoint 04A（非性能修改）
+
+- 深度4 IQ尚未由`myCPU`例化；只增加physical token字段和模块/回归入口；
+- 整机重建后的pipeline仍为2278 cycles / 1795 commits / IPC 0.787972，与03B一致；
+- 没有运行固定五项、full、v2或PPA，不声明IQ带来IPC/Fmax/面积变化；04B活动接线
+  必须重新执行五项和完整Spike门禁，失败实验不得引用本节中性烟测作为通过证据。

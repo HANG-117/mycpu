@@ -488,3 +488,8 @@ make prune_dataset_reports DATASET_REPORT_KEEP=1
 - Spike checker仍以退休PC/instruction/GPR为主，PRF内部状态由RTL断言和定向测试
   覆盖，不等价于独立参考模型逐physical比较。IQ接入时必须新增oldest-ready、
   physical wakeup、flush和端口兼容定向，不能只沿用本阶段测试。
+
+checkpoint 04A已新增`issue_queue` suite，覆盖受限oldest-ready、禁止年轻load
+越过、精确physical双源唤醒、错误tag不得唤醒、WB+enqueue同拍、满队列交换、
+压紧和flush。首轮PASS但有新宽度告警，修复后独立测试无新增告警；相邻runner
+4/4、全核lint和pipeline烟测PASS。IQ尚未活动，因此本阶段未执行full/v2。

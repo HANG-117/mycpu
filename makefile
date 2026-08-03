@@ -151,7 +151,7 @@ endif
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_blocked_issue test_rename_shadow test_dcache ooo_smoke \
+        test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_blocked_issue test_issue_queue test_rename_shadow test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -223,6 +223,15 @@ test_blocked_issue:
 		$(RTL_DIR)/core/cpu_blocked_issue_slot.sv \
 		tests/tb_blocked_issue_slot.sv
 	/tmp/mycpu_blocked_issue_obj/Vtb_blocked_issue_slot
+
+test_issue_queue:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_issue_queue --Mdir /tmp/mycpu_issue_queue_obj \
+		$(RTL_DIR)/package/cpu_rob_pkg.sv \
+		$(RTL_DIR)/package/cpu_id_pkg.sv \
+		$(RTL_DIR)/core/cpu_issue_queue.sv \
+		tests/tb_issue_queue.sv
+	/tmp/mycpu_issue_queue_obj/Vtb_issue_queue
 
 test_rename_shadow:
 	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \

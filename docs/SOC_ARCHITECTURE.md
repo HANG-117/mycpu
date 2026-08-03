@@ -458,3 +458,7 @@ branch recovery -> ROB存活扫描 -> RAT/free-list选择恢复
 rename/dispatch/issue每拍仍最多一条；只有原有单项blocked token允许有限越过，没有
 多项oldest-ready IQ，也没有独立LSQ或通用完成仲裁。MMIO、CSR、store、异常和中断
 仍只从accepted ROB head产生精确架构副作用。
+
+checkpoint 04A新增未由`myCPU`例化的深度4`cpu_issue_queue`，并让流水token携带
+physical rs1/rs2/dst。活动调度拓扑仍是上一节的direct path加单项blocked槽；
+新IQ只有在04B接线并通过完整门禁后才能写入活动架构图。

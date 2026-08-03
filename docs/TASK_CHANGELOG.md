@@ -1582,3 +1582,17 @@ MMIO和精确退休正确。
   IPC 0.804630，cycle 472694819首次进入最终自旋并稳定16拍；
 - 计划存档标签：`checkpoint-03b-active-rename`。下一阶段才把单项blocked槽替换为
   参数化oldest-ready IQ，并把操作数唤醒身份全面收敛到physical tag。
+
+## 2026-08-03：乱序单发射 checkpoint 04A——独立深度4 IQ门禁
+
+- `id_ex_data_t`增加随token传播的physical rs1/rs2/dst；活动路径只填充字段，
+  尚不消费，不改变现有`id_ex_reg + blocked slot`调度；
+- 新增参数化`cpu_issue_queue`：紧凑年龄队列、单enqueue/单select、oldest-ready、
+  accepted physical WB双源唤醒、同拍WB+enqueue、任意选择后压紧、满队列同拍
+  dequeue+enqueue和flush；LSQ接入前，队头阻塞时只允许年轻simple-ALU越过；
+- 新增`test_issue_queue`并接入smoke/full。首轮功能PASS但产生count/index宽度告警；
+  显式区分occupancy与array index后复测PASS且不再新增告警；
+- IQ/blocked/rename/ROB统一runner 4/4 PASS；53模块全核lint退出码0；整机重建和
+  pipeline烟测PASS且保持2278 cycles / 1795 commits / IPC 0.787972；
+- 本阶段没有把IQ接活动流水，不重跑full/五项/v2，不沿用03B结果冒充本轮证据。
+  计划标签：`checkpoint-04a-issue-queue-gate`。

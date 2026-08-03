@@ -34,6 +34,7 @@
       "dual_fetch",
       "pair_decode",
       "blocked_issue",
+      "issue_queue",
       "rename_shadow",
       "dcache",
       "pipeline"
@@ -47,6 +48,7 @@
       "dual_fetch",
       "pair_decode",
       "blocked_issue",
+      "issue_queue",
       "rename_shadow",
       "dcache",
       "c_tests",
@@ -190,6 +192,13 @@
       "enabled": true,
       "kind": "command",
       "command": ["make", "test_blocked_issue"],
+      "timeout_seconds": 120,
+      "verdict": "exit_zero"
+    },
+    "issue_queue": {
+      "enabled": true,
+      "kind": "command",
+      "command": ["make", "test_issue_queue"],
       "timeout_seconds": 120,
       "verdict": "exit_zero"
     },

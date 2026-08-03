@@ -171,3 +171,11 @@
 - 下一步骤是参数化深度4 IQ：dispatch保存physical src/dst和ready，按ROB年龄
   选择最老ready且端口兼容的一项，每拍最多单发；所有WB/flush/wakeup必须按
   physical/ROB generation身份，不再扩大架构rd旁路。IQ绿色后再建设最小LSQ。
+
+## checkpoint 04A后状态
+
+- 深度4紧凑IQ、physical双源唤醒、受限oldest-ready和完整同拍/flush定向已完成；
+- `id_ex_data_t`已携带physical rs1/rs2/dst，但活动`myCPU`仍未例化IQ，仍使用
+  `id_ex_reg + cpu_blocked_issue_slot`；
+- 下一步04B移除活动单项槽并将dispatch送入IQ，EX1只从IQ单选择口取token。
+  内存/控制/MDU/CSR仅在队头发射；只有年轻simple-ALU可以越过阻塞队头。

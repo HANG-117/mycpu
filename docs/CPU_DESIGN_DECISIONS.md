@@ -534,3 +534,17 @@
 - 证据：模块定向、CSR、相同78项full测试、五项性能和官方v2全量均PASS；性能与
   02B逐项一致。由此允许进入深度4、oldest-ready、单选择口IQ阶段，但不宣称当前
   已有通用IQ、LSQ或完整乱序单发射。
+
+## ADR-032：LSQ之前的IQ只允许年轻simple-ALU越过
+
+- 状态：模块已实现并定向验证，活动接线待04B；
+- 决策：深度4紧凑队列按年龄选择。队头ready时可发任何类；队头阻塞时，只把
+  无load/store/control/MDU/CSR/system/exception副作用的年轻整数token纳入候选，
+  并选择其中最老ready项；
+- 原因：当前store虽在ROB head产生副作用、load也有older-store查询，但尚无独立
+  LSQ、load replay和端口仲裁。先扩大整数等待窗口可隔离IQ正确性，避免用未完成
+  内存顺序机制冒充通用oldest-ready；
+- 唤醒身份：队列只接受ROB认可的physical WB；architectural rd和单项blocked槽的
+  ROB producer tag不得成为多项IQ唤醒键；
+- 证据：`test_issue_queue`覆盖精确/错误physical、双源、同拍事件、满队列、压紧、
+  受限越过和flush；相邻4/4、全核lint、pipeline中性。04A不改变活动调度。

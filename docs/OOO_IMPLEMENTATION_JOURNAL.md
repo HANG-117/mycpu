@@ -308,3 +308,24 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
 - 本阶段已是活动rename，但仍没有多项IQ或独立LSQ。下一步新增参数化深度4 IQ，
   将physical src/dst、ready、ROB年龄、flush和WB wakeup作为第一批独立定向门禁，
   保持每拍单选择/单发射；IQ未通过full/性能/v2前不进入LSQ。
+
+## 2026-08-03：步骤 4A——深度4 IQ独立门禁
+
+### 修改与边界
+
+- token增加physical rs1/rs2/dst；新增紧凑深度4 IQ，支持单enqueue/单issue、
+  accepted physical WB双源唤醒、同拍enqueue折叠唤醒、任意选择压紧、满队列交换；
+- selection为受限oldest-ready：队头ready可发任意类，队头阻塞只允许年轻
+  simple-ALU越过；flush清空全部队列；
+- IQ未在`myCPU`例化，活动调度和03B完全相同。
+
+### 临界验证
+
+- 第一轮`test_issue_queue`功能PASS，但occupancy直接索引数组产生9条width告警；
+  用显式COUNT/INDEX转换修复后再次PASS且无新增告警；
+- 定向覆盖错误physical不唤醒、双源独立唤醒、WB+enqueue同拍、满队列同拍交换、
+  oldest-ready、禁止年轻load越过、选择后年龄压紧和flush；
+- 统一runner执行`issue_queue,blocked_issue,rename_shadow,rob`为4/4 PASS；53模块
+  全核lint退出码0；整机重建后pipeline保持2278/1795/0.787972；
+- 未执行full、固定五项或v2。计划标签：`checkpoint-04a-issue-queue-gate`；04B才
+  替换活动`id_ex_reg/blocked slot`路径并触发完整门禁。

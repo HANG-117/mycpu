@@ -33,11 +33,12 @@ regression/
 ## 推荐入口
 
 ```bash
-make ooo_smoke       # 配置、退休协议、ROB、寄存器堆、blocked issue、pipeline
+make ooo_smoke       # 配置、退休协议、ROB、rename、IQ、DCache、pipeline
 make test_dual_fetch # 双槽顺序、跳转杀伤、队列容量和L1修正
 make test_pair_decode # lane1译码、同包RAW/WAW/控制/串行化分类
 make test_blocked_issue # blocked token的精确tag唤醒、consume和flush
-make test_rename_shadow # 未接线RAT/RRAT/free-list/PRF守恒与恢复
+make test_issue_queue # 深度4、physical wakeup、受限oldest-ready、flush
+make test_rename_shadow # RAT/RRAT/free-list/PRF守恒与恢复
 make run_all         # 17 个有源码 C 测试 + 40 个 RV32UI
 make run_rv32ui      # 强制 40 项覆盖门禁
 make run_csr         # 11 个 CSR/trap/interrupt 签名测试
@@ -48,10 +49,11 @@ make regression      # 上述模块/功能/CSR 的 full profile
 仿真统一输出 `[FETCH-STATS]` 与 `[PAIR-DECODE-STATS]`，`cases.csv` 与性能
 CSV 保存 fetch groups、有效slot1、队列反压、L1 correction以及同包RAW/WAW、
 控制、串行化和保守双ALU候选。它们用于覆盖率/性能归因，不参与PASS/FAIL。
-最近一次已执行的full profile为79/79。manifest新增`blocked_issue`和
-`rename_shadow`后预期用例数为81，但本轮完整full因本机Spike构建依赖缺失尚未
-执行，不能写成81/81；两个新增suite的自定义runner已实际执行为2/2 PASS。新增的
-DCache/MEM门禁覆盖ROB-head store sink、连续store tag、异常store和跨store
+checkpoint 03B已恢复官方Spike并执行相同78个实际full测试，全部PASS；显式
+`MYCPU_SIM`时跳过冗余默认simulator构建，因此报告加2个prepare共80条PASS记录。
+checkpoint 04A新增`issue_queue` suite并接入smoke/full；IQ、blocked、rename、ROB
+自定义runner 4/4 PASS，但IQ尚未接活动流水，因此没有沿用full/v2结果声称IQ已完成。
+DCache/MEM门禁继续覆盖ROB-head store sink、连续store tag、异常store和跨store
 commit的旧early-load重放。
 
 也可直接选择 profile 或单项：
