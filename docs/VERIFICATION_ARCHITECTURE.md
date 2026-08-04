@@ -522,3 +522,22 @@ checkpoint 04A已新增`issue_queue` suite，覆盖受限oldest-ready、禁止�
   对`C:/msys64/tmp`的写失败同样属于INFRA，授权临时目录复跑后通过；
 - smoke 13/13；full从04B的79项增加LSQ后为80/80，归档`20260804_195242`；pipeline
   仍为2318/1795/0.774374。因为LSQ未活动，本阶段不重复v2，05B接线必须重新跑完整门禁。
+
+## 17. checkpoint 05B影子一致性门禁
+
+- memory dispatch断言要求真实dispatch时LSQ ready且allocation valid；LSQ自身继续检查exact-tag
+  update只能命中一个live entry、count/压紧、retire和recovery不变量；
+- 每个MEM load候选逐拍断言LSQ与ROB的blocked/forward-valid相同，forward时data相同；每个ROB
+  head store候选逐拍断言LSQ exact-tag查询ready且地址、wdata、byte-enable、MMIO完全相同；
+- 53模块全量重建PASS；pipeline和固定五项5/5 PASS且周期逐项与04B一致；CSR 11/11；官方v2
+  100k为77378 commits且无mismatch/断言；
+- full首次为CPU/RTL相关80项PASS、`sim_config`和`retire_protocol`两项FAIL。两份gzip日志都显示
+  `Cannot create temporary file in /tmp/: Permission denied`，未进入RTL；授权同一命令复跑后82/82。
+  该失败必须保留为INFRA记录，不能删除，也不能计作CPU功能失败；
+- 首次全量工具运行在140000000 cycles / 107760898 commits后被对话/工具上下文中断，
+  一次后台启动参数错误只执行`export`且未进入RTL；两者均为INFRA，不计PASS或FAIL；
+- 最终全量报告`run_core_diff_20260804_213415.summary.txt`明确`RESULT: PASSED`且exit code 0：
+  492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729首次最终自旋，
+  stderr为空；因此05B可存档；
+- 05C把MEM load和head-store查询权威切到LSQ时，仍须暂时保留反向shadow comparator并重新执行
+  全部门禁。

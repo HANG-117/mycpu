@@ -202,3 +202,18 @@
   retire和recovery。切换初期保留ROB旧查询作shadow comparator；结果不一致立即停止而不进入v2；
 - 05B通过定向、full、五项和v2后，才评估部分覆盖byte merge/replay以及允许年轻安全load
   越过blocked IQ head；05A不能标记为活动LSQ。
+
+## checkpoint 05B完成状态
+
+- 16项LSQ已在`myCPU`例化；memory dispatch、store metadata、双退休、branch恢复和trap flush
+  与ROB使用相同fire/tag同步；
+- MEM load和head-store查询均逐拍比较ROB/LSQ，但活动控制仍使用ROB结果。当前属于shadow接入，
+  还不是LSQ接管，更没有load violation/replay或年轻memory越过；
+- 完整构建、pipeline、固定五项、CSR和full 82/82均已通过；100k v2无mismatch。第一次full的
+  两个主机测试因沙箱`/tmp`权限失败，授权复跑后通过，已按INFRA记录；
+- 官方v2全量为492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729
+  首次最终自旋；05B以`checkpoint-05b-shadow-lsq`存档；
+- 05C交换MEM load/head-store查询权威并保留反向comparator。EX2 early-load bypass尚使用
+  ROB的`ex2_load_blocked_by_older_store`，因此05C必须增加LSQ第二e查询口，或保守禁用该fast
+  bypass；不能留下名义LSQ权威、early path仍隐式依赖ROB的状态。完成后再讨论允许
+  已证明安全的年轻load越过blocked IQ head。

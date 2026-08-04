@@ -1661,3 +1661,27 @@ MMIO和精确退休正确。
   1795 commits / IPC 0.774374；
 - 本阶段未接活动memory路径，ROB现有store元数据/older-store查询仍是活动实现，因此不重跑
   固定五项和v2，不把04B证据冒充LSQ活动证据。计划标签：`checkpoint-05a-lsq-gate`。
+
+## 2026-08-04：乱序单发射 checkpoint 05B——LSQ影子接入
+
+- `myCPU`正式例化与ROB同容量的16项`cpu_lsq`影子状态；memory dispatch只在ROB、rename、IQ
+  和LSQ同时ready时fire，使用同一exact ROB tag分配。store地址/数据、双退休tag、普通分支恢复
+  边界和trap flush均由活动流水同步送入LSQ；
+- `cpu_retire_ctrl`新增ROB head及两个memory退休tag观察口。MEM load逐拍比较LSQ与ROB旧查询的
+  blocked、forward-valid和forward-data；head store逐拍比较两者的ready、地址、数据、byte-enable
+  与MMIO属性。比较不一致立即触发断言；
+- 本阶段仍由ROB旧查询驱动MEM load和store commit，LSQ只是同步维护并作shadow comparator，
+  因此不能声明内存顺序已经切换到独立LSQ，也没有开放年轻load/store越过；
+- 53模块完整Verilator/Spike构建PASS；pipeline PASS；固定五项5/5且逐项保持04B的100087 cycles；
+  CSR 11/11；full第一次CPU/RTL相关80项全PASS，但两个主机C++测试因受限沙箱不能在`/tmp`创建
+  临时文件而失败，确认日志后在授权MSYS环境重跑为82/82；
+- 官方v2 100k探针为100000 cycles / 77378 commits / IPC 0.773780，无mismatch和影子断言失败。
+  全量最终PASS：492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729
+  首次进入最终自旋并稳定16拍；报告为
+  `regression/reports/dataset/run_core_diff_20260804_213415.summary.txt`；
+- 全量v2前的两个非RTL失败按INFRA保留：`run_core_diff_20260804_211443.log`无错到
+  140000000 cycles / 107760898 commits后被对话/工具上下文中断；一次后台启动参数错误只
+  执行`export`，未进入RTL。连同前述full两个主机C++用例的`/tmp`权限失败，三类事件
+  均不计CPU失败；
+- 05B最终结论是“ROB权威 + LSQ shadow全生命周期一致”，不是LSQ已接管memory。
+  diff审计和本地提交完成后建立`checkpoint-05b-shadow-lsq`标签。

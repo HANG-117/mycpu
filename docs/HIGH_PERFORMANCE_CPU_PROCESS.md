@@ -350,3 +350,8 @@ Fmax 与验证复杂度可接受。
 15. checkpoint 05A完成未接线深度8 LSQ：独立门禁覆盖年龄、别名、字节forward、MMIO、
     retirement和recovery；smoke 13/13、full 80/80。pipeline仍为2318 cycles，证明当前
     没有性能变化。05B活动接线先保持部分覆盖保守阻塞，再用同镜像五项/v2评估LSQ收益与开销。
+16. checkpoint 05B把16项LSQ作为影子状态接入全部生命周期边界，并逐拍比较ROB旧查询。
+    固定五项仍为100087 cycles，说明状态维护在当前RTL仿真周期指标中性能中性；这不是LSQ收益，
+    因为MEM控制仍使用ROB结果、年轻load仍不能越过。只有05C切换权威查询并完成A/B后，才能归因
+    LSQ带来的隐藏延迟能力或代价。全量v2最终为492872745 cycles / 380344568
+    commits / IPC 0.771689，与04B完全相同，因此本检查点结论是“影子接入性能中性”。

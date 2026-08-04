@@ -650,3 +650,14 @@ cycle 492872729；比03B的472694835 cycles增加20177910（4.27%），提交数
 - full 80/80，其中新增1项为LSQ定向；未重跑固定五项、v2或PPA，不声称LSQ已有IPC收益；
 - 05B接线的性能判据仍以04B的100087-cycle五项和492872745-cycle v2为同工具链基线。
   深度/forward策略必须做A/B，不能把队列容量本身当作收益来源。
+
+## 2026-08-04：影子LSQ checkpoint 05B（性能中性验证）
+
+- 16项LSQ已经随活动dispatch/update/retire/recovery维护状态，但ROB仍是load/store查询权威；
+- 固定五项全部PASS并逐项等于04B：pipeline 2318、divtest 2081、branch 7632、linkedlist 6768、
+  sort 81288，总计100087 cycles / 79067 commits / weighted IPC 0.789983；
+- 100k v2同为100000 cycles / 77378 commits / IPC 0.773780，无mismatch；全量v2为
+  492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729首次最终自旋，
+  与04B完全一致；
+- 本检查点只能得出“影子状态维护未改变周期”的结论。05C切换LSQ查询后才记录真实A/B；
+  PPA仍未执行。

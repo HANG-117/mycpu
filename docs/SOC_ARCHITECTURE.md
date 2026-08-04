@@ -496,3 +496,24 @@ early D-cache的流水基址前递现在按physical source/destination精确匹�
 独立定向和回归suite验证。活动SoC仍使用ROB内的store metadata、load-order查询和head-store
 提交路径，地址空间、DCache、MMIO及04B IQ拓扑均不变。05B只有在同时切换分配、完成、查询、
 退休和恢复五个边界后，才能把LSQ写入活动架构图。
+
+## 13. checkpoint 05B影子LSQ拓扑
+
+```text
+memory dispatch ----+----> ROB memory entry (authoritative query/commit)
+                    `----> 16-entry LSQ shadow (exact same ROB tag)
+store EX/MEM metadata ----> ROB + LSQ
+ROB dual retirement ------> LSQ remove/compact
+branch/trap recovery ------> ROB/rename/IQ/LSQ synchronized recovery
+
+MEM load query ----> ROB result ----> active MEM control
+                `--> LSQ result ----> cycle-by-cycle assertion comparator
+head store query -> ROB metadata ---> active store commit
+                 `-> LSQ metadata --> cycle-by-cycle assertion comparator
+```
+
+LSQ容量取`ROB_ENTRY_NUM`，影子接入不会比ROB更早施加memory-token容量背压。分配、metadata、
+退休与恢复状态已经在活动整机中逐拍运行，但查询结果尚不控制流水线；当前内存顺序的权威来源
+仍是ROB。因此05B可称为“活动影子LSQ”，不能称为“LSQ已接管内存乱序”。地址空间、DCache、
+MMIO、单issue和顺序retire均未改变。该拓扑已通过完整v2：492872745 cycles / 380344568
+commits / IPC 0.771689，整机周期与04B一致。

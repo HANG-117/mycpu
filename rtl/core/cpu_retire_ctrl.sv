@@ -102,6 +102,15 @@ module cpu_retire_ctrl (
     output logic [32*cpu_rob_pkg::PHY_REG_WIDTH-1:0] rename_recover_map_phy_o,
     output logic [cpu_rob_pkg::PHY_REG_NUM-1:0] rename_recover_live_phy_o,
 
+    // Active-LSQ shadow handoff. Accepted memory retirement removes the
+    // exact-generation token; the current ROB head index defines recovery age.
+    output logic [cpu_rob_pkg::ROB_INDEX_WIDTH-1:0]
+                                                lsq_rob_head_index_o,
+    output logic                            lsq_retire0_valid_o,
+    output cpu_rob_pkg::rob_tag_t           lsq_retire0_tag_o,
+    output logic                            lsq_retire1_valid_o,
+    output cpu_rob_pkg::rob_tag_t           lsq_retire1_tag_o,
+
     output logic                            gpr_commit0_wen_o,
     output logic [4:0]                      gpr_commit0_rd_o,
     output logic [31:0]                     gpr_commit0_wdata_o,
@@ -338,6 +347,16 @@ module cpu_retire_ctrl (
     assign rename_commit1_new_phy_o = rob_retire.lane1.new_phy_rd;
     assign rename_commit1_old_phy_o = rob_retire.lane1.old_phy_rd;
     assign rename_recover_valid_o = rob_recover_accept;
+    assign lsq_rob_head_index_o =
+        rob_head_tag[cpu_rob_pkg::ROB_INDEX_WIDTH-1:0];
+    assign lsq_retire0_valid_o = rob_retire_accept[0] &&
+        (rob_retire.lane0.is_store ||
+         (rob_retire.lane0.instr[6:0] == 7'b0000011));
+    assign lsq_retire0_tag_o = rob_retire.lane0.tag;
+    assign lsq_retire1_valid_o = rob_retire_accept[1] &&
+        (rob_retire.lane1.is_store ||
+         (rob_retire.lane1.instr[6:0] == 7'b0000011));
+    assign lsq_retire1_tag_o = rob_retire.lane1.tag;
 
     // An interrupt is taken after exactly one accepted instruction so the
     // boundary PC is unambiguous.  CSR lane0 serialization is enforced inside

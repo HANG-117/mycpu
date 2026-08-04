@@ -584,3 +584,17 @@
 - 接线策略：05A不例化，避免同时改变IQ与memory ordering。05B必须让ROB和LSQ对memory token
   的allocate/update/retire/recover同fire，并先保留ROB查询作断言shadow，逐拍比较结果后再删除；
 - 证据：独立定向PASS、功能类lint零告警、smoke 13/13、full 80/80、pipeline与04B相同。
+
+## ADR-036：先以同容量影子LSQ证明全生命周期等价，再切换查询权威
+
+- 状态：05B已通过全量门禁，以`checkpoint-05b-shadow-lsq`存档；
+- 决策：整机例化16项LSQ，与ROB容量相同，避免影子阶段引入额外满队列背压；memory token使用
+  同一dispatch fire与exact ROB tag分配，store metadata、双退休、branch recovery和trap flush
+  同步广播；
+- 比较：ROB继续驱动MEM load阻塞/转发和head-store commit。LSQ结果只进入逐拍断言，要求所有
+  控制位和数据完全一致；先证明状态演进等价，再在05C交换权威/影子方向；
+- 理由：同时改变状态保存、恢复、load顺序判定和store提交，会让第一个失配无法归因。影子阶段
+  可在不改变架构行为和周期数的情况下覆盖长程序的稀疏memory年龄、环绕和恢复组合；
+- 证据：全量v2以492872745 cycles / 380344568 commits / IPC 0.771689 PASS，首次最终自旋
+  为cycle 492872729；结果与04B基线完全相同；
+- 限制：影子LSQ不等于活动内存乱序，不允许据此开放年轻load/store，也不宣称IPC收益。

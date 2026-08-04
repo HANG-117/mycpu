@@ -1,3 +1,5 @@
+`timescale 1ns / 1ps
+
 module cpu_lsq #(
     parameter int DEPTH = 8
 ) (
@@ -107,14 +109,15 @@ module cpu_lsq #(
                   (entries_q[entry_i].tag == retire1_tag_i))))
                 retire_frees_slot = 1'b1;
         end
-
-        // Recovery is a state-update priority. Allocation valid may remain an
-        // upstream offer, but no memory token is accepted on a flush edge.
-        alloc_ready_o = !flush_i && !recover_valid_i &&
-            ((count_q < COUNT_WIDTH'(DEPTH)) || retire_frees_slot);
-        alloc_fire = alloc_valid_i && alloc_ready_o;
-        count_o = count_q;
     end
+
+    // Keep resource ready independent from the upstream valid offer. Splitting
+    // these equations from the retirement scan also prevents tools from
+    // conservatively folding alloc_fire back into the ready cone.
+    assign alloc_ready_o = !flush_i && !recover_valid_i &&
+        ((count_q < COUNT_WIDTH'(DEPTH)) || retire_frees_slot);
+    assign alloc_fire = alloc_valid_i && alloc_ready_o;
+    assign count_o = count_q;
 
     // Store-to-load ordering and forwarding walk only older compact entries.
     // The queue is kept in program order, so a later matching store overwrites

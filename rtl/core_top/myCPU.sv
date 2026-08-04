@@ -225,6 +225,24 @@ module myCPU(
     rob_tag_t pending_load_tag_query;
     logic pending_load_tag_live;
     logic ex2_load_blocked_by_older_store;
+    logic lsq_alloc_ready;
+    logic lsq_alloc_valid;
+    logic lsq_dispatch_ready;
+    logic lsq_memory_candidate;
+    logic [ROB_INDEX_WIDTH-1:0] lsq_rob_head_index;
+    logic lsq_retire0_valid;
+    rob_tag_t lsq_retire0_tag;
+    logic lsq_retire1_valid;
+    rob_tag_t lsq_retire1_tag;
+    logic lsq_load_blocked;
+    logic lsq_load_forward_valid;
+    logic [31:0] lsq_load_forward_data;
+    logic lsq_store_query_ready;
+    logic [31:0] lsq_store_query_addr;
+    logic [31:0] lsq_store_query_wdata;
+    logic [3:0] lsq_store_query_be;
+    logic lsq_store_query_is_mmio;
+    logic [4:0] lsq_count;
     logic [3:0] mem_load_query_be;
     logic [3:0] ex2_load_query_be;
     logic dcache_load_hit;
@@ -569,6 +587,11 @@ module myCPU(
         .rename_recover_map_valid_o(rename_recover_map_valid),
         .rename_recover_map_phy_o(rename_recover_map_phy),
         .rename_recover_live_phy_o(rename_recover_live_phy),
+        .lsq_rob_head_index_o     (lsq_rob_head_index),
+        .lsq_retire0_valid_o      (lsq_retire0_valid),
+        .lsq_retire0_tag_o        (lsq_retire0_tag),
+        .lsq_retire1_valid_o      (lsq_retire1_valid),
+        .lsq_retire1_tag_o        (lsq_retire1_tag),
         .store_commit_valid_o   (store_commit_valid),
         .store_commit_tag_o     (store_commit_tag),
         .store_commit_addr_o    (store_commit_addr),
@@ -625,6 +648,55 @@ module myCPU(
         .csr_commit_addr_o      (retire_csr_commit_addr),
         .csr_commit_wdata_o     (retire_csr_commit_wdata),
         .external_retire_o      (retire_bundle)
+    );
+
+    // 05B shadow integration: every memory token now has synchronized LSQ
+    // state, while the ROB remains the active ordering/forwarding authority.
+    // Exact per-cycle comparisons below must pass before switching consumers.
+    assign lsq_memory_candidate = id_ctrl.load || id_ctrl.store;
+    assign lsq_dispatch_ready = !lsq_memory_candidate || lsq_alloc_ready;
+    assign lsq_alloc_valid = rename_dispatch_fire && lsq_memory_candidate;
+
+    cpu_lsq #(.DEPTH(ROB_ENTRY_NUM)) u_cpu_lsq (
+        .clk_i                  (cpu_clk),
+        .rst_i                  (cpu_rst),
+        .flush_i                (trap_flush),
+        .alloc_valid_i          (lsq_alloc_valid),
+        .alloc_ready_o          (lsq_alloc_ready),
+        .alloc_tag_i            (id_data.rob_tag),
+        .alloc_is_load_i        (id_ctrl.load),
+        .alloc_is_store_i       (id_ctrl.store),
+        .update_valid_i         (early_store_valid_q),
+        .update_tag_i           (early_store_tag_q),
+        .update_addr_i          (early_store_addr_q & 32'hffff_fffc),
+        .update_wdata_i         (early_store_wdata_q),
+        .update_be_i            (early_store_be_q),
+        .update_is_mmio_i       (early_store_addr_q[31:18] != 14'h2004),
+        .update_exception_i     (1'b0),
+        .retire0_valid_i        (lsq_retire0_valid),
+        .retire0_tag_i          (lsq_retire0_tag),
+        .retire1_valid_i        (lsq_retire1_valid),
+        .retire1_tag_i          (lsq_retire1_tag),
+        .recover_valid_i        (rename_recover_valid),
+        .recover_head_index_i   (lsq_rob_head_index),
+        .recover_index_i        (ex_mem_data.rob_tag[ROB_INDEX_WIDTH-1:0]),
+        .load_query_valid_i     (ex_mem_valid && ex_mem_ctrl.load &&
+                                 !ex_mem_ctrl.exc_valid),
+        .load_query_tag_i       (ex_mem_data.rob_tag),
+        .load_query_word_i      (ex_mem_data.lsu_addr[31:2]),
+        .load_query_be_i        (mem_load_query_be),
+        .load_query_is_dram_i   (ex_mem_data.is_dram),
+        .load_blocked_o         (lsq_load_blocked),
+        .load_forward_valid_o   (lsq_load_forward_valid),
+        .load_forward_data_o    (lsq_load_forward_data),
+        .store_query_valid_i    (store_commit_valid),
+        .store_query_tag_i      (store_commit_tag),
+        .store_query_ready_o    (lsq_store_query_ready),
+        .store_query_addr_o     (lsq_store_query_addr),
+        .store_query_wdata_o    (lsq_store_query_wdata),
+        .store_query_be_o       (lsq_store_query_be),
+        .store_query_is_mmio_o  (lsq_store_query_is_mmio),
+        .count_o                (lsq_count)
     );
 
     // ============================================================
@@ -807,7 +879,8 @@ module myCPU(
         .if_id_valid_i       (if_id_valid),
         .issue_queue_mode_i  (1'b1),
         .ex1_ready_i         (id_backend_allowin),
-        .dispatch_ready_i    (rob_dispatch_ready && rename_ready),
+        .dispatch_ready_i    (rob_dispatch_ready && rename_ready &&
+                              lsq_dispatch_ready),
         .id_ex_valid_i       (id_ex_valid),
         .id_ex_rd_i          (id_ex_data.rd),
         .id_ex_rd_valid_i    (id_ex_ctrl.rd_valid),
@@ -1362,6 +1435,32 @@ module myCPU(
                 else $fatal(1, "rename and ROB dispatch fires diverged");
             assert (iq_enqueue_fire == rename_dispatch_fire)
                 else $fatal(1, "rename and IQ enqueue fires diverged");
+            assert (lsq_count <= 5'(ROB_ENTRY_NUM))
+                else $fatal(1, "integrated LSQ occupancy exceeded ROB capacity");
+            if (lsq_memory_candidate && rename_dispatch_fire)
+                assert (lsq_alloc_ready && lsq_alloc_valid)
+                    else $fatal(1, "memory dispatch missed LSQ allocation");
+
+            if (ex_mem_valid && ex_mem_ctrl.load &&
+                !ex_mem_ctrl.exc_valid) begin
+                assert (lsq_load_blocked == load_blocked_by_older_store)
+                    else $fatal(1, "LSQ/ROB load blocking shadow mismatch");
+                assert (lsq_load_forward_valid == load_forward_valid)
+                    else $fatal(1, "LSQ/ROB load forwarding-valid mismatch");
+                if (load_forward_valid)
+                    assert (lsq_load_forward_data == load_forward_data)
+                        else $fatal(1, "LSQ/ROB load forwarding-data mismatch");
+            end
+
+            if (store_commit_valid) begin
+                assert (lsq_store_query_ready)
+                    else $fatal(1, "ROB head store missing ready LSQ metadata");
+                assert ((lsq_store_query_addr == store_commit_addr) &&
+                        (lsq_store_query_wdata == store_commit_wdata) &&
+                        (lsq_store_query_be == store_commit_be) &&
+                        (lsq_store_query_is_mmio == store_commit_is_mmio))
+                    else $fatal(1, "LSQ/ROB store metadata shadow mismatch");
+            end
 
             if (rename_dispatch_fire && id_ctrl.rd_valid &&
                 (id_data.rd != 5'd0)) begin

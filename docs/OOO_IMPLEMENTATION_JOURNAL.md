@@ -392,3 +392,37 @@ load replay、通用内存乱序和PPA均未完成。完整v2和文档同步已�
 - smoke 13/13；full 80/80，归档`regression/reports/history/20260804_195242`；
 - pipeline保持2318/1795/0.774374。LSQ未在`myCPU`例化，活动内存顺序仍由ROB旧路径承担；
   计划标签`checkpoint-05a-lsq-gate`。05B接线后必须重新执行完整Spike/v2门禁。
+
+## 2026-08-04：步骤 5B——LSQ影子接入与逐拍比较
+
+### 接线
+
+- `cpu_retire_ctrl`导出当前ROB head tag和双退休memory tag；`myCPU`例化16项`cpu_lsq`，使其
+  容量与ROB一致；
+- memory dispatch以`rob_ready && rename_ready && lsq_ready`共同门控，同一个
+  `rename_dispatch_fire`完成ROB/IQ/LSQ分配；early store completion同时更新ROB与LSQ；
+- LSQ接收双退休删除、accepted branch recovery的head/recovery index以及trap flush；
+- MEM load比较blocked/forward/data，head store比较ready/address/wdata/be/MMIO。ROB仍驱动活动
+  控制，LSQ只作shadow；任何不一致立即断言停止。
+
+### 临界验证、失败与判定
+
+1. `git diff --check`先通过；53模块完整Verilator/Spike重建PASS，说明端口和组合依赖可展开；
+2. pipeline差分PASS；五项5/5且逐项与04B相同，总计100087 cycles；CSR 11/11；
+3. 第一次full得到80 PASS、2 FAIL。失败仅为`sim_config`和`retire_protocol`，解压日志均为
+   主机g++不能在`/tmp`创建临时文件；其他Verilator、C、RV32UI、CSR全部PASS。授权MSYS `/tmp`
+   后原命令重跑82/82，确认是INFRA而非RTL；
+4. v2 100k探针为100000 cycles / 77378 commits / IPC 0.773780，无Spike mismatch和
+   影子断言；
+5. 两次全量启动异常均按INFRA保留：一次直接工具运行无错到cycle 140000000 / commit
+   107760898后被对话/工具上下文中断，日志为`run_core_diff_20260804_211443.log`；一次
+   后台命令参数错误，只执行了`export`而未进入RTL，不计作CPU运行；
+6. 最终独立后台运行PASS：492872745 cycles / 380344568 commits / IPC 0.771689，cycle
+   492872729首次进入最终自旋并稳定16拍；有效报告为
+   `regression/reports/dataset/run_core_diff_20260804_213415.summary.txt`，exit code 0、stderr为空。
+
+### 当前边界
+
+状态维护已活动，查询权威尚未切换；因此当前仍是ROB内存顺序 + LSQ shadow，不宣称load/store
+乱序或IPC收益。全量v2与八文档同步已完成；diff审计和提交通过后以
+`checkpoint-05b-shadow-lsq`存档。
