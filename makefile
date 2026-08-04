@@ -102,8 +102,16 @@ CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
+        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache test_if_id regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2
+
+test_if_id:
+	mkdir -p sim/out/if_id_fifo_obj
+	verilator --binary --timing -Wno-fatal --top-module tb_if_id_fifo \
+		--Mdir sim/out/if_id_fifo_obj -o if_id_fifo_tb \
+		$(RTL_DIR)/package/cpu_if_pkg.sv $(RTL_DIR)/core/if_id_reg.sv \
+		tests/tb_if_id_fifo.sv
+	./sim/out/if_id_fifo_obj/if_id_fifo_tb
 
 test_dcache:
 	iverilog -g2012 -DVERILATOR -s tb_dcache -o dcache_tb.vvp \

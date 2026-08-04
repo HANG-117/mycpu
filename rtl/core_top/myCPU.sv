@@ -190,13 +190,19 @@ module myCPU(
     // ============================================================
     // 分支恢复
     // ============================================================
+    logic        mem_branch_fire;
     logic        mem_mispredict;
     logic [31:0] mem_recovery_pc;
 
     assign mem_result_fire = mem_result_valid && mem_wb_ready;
-    assign mem_mispredict  = mem_result_fire &&
+    // Branch/jump tokens never wait for DCache and WB is always ready.  Keep
+    // their completion path independent from the generic MEM result handshake;
+    // otherwise ctrl.load and the DCache FSM become part of the late redirect
+    // cone even though a token cannot be both a branch and a load.
+    assign mem_branch_fire = ex_mem_valid &&
                              (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                             ex_mem_data.mispredict && !trap_flush;
+                             !ex_mem_ctrl.exc_valid && !trap_flush;
+    assign mem_mispredict  = mem_branch_fire && ex_mem_data.mispredict;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
 
     // ============================================================
@@ -809,9 +815,7 @@ module myCPU(
         .l1_chooser_idx_o     (bp_l1_chooser_idx),
 
         .mem_pc_i           (ex_mem_data.pc),
-        .mem_is_branch_i    (mem_result_fire &&
-                              (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-                              !trap_flush),
+        .mem_is_branch_i    (mem_branch_fire),
         .mem_is_jump_i      (ex_mem_ctrl.jump),
 
         .mem_actual_taken_i (ex_mem_data.actual_taken),
@@ -1041,9 +1045,7 @@ module myCPU(
     end
 
     always_ff @(posedge cpu_clk) begin
-        if (mem_result_fire &&
-            (ex_mem_ctrl.branch || ex_mem_ctrl.jump) &&
-            !trap_flush) begin
+        if (mem_branch_fire) begin
             branch_stat_step(
                 ex_mem_data.pc,
                 ex_mem_data.instr,
