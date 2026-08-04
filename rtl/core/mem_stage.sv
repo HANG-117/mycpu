@@ -1,5 +1,6 @@
 import cpu_ex_pkg::*;
 import cpu_mem_pkg::*;
+import cpu_csr_pkg::*;
 
 module mem_stage (
     input  wire        clk,
@@ -23,6 +24,9 @@ module mem_stage (
     output mem_wb_ctrl_t ctrl_o,
     output logic         result_valid_o,
     output logic         result_forward_valid_o,
+    // Raw aligned DRAM word used only by the EX1 late-load forwarding path.
+    // Keep it outside mem_wb_data_t so WB retains only the final result.
+    output logic [31:0]  load_rdata_forward_o,
 
     output wire [31:0] perip_addr_o,
     output reg  [31:0] perip_wdata_o,
@@ -63,8 +67,40 @@ module mem_stage (
     logic memory_token_killed;
     logic mem_operation_complete;
     logic mem_result_fire;
+    logic [31:0] load_raw_word;
+    logic [31:0] load_result;
+    logic [31:0] wb_value;
 
     wire [1:0] addr_offset = data_i.addr_offset;
+
+    function automatic logic [31:0] format_load(
+        input logic [31:0] raw_word,
+        input logic [1:0]  offset,
+        input logic [1:0]  mem_size,
+        input logic        mem_unsigned
+    );
+        logic [7:0]  selected_byte;
+        logic [15:0] selected_half;
+        begin
+            unique case (offset)
+                2'd0: selected_byte = raw_word[7:0];
+                2'd1: selected_byte = raw_word[15:8];
+                2'd2: selected_byte = raw_word[23:16];
+                default: selected_byte = raw_word[31:24];
+            endcase
+            selected_half = offset[1] ? raw_word[31:16]
+                                      : raw_word[15:0];
+            unique case (mem_size)
+                2'b00: format_load = mem_unsigned
+                                      ? {24'b0, selected_byte}
+                                      : {{24{selected_byte[7]}}, selected_byte};
+                2'b01: format_load = mem_unsigned
+                                      ? {16'b0, selected_half}
+                                      : {{16{selected_half[15]}}, selected_half};
+                default: format_load = raw_word;
+            endcase
+        end
+    endfunction
 
 
     assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
@@ -114,6 +150,31 @@ module mem_stage (
     assign allowin_o = !ex_mem_valid_i || memory_token_killed ||
                        mem_result_fire;
 
+    // Cache/MMIO data is selected and formatted before MEM/WB.  DCache holds
+    // its response stable until the stage advances, so this adds no new
+    // architectural pipeline stage.
+    assign load_raw_word = dram_hit
+                         ? (early_load_hit ? data_i.load_rdata_early
+                                           : dcache_rsp_rdata)
+                         : perip_rdata_i;
+    assign load_rdata_forward_o = early_load_hit ? data_i.load_rdata_early
+                                                  : dcache_rsp_rdata;
+    assign load_result = format_load(load_raw_word,
+                                     addr_offset,
+                                     ctrl_i.mem_size,
+                                     ctrl_i.mem_unsigned);
+
+    always_comb begin
+        unique case (ctrl_i.wb_sel)
+            WB_SEL_MEM: wb_value = load_result;
+            WB_SEL_PC4: wb_value = data_i.pc_plus4;
+            WB_SEL_MUL: wb_value = data_i.mul_result;
+            WB_SEL_DIV: wb_value = data_i.div_result;
+            WB_SEL_CSR: wb_value = data_i.csr_rdata;
+            default:    wb_value = data_i.alu_result;
+        endcase
+    end
+
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.
     assign perip_wen_o = ctrl_i.store &&
@@ -145,30 +206,15 @@ module mem_stage (
     assign data_o.pc         = data_i.pc;
     assign data_o.instr      = data_i.instr;
     assign data_o.rd         = data_i.rd;
-    assign data_o.alu_result = data_i.alu_result;
-    assign data_o.mul_result = data_i.mul_result;
-    assign data_o.div_result = data_i.div_result;
-    assign data_o.mul_valid  = data_i.mul_valid;
-    assign data_o.div_valid  = data_i.div_valid;
-    assign data_o.dram_rdata  = early_load_hit ? data_i.load_rdata_early :
-                                                 dcache_rsp_rdata;
-    assign data_o.perip_rdata  = perip_rdata_i;
-    assign data_o.pc_plus4   = data_i.pc_plus4;
+    assign data_o.wb_value   = wb_value;
     assign data_o.next_pc =
             ((ctrl_i.branch || ctrl_i.jump) && data_i.actual_taken)
             ? data_i.actual_target
             : data_i.pc_plus4;
 
     assign data_o.csr_addr   = data_i.csr_addr;
-    assign data_o.csr_rdata  = data_i.csr_rdata;
     assign data_o.csr_wdata  = data_i.csr_wdata;
-    assign ctrl_o.mem_unsigned = ctrl_i.mem_unsigned;
-    assign ctrl_o.mem_size = ctrl_i.mem_size;
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
-    assign ctrl_o.wb_sel     = ctrl_i.wb_sel;
-    assign ctrl_o.load       = ctrl_i.load;
-    assign ctrl_o.mul        = ctrl_i.mul;
-    assign ctrl_o.div        = ctrl_i.div;
 
     assign ctrl_o.csr        = ctrl_i.csr;
     assign ctrl_o.csr_write  = ctrl_i.csr_write;

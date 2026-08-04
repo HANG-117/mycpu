@@ -55,21 +55,13 @@ module mem_wb_reg (
                 data_o.pc       <= data_i.pc;
                 data_o.instr    <= data_i.instr;
                 data_o.rd       <= data_i.rd;
-                data_o.pc_plus4 <= data_i.pc_plus4;
                 data_o.next_pc  <= data_i.next_pc;
                 data_o.csr_addr <= data_i.csr_addr;
             end
 
             if (result_update_en) begin
-                data_o.alu_result  <= data_i.alu_result;
-                data_o.dram_rdata  <= data_i.dram_rdata;
-                data_o.perip_rdata <= data_i.perip_rdata;
-                data_o.mul_result  <= data_i.mul_result;
-                data_o.div_result  <= data_i.div_result;
-                data_o.mul_valid   <= data_i.mul_valid;
-                data_o.div_valid   <= data_i.div_valid;
-                data_o.csr_rdata   <= data_i.csr_rdata;
-                data_o.csr_wdata   <= data_i.csr_wdata;
+                data_o.wb_value  <= data_i.wb_value;
+                data_o.csr_wdata <= data_i.csr_wdata;
             end
 
             if (control_update_en) begin

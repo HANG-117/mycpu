@@ -34,6 +34,7 @@ module tb_mem_stage_dcache;
     logic [31:0] dram_rsp_rdata;
     wire mem_stall;
     logic downstream_ready;
+    logic [31:0] load_rdata_forward;
 
     mem_stage dut (
         .clk(clk), .rst(rst),
@@ -48,6 +49,8 @@ module tb_mem_stage_dcache;
         .data_i(data_i), .ctrl_i(ctrl_i),
         .data_o(data_o), .ctrl_o(ctrl_o),
         .result_valid_o(),
+        .result_forward_valid_o(),
+        .load_rdata_forward_o(load_rdata_forward),
         .perip_addr_o(perip_addr),
         .perip_wdata_o(perip_wdata),
         .perip_wen_o(perip_wen),
@@ -64,7 +67,8 @@ module tb_mem_stage_dcache;
         .dcache_load_hit_o(), .dcache_load_miss_o(),
         .dcache_store_hit_o(), .dcache_store_miss_o(),
         .dcache_refill_wait_o(),
-        .mem_stall_o(mem_stall)
+        .mem_stall_o(mem_stall),
+        .allowin_o()
     );
 
     dram_backend mem (
@@ -132,8 +136,10 @@ module tb_mem_stage_dcache;
         #1;
         if (!mem_stall) $fatal(1, "cold load did not stall");
         while (mem_stall) @(negedge clk);
-        if (data_o.dram_rdata !== 32'h1234_5678)
-            $fatal(1, "cold load returned %08x", data_o.dram_rdata);
+        if (load_rdata_forward !== 32'h1234_5678 ||
+            data_o.wb_value !== 32'h1234_5678)
+            $fatal(1, "cold load returned raw=%08x wb=%08x",
+                   load_rdata_forward, data_o.wb_value);
         @(posedge clk); #1 ex_valid = 1'b0;
 
         // The same trap candidate must suppress an uncached/MMIO store side
@@ -163,14 +169,17 @@ module tb_mem_stage_dcache;
         if (!mem_stall)
             $fatal(1, "registered cache-hit response did not hold MEM");
         while (mem_stall) @(negedge clk);
-        if (data_o.dram_rdata !== 32'h1234_5678)
-            $fatal(1, "cache hit returned %08x", data_o.dram_rdata);
+        if (load_rdata_forward !== 32'h1234_5678 ||
+            data_o.wb_value !== 32'h1234_5678)
+            $fatal(1, "cache hit returned raw=%08x wb=%08x",
+                   load_rdata_forward, data_o.wb_value);
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);
         start_load(32'h8020_0040);
         #1;
-        if (mem_stall || dram_req_valid || data_o.perip_rdata !== 32'h1357_2468)
+        if (mem_stall || dram_req_valid ||
+            data_o.wb_value !== 32'h1357_2468)
             $fatal(1, "MMIO load entered DCache or stalled");
         @(posedge clk); #1 ex_valid = 1'b0;
 
@@ -198,7 +207,8 @@ module tb_mem_stage_dcache;
         start_load(BASE);
         #1;
         while (mem_stall) @(negedge clk);
-        if (data_o.dram_rdata !== 32'ha5a5_5a5a)
+        if (load_rdata_forward !== 32'ha5a5_5a5a ||
+            data_o.wb_value !== 32'ha5a5_5a5a)
             $fatal(1, "store-hit data was not visible to next load");
 
         $display("[MEM-DCACHE-TB] PASS");

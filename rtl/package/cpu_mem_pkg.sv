@@ -4,34 +4,22 @@ package cpu_mem_pkg;
         logic [31:0] pc;
         logic [31:0] instr;
         logic [4:0]  rd;
-        logic [31:0] alu_result;
-        logic [31:0] perip_rdata;
-        logic [31:0] dram_rdata;
-        logic [31:0] mul_result;
-        logic [31:0] div_result;
-        logic [31:0] pc_plus4;
+        // MEM has already selected and formatted the architectural result.
+        // Keeping only this value in MEM/WB removes the former wide WBU mux
+        // from the WB -> register-file -> ID timing path.
+        logic [31:0] wb_value;
         logic [31:0] next_pc;//应该执行的 PC:普通指令 ：pc + 4 ; taken branch / jump：actual_target
-        logic        mul_valid;
-        logic        div_valid;
-
 
         logic [11:0] csr_addr;
-        logic [31:0] csr_rdata;
         logic [31:0] csr_wdata;
     } mem_wb_data_t;
 
     typedef struct packed {
         logic        rd_valid;
-        logic [2:0]  wb_sel;
-        logic        load;
-        logic        mul;
-        logic        div;
 
         logic        csr;
         logic        csr_write;
 
-        logic        mem_unsigned;
-        logic [1:0]  mem_size;
         logic        sys_ecall;
         logic        sys_ebreak;
         logic        sys_mret;

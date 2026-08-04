@@ -111,7 +111,8 @@ test_dcache:
 		$(RTL_DIR)/soc/dram_backend.sv tests/tb_dcache.sv
 	vvp dcache_tb.vvp
 	iverilog -g2012 -DVERILATOR -s tb_mem_stage_dcache -o mem_dcache_tb.vvp \
-		$(RTL_DIR)/package/cpu_ex_pkg.sv $(RTL_DIR)/package/cpu_mem_pkg.sv \
+		$(RTL_DIR)/package/cpu_csr_pkg.sv $(RTL_DIR)/package/cpu_ex_pkg.sv \
+		$(RTL_DIR)/package/cpu_mem_pkg.sv \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/core/mem_stage.sv \
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
 		tests/tb_mem_stage_dcache.sv

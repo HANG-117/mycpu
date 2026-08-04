@@ -104,6 +104,7 @@ module myCPU(
     logic ex1_result_valid;
     logic mem_result_valid;
     logic mem_result_forward_valid;
+    logic [31:0] mem_load_rdata_forward;
     logic mem_result_fire;
     logic mem_wb_ready;
     logic id_allowin;
@@ -547,7 +548,7 @@ module myCPU(
         // machinery.  Only DRAM responses are forwarded from EX/MEM; MMIO/CNT
         // data waits for the registered MEM/WB value to avoid a long board
         // peripheral -> EX1 timing path.
-        .fwd_ex_mem_load_rdata_i(mem_data.dram_rdata),
+        .fwd_ex_mem_load_rdata_i(mem_load_rdata_forward),
         .fwd_ex_mem_load_addr_offset_i(ex_mem_data.addr_offset),
         .fwd_mem_wb_rd_i   (mem_wb_data.rd),
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
@@ -651,6 +652,7 @@ module myCPU(
         .ctrl_o          (mem_ctrl),
         .result_valid_o  (mem_result_valid),
         .result_forward_valid_o(mem_result_forward_valid),
+        .load_rdata_forward_o(mem_load_rdata_forward),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
         .perip_wen_o     (mem_perip_wen),
@@ -761,16 +763,7 @@ module myCPU(
     wbu u_wbu(
         .wb_rd_i          (mem_wb_data.rd),
         .wb_rd_valid_i    (mem_wb_ctrl.rd_valid),
-        .wb_alu_result_i  (mem_wb_data.alu_result),
-        .wb_dram_rdata_i  (mem_wb_data.dram_rdata),
-        .wb_mmio_rdata_prev_i (mem_wb_data.perip_rdata),
-        .wb_mul_result_i  (mem_wb_data.mul_result),
-        .wb_div_result_i  (mem_wb_data.div_result),
-        .wb_pc_plus4_i    (mem_wb_data.pc_plus4),
-        .wb_csr_result_i  (mem_wb_data.csr_rdata),
-        .wb_sel_i         (mem_wb_ctrl.wb_sel),
-        .mem_unsigned_i   (mem_wb_ctrl.mem_unsigned),
-        .mem_size_i       (mem_wb_ctrl.mem_size),
+        .wb_value_i       (mem_wb_data.wb_value),
         // 同步异常不允许写 rd；异步中断允许当前普通指令正常退休
         .mem_wb_valid_i   (commit_en && !mem_wb_ctrl.exc_valid),
 

@@ -6,7 +6,7 @@
 //   - 2个读端口 + 1个写端口
 //   - x0 恒为 0，写入无效
 //   - 组合逻辑读（同一周期可用）
-//   - 写透前递：同周期写后立即读可读到新值
+//   - 不在组合读口做写透；同周期 WB 冲突由 ID/EX 输入寄存器本地旁路
 // =============================================================================
 module riscv_regfile (
     input             clk_i,
@@ -34,30 +34,23 @@ module riscv_regfile (
     end
 
     // ===================================================================
-    // 读端口1（组合逻辑，含写透前递）
+    // 读端口1（组合逻辑）
     // ===================================================================
     // x0 恒为 0
-    // 同周期写后读：直接使用写入值（写透）
     always_comb begin
         if (reg_rs1_addr_i == 5'b0) begin
             reg_rs1_rdata_o = 32'b0;
-        end else if ((reg_rs1_addr_i == reg_rd_addr_i) && reg_rd_wen_i) begin
-            // 同周期写入同一寄存器，读到新值
-            reg_rs1_rdata_o = reg_rd_wdata_i;
         end else begin
             reg_rs1_rdata_o = rf[reg_rs1_addr_i];
         end
     end
 
     // ===================================================================
-    // 读端口2（组合逻辑，含写透前递）
+    // 读端口2（组合逻辑）
     // ===================================================================
     always_comb begin
         if (reg_rs2_addr_i == 5'b0) begin
             reg_rs2_rdata_o = 32'b0;
-        end else if ((reg_rs2_addr_i == reg_rd_addr_i) && reg_rd_wen_i) begin
-            // 同周期写入同一寄存器，读到新值
-            reg_rs2_rdata_o = reg_rd_wdata_i;
         end else begin
             reg_rs2_rdata_o = rf[reg_rs2_addr_i];
         end
