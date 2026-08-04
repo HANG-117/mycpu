@@ -488,3 +488,11 @@ early D-cache的流水基址前递现在按physical source/destination精确匹�
 该拓扑已通过full 79/79和官方v2全量Spike差分；v2终点为492872745 cycles /
 380344568 commits / IPC 0.771689。验证通过只证明精确架构状态和现有限制成立，不把尚未
 实现的LSQ、load replay或乱序内存副作用写入活动架构能力。
+
+## 12. checkpoint 05A独立LSQ边界
+
+05A新增深度8`cpu_lsq`开发模块，但`myCPU`尚未例化。模块具有memory-token分配、地址/数据
+更新、older-store年龄查询、完整字节覆盖forward、双退休压紧和branch恢复接口；它只通过
+独立定向和回归suite验证。活动SoC仍使用ROB内的store metadata、load-order查询和head-store
+提交路径，地址空间、DCache、MMIO及04B IQ拓扑均不变。05B只有在同时切换分配、完成、查询、
+退休和恢复五个边界后，才能把LSQ写入活动架构图。

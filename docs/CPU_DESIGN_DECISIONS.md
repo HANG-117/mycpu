@@ -572,3 +572,15 @@
   查询从主retire组合块拆出；pending load在控制转移拍让路；store-done为寄存valid，ROB按tag接受；
 - 验证：52模块lint零环；最终构建、四项定向、CSR、full和性能均PASS。任何后续LSQ仲裁仍须
   遵守“offer valid不依赖consumer ready”的接口契约。
+
+## ADR-035：LSQ先独立验证，再替换ROB内存顺序查询
+
+- 状态：05A独立模块已采用，活动接线留给05B；
+- 决策：深度8紧凑LSQ只分配load/store，按分配顺序表达程序年龄，并用exact ROB tag更新；
+  未知旧store或MMIO阻塞，非别名放行，同word完整字节覆盖可forward，部分覆盖在replay/merge
+  完成前阻塞。store仍只能随ROB head提交；
+- 恢复：全flush清空；普通分支用当前ROB head index与recovery index的环形距离丢弃年轻项。
+  sparse memory queue不能仅搜索branch tag，因为branch本身通常不占LSQ；
+- 接线策略：05A不例化，避免同时改变IQ与memory ordering。05B必须让ROB和LSQ对memory token
+  的allocate/update/retire/recover同fire，并先保留ROB查询作断言shadow，逐拍比较结果后再删除；
+- 证据：独立定向PASS、功能类lint零告警、smoke 13/13、full 80/80、pipeline与04B相同。

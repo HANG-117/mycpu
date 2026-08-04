@@ -192,3 +192,13 @@
   而是先建立最小LSQ的年龄/地址/forward/replay边界，并用计数器定位有效越过率；
 - 只有完整v2结果、八份文档同步、diff审计和tag完成后，才建立
   `checkpoint-04b-active-issue-queue`。
+
+## checkpoint 05A后状态
+
+- 已新增未接线深度8 LSQ，支持exact-tag分配/更新、older-store查询、非别名放行、完整
+  byte覆盖forward、MMIO/部分覆盖阻塞、双退休压紧及环绕branch recovery；
+- LSQ定向、独立lint、smoke 13/13和full 80/80通过；活动pipeline与04B完全相同；
+- 下一步05B在活动路径同时接入memory dispatch、EX/MEM metadata update、load查询、head-store
+  retire和recovery。切换初期保留ROB旧查询作shadow comparator；结果不一致立即停止而不进入v2；
+- 05B通过定向、full、五项和v2后，才评估部分覆盖byte merge/replay以及允许年轻安全load
+  越过blocked IQ head；05A不能标记为活动LSQ。

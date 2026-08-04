@@ -1643,3 +1643,21 @@ MMIO和精确退休正确。
   `regression/reports/dataset/run_core_diff_20260804_135528.summary.txt`。相对03B基线
   慢20177910 cycles（4.27%），提交数相同。PPA未执行；在LSQ和性能归因完成前不宣称
   完整乱序单发射。
+
+## 2026-08-04：乱序单发射 checkpoint 05A——独立最小LSQ门禁
+
+- 新增未由`myCPU`例化的参数化`cpu_lsq`，默认深度8、紧凑程序年龄顺序；memory token
+  按exact ROB generation tag分配/更新，支持双退休压紧、full同拍retire+allocate、全flush
+  和按ROB环形index边界的选择恢复；
+- load查询只观察更老store：未知地址与MMIO为硬屏障；已知非别名放行；同一word的多个
+  store按年龄覆盖字节并在完整覆盖时forward；部分覆盖在byte-merge/replay接线前保守阻塞；
+  store exact-tag查询输出提交元数据；
+- 新增`test_lsq`、Makefile入口和smoke/full manifest suite。首测功能PASS但有count width及
+  组合latch告警；补全默认赋值和cast后清零。第一次独立lint漏`--timing`产生15条
+  `NEEDTIMINGOPT`调用错误，修正命令后最终仅保留共享package的1条unused参数提示，
+  `latch=0`、`width=0`、`UNOPTFLAT=0`、`errors=0`；
+- 定向最终PASS；统一smoke 13/13；full 80/80并归档
+  `regression/reports/history/20260804_195242`。整机pipeline保持04B的2318 cycles /
+  1795 commits / IPC 0.774374；
+- 本阶段未接活动memory路径，ROB现有store元数据/older-store查询仍是活动实现，因此不重跑
+  固定五项和v2，不把04B证据冒充LSQ活动证据。计划标签：`checkpoint-05a-lsq-gate`。

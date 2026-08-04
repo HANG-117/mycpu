@@ -347,3 +347,6 @@ Fmax 与验证复杂度可接受。
 14. 04B官方v2全量为492872745 cycles / 380344568 commits / IPC 0.771689，相对03B
     增加20177910 cycles（4.27%）。与五项的6.17%回退方向一致，说明下一阶段应先减少
     scheduler等待/队列驻留成本，再评估LSQ带来的可隐藏延迟；功能扩展不能冒充IPC收益。
+15. checkpoint 05A完成未接线深度8 LSQ：独立门禁覆盖年龄、别名、字节forward、MMIO、
+    retirement和recovery；smoke 13/13、full 80/80。pipeline仍为2318 cycles，证明当前
+    没有性能变化。05B活动接线先保持部分覆盖保守阻塞，再用同镜像五项/v2评估LSQ收益与开销。

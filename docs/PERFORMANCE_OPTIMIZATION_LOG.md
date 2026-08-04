@@ -642,3 +642,11 @@ Vivado，PRF读端、free-list priority select和ROB恢复扫描的Fmax/面积�
 v2全量为492872745 cycles / 380344568 commits / IPC 0.771689，首次最终自旋在
 cycle 492872729；比03B的472694835 cycles增加20177910（4.27%），提交数不变。
 未运行Yosys/Vivado，不对Fmax、面积、功耗或真实IPS下结论。
+
+## 2026-08-04：独立LSQ checkpoint 05A（非性能修改）
+
+- 深度8`cpu_lsq`未由`myCPU`例化；只增加模块、定向测试和回归suite；
+- 统一smoke的pipeline为2318 cycles / 1795 commits / IPC 0.774374，与04B完全相同；
+- full 80/80，其中新增1项为LSQ定向；未重跑固定五项、v2或PPA，不声称LSQ已有IPC收益；
+- 05B接线的性能判据仍以04B的100087-cycle五项和492872745-cycle v2为同工具链基线。
+  深度/forward策略必须做A/B，不能把队列容量本身当作收益来源。

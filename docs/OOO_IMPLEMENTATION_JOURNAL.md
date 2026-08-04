@@ -365,3 +365,30 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
 当前只能称为“活动物理重命名 + 多项受限整数乱序选择 + 顺序提交的单发射核”。独立LSQ、
 load replay、通用内存乱序和PPA均未完成。完整v2和文档同步已完成；diff与提交核验通过后
 建立`checkpoint-04b-active-issue-queue`标签。
+
+## 2026-08-04：步骤 5A——独立深度8 LSQ门禁
+
+### 实现
+
+- 新增紧凑年龄队列，仅保存load/store token；分配和metadata update均按exact ROB generation
+  tag；退休支持两tag同拍删除并压紧，full时可用退休容量接收一条新memory token；
+- load查询遍历自身之前的store：未知地址/MMIO硬阻塞；非别名忽略；同word多store按年龄
+  byte overlay，完整覆盖forward，部分覆盖等待未来cache-response merge/replay；
+- sparse LSQ恢复使用ROB head index到recovery index的环形距离，而不是搜索通常不在LSQ中的
+  branch tag；full/terminal flush清空。
+
+### 失败与修复
+
+1. 首次`test_lsq`功能PASS，但test count比较有width告警，状态组合块的`entry_distance/count_d`
+   缺显式默认值触发latch告警；增加cast/default后清零；
+2. 独立lint第一次漏`--timing`产生15条`NEEDTIMINGOPT`，属于命令错误；补参数重跑；
+3. 清unused告警时一次机械patch误改`update_entry/query_load`形参，lint立即报未定义`addr`；
+   在任何提交前修正并重跑功能。最终仅共享package unused参数1条；
+4. 受限沙箱不能写`C:/msys64/tmp`，授权相同make目标后复跑；未把INFRA失败计为RTL失败。
+
+### 证据与边界
+
+- 最终LSQ定向PASS；独立lint `latch=0,width=0,UNOPTFLAT=0,errors=0`；
+- smoke 13/13；full 80/80，归档`regression/reports/history/20260804_195242`；
+- pipeline保持2318/1795/0.774374。LSQ未在`myCPU`例化，活动内存顺序仍由ROB旧路径承担；
+  计划标签`checkpoint-05a-lsq-gate`。05B接线后必须重新执行完整Spike/v2门禁。

@@ -510,3 +510,15 @@ checkpoint 04A已新增`issue_queue` suite，覆盖受限oldest-ready、禁止�
   这是多项rename/IQ特有的WAW验证点，后续LSQ测试必须继续覆盖；
 - v2准备脚本两次因受限MSYS march探测失败，均未进入RTL；复用已核验ELF/HEX并跳过
   prepare依赖后短探针PASS。验证报告必须区分INFRA失败、短探针和完整PASS。
+
+## 16. checkpoint 05A独立LSQ验证
+
+- `tb_lsq`覆盖未知旧store阻塞、部分覆盖阻塞、两个旧store互补字节合并、非别名放行、
+  MMIO屏障、exact-tag store元数据查询、full同拍退休/分配、年轻store不得影响旧load、
+  ROB index 14→15→0→1环绕恢复以及全flush；
+- 首次功能PASS仍发现width/latch告警，修正后最终定向PASS；独立`-Wall --timing` lint仅剩
+  `cpu_rob_pkg.ROB_COUNT_WIDTH`在该小top未使用，LSQ自身`latch/width/UNOPTFLAT/error`均为0；
+- 首次lint忘记`--timing`的15条`NEEDTIMINGOPT`明确记录为命令失败，不计RTL失败；受限沙箱
+  对`C:/msys64/tmp`的写失败同样属于INFRA，授权临时目录复跑后通过；
+- smoke 13/13；full从04B的79项增加LSQ后为80/80，归档`20260804_195242`；pipeline
+  仍为2318/1795/0.774374。因为LSQ未活动，本阶段不重复v2，05B接线必须重新跑完整门禁。
