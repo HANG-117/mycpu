@@ -10,10 +10,6 @@ module ex2_stage(
     input  ex1_ex2_ctrl_t ctrl_i,
     input  logic          valid_i,
 
-    // CSR 文件异步读结果；myCPU 顶层负责 CSR bypass
-    input  logic [31:0] csr_rdata_i,
-    input  logic        csr_illegal_i,
-
     output ex_mem_data_t data_o,
     output ex_mem_ctrl_t ctrl_o,
 
@@ -209,7 +205,8 @@ module ex2_stage(
         csr_wdata = 32'b0;
         csr_write = 1'b0;
 
-        if (valid_i && ctrl_i.csr && !csr_illegal_i && !ctrl_i.exc_valid) begin
+        if (valid_i && ctrl_i.csr && !data_i.csr_illegal_shadow &&
+            !ctrl_i.exc_valid) begin
             unique case (ctrl_i.csr_op)
                 CSR_OP_RW,
                 CSR_OP_RWI: begin
@@ -219,13 +216,13 @@ module ex2_stage(
 
                 CSR_OP_RS,
                 CSR_OP_RSI: begin
-                    csr_wdata = csr_rdata_i | csr_src;
+                    csr_wdata = data_i.csr_rdata_shadow | csr_src;
                     csr_write = (csr_src != 32'b0);
                 end
 
                 CSR_OP_RC,
                 CSR_OP_RCI: begin
-                    csr_wdata = csr_rdata_i & ~csr_src;
+                    csr_wdata = data_i.csr_rdata_shadow & ~csr_src;
                     csr_write = (csr_src != 32'b0);
                 end
 
@@ -301,8 +298,8 @@ module ex2_stage(
                 data_o.bypass_valid = div_valid_out;
                 data_o.bypass_value = div_result;
             end else if (ctrl_i.csr) begin
-                data_o.bypass_valid = !csr_illegal_i;
-                data_o.bypass_value = csr_rdata_i;
+                data_o.bypass_valid = !data_i.csr_illegal_shadow;
+                data_o.bypass_value = data_i.csr_rdata_shadow;
             end
         end
     end
@@ -319,7 +316,7 @@ module ex2_stage(
     assign data_o.div_valid     = div_valid_out;
 
     assign data_o.csr_addr      = data_i.csr_addr;
-    assign data_o.csr_rdata     = csr_rdata_i;
+    assign data_o.csr_rdata     = data_i.csr_rdata_shadow;
     assign data_o.csr_wdata     = csr_wdata;
 
 
@@ -366,7 +363,8 @@ module ex2_stage(
         ctrl_o.exc_cause = ctrl_i.exc_cause;
         ctrl_o.exc_tval  = ctrl_i.exc_tval;
 
-        if (!ctrl_i.exc_valid && valid_i && ctrl_i.csr && csr_illegal_i) begin
+        if (!ctrl_i.exc_valid && valid_i && ctrl_i.csr &&
+            data_i.csr_illegal_shadow) begin
             ctrl_o.exc_valid = 1'b1;
             ctrl_o.exc_cause = CAUSE_ILLEGAL_INSN;
             ctrl_o.exc_tval  = data_i.instr;

@@ -76,6 +76,7 @@ module myCPU(
     logic          ex2_fast_bypass_valid;
     logic [31:0]   ex2_fast_bypass_value;
     logic          ex2_store_overlay_valid;
+    logic          ex2_csr_resident;
 
     ex_mem_data_t  ex_mem_data;
     ex_mem_ctrl_t  ex_mem_ctrl;
@@ -282,6 +283,7 @@ module myCPU(
     assign ex2_store_overlay_valid = ex1_ex2_valid &&
                                      ex1_ex2_ctrl.store &&
                                      !ex1_ex2_ctrl.exc_valid;
+    assign ex2_csr_resident = ex1_ex2_valid && ex1_ex2_ctrl.csr;
     
     // ============================================================
     // 中断返回 PC
@@ -295,7 +297,7 @@ module myCPU(
     // 控制状态寄存器（CSR）/ 陷入信号
     // ============================================================
     logic [31:0] csr_rdata_raw;
-    logic [31:0] csr_rdata_bypass;
+    logic [31:0] csr_rdata_ex1;
     logic        csr_illegal_raw;
 
     logic [31:0] mtvec;
@@ -324,29 +326,30 @@ module myCPU(
     // 中断源不再在 core 内部 tie 0，改由 SoC 输入。
     // 其中 irq_timer_i 后续由 clint_timer.sv 的 mtip_o 驱动。
 
-    // 控制状态寄存器（CSR）旁路：解决 csrw 后紧跟 csrr、CSR 读后紧跟普通指令的数据相关。
-    // 拆 EX 后，CSR 真正执行点在 EX2，
-    // 所以 bypass 判断必须看 EX1/EX2，而不是 ID/EX。
+    // CSR is read beside EX1 and captured in the EX1/EX2 shadow packet.  An
+    // immediately older CSR is held out of EX1 for one cycle; once it reaches
+    // EX/MEM, this registered bypass supplies its new value.  This splits the
+    // CSR address/read mux from the EX2 RW/RS/RC operation.
     always_comb begin
-        csr_rdata_bypass = csr_rdata_raw;
+        csr_rdata_ex1 = csr_rdata_raw;
 
-        if (ex1_ex2_valid &&
-            ex1_ex2_ctrl.csr &&
+        if (id_ex_valid &&
+            id_ex_ctrl.csr &&
             ex_mem_valid &&
             ex_mem_ctrl.csr_write &&
-            (ex_mem_data.csr_addr == ex1_ex2_data.csr_addr) &&
-            (ex1_ex2_data.csr_addr != CSR_SATP)) begin
+            (ex_mem_data.csr_addr == id_ex_data.csr_addr) &&
+            (id_ex_data.csr_addr != CSR_SATP)) begin
 
-            csr_rdata_bypass = ex_mem_data.csr_wdata;
+            csr_rdata_ex1 = ex_mem_data.csr_wdata;
 
-        end else if (ex1_ex2_valid &&
-                    ex1_ex2_ctrl.csr &&
+        end else if (id_ex_valid &&
+                    id_ex_ctrl.csr &&
                     mem_wb_valid &&
                     mem_wb_ctrl.csr_write &&
-                    (mem_wb_data.csr_addr == ex1_ex2_data.csr_addr) &&
-                    (ex1_ex2_data.csr_addr != CSR_SATP)) begin
+                    (mem_wb_data.csr_addr == id_ex_data.csr_addr) &&
+                    (id_ex_data.csr_addr != CSR_SATP)) begin
 
-            csr_rdata_bypass = mem_wb_data.csr_wdata;
+            csr_rdata_ex1 = mem_wb_data.csr_wdata;
         end
     end
 
@@ -354,7 +357,7 @@ module myCPU(
         .clk            (cpu_clk),
         .rst            (cpu_rst),
 
-        .csr_raddr_i    (ex1_ex2_data.csr_addr),
+        .csr_raddr_i    (id_ex_data.csr_addr),
         .csr_rdata_o    (csr_rdata_raw),
         .csr_illegal_o  (csr_illegal_raw),
 
@@ -555,6 +558,7 @@ module myCPU(
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex2_valid_i   (ex1_ex2_valid),
         .fwd_ex2_store_overlay_valid_i(ex2_store_overlay_valid),
+        .fwd_ex2_csr_resident_i(ex2_csr_resident),
         .fwd_ex2_bypass_valid_i(ex2_fast_bypass_valid),
         .fwd_ex2_bypass_value_i(ex2_fast_bypass_value),
         .fwd_ex_mem_data_i (ex_mem_data),
@@ -571,6 +575,8 @@ module myCPU(
         .fwd_mem_wb_rd_valid_i (mem_wb_ctrl.rd_valid),
         .fwd_mem_wb_valid_i(mem_wb_valid),
         .wb_wdata_i        (wb_rd_wdata),
+        .csr_rdata_i       (csr_rdata_ex1),
+        .csr_illegal_i     (csr_illegal_raw),
         .early_load_hit_i  (early_dcache_probe_hit),
         .early_load_rdata_i(early_dcache_probe_rdata),
         .early_load_addr_i (id_ex_early_load_addr),
@@ -613,9 +619,6 @@ module myCPU(
         .data_i        (ex1_ex2_data),
         .ctrl_i        (ex1_ex2_ctrl),
         .valid_i       (ex1_ex2_valid),
-
-        .csr_rdata_i   (csr_rdata_bypass),
-        .csr_illegal_i (csr_illegal_raw),
 
         .fast_bypass_valid_o(ex2_fast_bypass_valid),
         .fast_bypass_value_o(ex2_fast_bypass_value),

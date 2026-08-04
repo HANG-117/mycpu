@@ -10,6 +10,7 @@ module ex1_stage(
     input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
     input  logic         fwd_ex2_valid_i,
     input  logic         fwd_ex2_store_overlay_valid_i,
+    input  logic         fwd_ex2_csr_resident_i,
     input  logic         fwd_ex2_bypass_valid_i,
     input  logic [31:0]  fwd_ex2_bypass_value_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
@@ -23,6 +24,10 @@ module ex1_stage(
     input  logic         fwd_mem_wb_rd_valid_i,
     input  logic         fwd_mem_wb_valid_i,
     input  logic [31:0]  wb_wdata_i,
+
+    // CSR read/bypass is performed beside EX1 and captured in EX1/EX2.
+    input  logic [31:0]  csr_rdata_i,
+    input  logic         csr_illegal_i,
 
     input  logic         early_load_hit_i,
     input  logic [31:0]  early_load_rdata_i,
@@ -52,6 +57,7 @@ module ex1_stage(
     logic        ex_mem_load_dependency;
     logic        ex_mem_load_result_available;
     logic        ex_mem_load_wait;
+    logic        csr_shadow_wait;
     logic [31:0] early_load_effective_addr;
     logic [31:0] early_load_forward_data;
     logic        early_load_forward_hit;
@@ -97,9 +103,16 @@ module ex1_stage(
                                fwd_ex_mem_result_valid_i);
     assign ex_mem_load_wait = ex_mem_load_dependency &&
                               !ex_mem_load_result_available;
-    assign result_valid_o = valid_i && !ex2_load_wait && !ex_mem_load_wait;
+    // Do not build a combinational EX2-CSR-result -> EX1-shadow bypass.  A
+    // following CSR waits until the older CSR has entered EX/MEM, where its
+    // registered write value is already part of the normal CSR bypass mux.
+    assign csr_shadow_wait = valid_i && ctrl_i.csr &&
+                             fwd_ex2_csr_resident_i;
+    assign result_valid_o = valid_i && !ex2_load_wait && !ex_mem_load_wait &&
+                            !csr_shadow_wait;
     assign allowin_o = !valid_i ||
-                       (ex2_allowin_i && !ex2_load_wait && !ex_mem_load_wait);
+                       (ex2_allowin_i && !ex2_load_wait && !ex_mem_load_wait &&
+                        !csr_shadow_wait);
 
     // ============================================================
     // EX1 直接观察其后面的 EX2、EX/MEM、MEM/WB 寄存器。
@@ -353,6 +366,8 @@ module ex1_stage(
 
     // CSR source 必须在 EX1 使用 forwarding 后的 rs1 生成
     assign data_o.csr_src       = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val;
+    assign data_o.csr_rdata_shadow   = csr_rdata_i;
+    assign data_o.csr_illegal_shadow = csr_illegal_i;
 
 
     // ============================================================
