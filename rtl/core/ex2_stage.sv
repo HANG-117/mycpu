@@ -196,12 +196,15 @@ module ex2_stage(
     // ============================================================
     // CSR write data
     //
-    // CSR source 已经在 EX1 用 forwarding 后的 rs1 生成。
-    // EX2 不再使用 csr_imm / csr_zimm。
+    // Register-form CSR instructions reuse the forwarded rs1 value already
+    // registered in EX1/EX2.  Immediate forms reconstruct zimm directly from
+    // the registered instruction, avoiding a duplicate 32-bit csr_src bank.
     // ============================================================
 
     always_comb begin
-        csr_src   = data_i.csr_src;
+        csr_src   = ctrl_i.csr_op[2]
+                  ? {27'b0, data_i.instr[19:15]}
+                  : data_i.rs1_val;
         csr_wdata = 32'b0;
         csr_write = 1'b0;
 

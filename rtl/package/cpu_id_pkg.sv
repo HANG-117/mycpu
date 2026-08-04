@@ -21,7 +21,6 @@ package cpu_id_pkg;
 
         // CSR 元信息
         logic [11:0] csr_addr;
-        logic [4:0]  csr_zimm;
     } id_ex_data_t;
 
     typedef struct packed {
@@ -53,7 +52,6 @@ package cpu_id_pkg;
         // CSR / SYSTEM 控制
         logic        csr;
         logic [2:0]  csr_op;
-        logic        csr_imm;
 
         logic        sys_ecall;
         logic        sys_ebreak;

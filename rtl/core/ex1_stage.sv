@@ -384,8 +384,6 @@ module ex1_stage(
 
     assign data_o.csr_addr      = data_i.csr_addr;
 
-    // CSR source 必须在 EX1 使用 forwarding 后的 rs1 生成
-    assign data_o.csr_src       = ctrl_i.csr_imm ? {27'b0, data_i.csr_zimm} : ex_rs1_val;
     assign data_o.csr_rdata_shadow   = csr_rdata_i;
     assign data_o.csr_illegal_shadow = csr_illegal_i;
 
@@ -393,8 +391,7 @@ module ex1_stage(
     // ============================================================
     // Ctrl package to EX1/EX2 reg
     //
-    // alu_rs1_sel / alu_rs2_sel / csr_imm 不再传给 EX2，
-    // 因为 EX1 已经用完。
+    // alu_rs1_sel / alu_rs2_sel 不再传给 EX2，因为 EX1 已经用完。
     // ============================================================
 
     assign ctrl_o.exec          = ctrl_i.exec;

@@ -63,7 +63,6 @@ package cpu_ex_pkg;
         logic [7:0] chooser_idx;
 
         logic [11:0] csr_addr;
-        logic [31:0] csr_src;
         // CSR file lookup and older-stage bypass are completed in EX1.  EX2
         // consumes this registered shadow packet instead of placing the CSR
         // read mux and the CSR ALU in one setup path.

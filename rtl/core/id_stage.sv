@@ -77,7 +77,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
     logic        dec_csr;
     logic [2:0]  dec_csr_op;
-    logic        dec_csr_imm;
 
     logic        dec_sys_ecall;
     logic        dec_sys_ebreak;
@@ -87,6 +86,8 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_illegal_instr;
     logic        dec_uses_rs1;
     logic        dec_uses_rs2;
+    logic        hazard_uses_rs1;
+    logic        hazard_uses_rs2;
     logic        dep_id_ex;
     logic        dep_ex1_ex2_late;
     logic        dep_ex_mem_load;
@@ -96,23 +97,59 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign rs1 = data_i.instr[19:15];
     assign rs2 = data_i.instr[24:20];
 
+    // Dedicated, timing-oriented predecode for RAW detection.  The full
+    // decoder still generates architectural controls, while this small cone
+    // looks only at the major opcode and CSR funct3.  Ignoring instr[1:0] is
+    // conservative for unsupported encodings and keeps those low opcode bits
+    // out of the IF/ID FIFO pop/head/count path.
+    always_comb begin
+        hazard_uses_rs1 = 1'b0;
+        hazard_uses_rs2 = 1'b0;
+
+        unique case (data_i.instr[6:2])
+            5'b01100: begin // OP, including the M extension
+                hazard_uses_rs1 = 1'b1;
+                hazard_uses_rs2 = 1'b1;
+            end
+
+            5'b00100,       // OP-IMM
+            5'b00000,       // LOAD
+            5'b11001:       // JALR
+                hazard_uses_rs1 = 1'b1;
+
+            5'b01000,       // STORE
+            5'b11000: begin // BRANCH
+                hazard_uses_rs1 = 1'b1;
+                hazard_uses_rs2 = 1'b1;
+            end
+
+            5'b11100: begin // Register-form Zicsr instructions
+                hazard_uses_rs1 = (data_i.instr[14:12] != 3'b000) &&
+                                  !data_i.instr[14];
+            end
+
+            default: begin
+            end
+        endcase
+    end
+
     always_comb begin
         dep_id_ex = if_id_valid_i && id_ex_valid_i && id_ex_rd_valid_i &&
                     (id_ex_rd_i != 5'd0) &&
-                    ((dec_uses_rs1 && (id_ex_rd_i == rs1)) ||
-                     (dec_uses_rs2 && (id_ex_rd_i == rs2)));
+                    ((hazard_uses_rs1 && (id_ex_rd_i == rs1)) ||
+                     (hazard_uses_rs2 && (id_ex_rd_i == rs2)));
         dep_ex1_ex2_late = if_id_valid_i && ex1_ex2_valid_i &&
                             ex1_ex2_rd_valid_i &&
                             (ex1_ex2_load_i || ex1_ex2_mul_i ||
                              ex1_ex2_div_i || ex1_ex2_csr_i) &&
                             (ex1_ex2_rd_i != 5'd0) &&
-                            ((dec_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
-                             (dec_uses_rs2 && (ex1_ex2_rd_i == rs2)));
+                            ((hazard_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
+                             (hazard_uses_rs2 && (ex1_ex2_rd_i == rs2)));
         dep_ex_mem_load = if_id_valid_i && ex_mem_valid_i &&
                           ex_mem_rd_valid_i && ex_mem_load_i &&
                           (ex_mem_rd_i != 5'd0) &&
-                          ((dec_uses_rs1 && (ex_mem_rd_i == rs1)) ||
-                           (dec_uses_rs2 && (ex_mem_rd_i == rs2)));
+                          ((hazard_uses_rs1 && (ex_mem_rd_i == rs1)) ||
+                           (hazard_uses_rs2 && (ex_mem_rd_i == rs2)));
     end
 
     assign raw_stall_load_o = dep_id_ex && id_ex_load_i;
@@ -169,7 +206,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
         .csr_o             (dec_csr),
         .csr_op_o          (dec_csr_op),
-        .csr_imm_o         (dec_csr_imm),
+        .csr_imm_o         (),
 
         .sys_ecall_o       (dec_sys_ecall),
         .sys_ebreak_o      (dec_sys_ebreak),
@@ -201,7 +238,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign id_data_o.rd            = data_i.instr[11:7];
 
     assign id_data_o.csr_addr      = data_i.instr[31:20];
-    assign id_data_o.csr_zimm      = data_i.instr[19:15];
 
     assign id_data_o.local_pht_state  = data_i.local_pht_state;
     assign id_data_o.global_pht_state = data_i.global_pht_state;
@@ -248,7 +284,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
         id_ctrl_o.csr             = dec_csr;
         id_ctrl_o.csr_op          = dec_csr_op;
-        id_ctrl_o.csr_imm         = dec_csr_imm;
 
         id_ctrl_o.sys_ecall       = dec_sys_ecall;
         id_ctrl_o.sys_ebreak      = dec_sys_ebreak;
