@@ -9,6 +9,7 @@ module ex1_stage(
     input  ex_mem_data_t fwd_ex2_data_i,
     input  ex_mem_ctrl_t fwd_ex2_ctrl_i,
     input  logic         fwd_ex2_valid_i,
+    input  logic         fwd_ex2_store_overlay_valid_i,
     input  logic         fwd_ex2_bypass_valid_i,
     input  logic [31:0]  fwd_ex2_bypass_value_i,
     input  ex_mem_data_t fwd_ex_mem_data_i,
@@ -187,8 +188,7 @@ module ex1_stage(
                                   early_load_effective_addr[17:2]);
         ex2_store_same_word = early_load_probe_safe_i &&
                               valid_i && ctrl_i.load &&
-                              fwd_ex2_valid_i && fwd_ex2_ctrl_i.store &&
-                              !fwd_ex2_ctrl_i.exc_valid &&
+                              fwd_ex2_store_overlay_valid_i &&
                               (ex2_store_addr_fast[17:2] ==
                                early_load_effective_addr[17:2]);
         early_load_forward_hit = early_load_hit_i;

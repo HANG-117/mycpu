@@ -75,6 +75,7 @@ module myCPU(
 
     logic          ex2_fast_bypass_valid;
     logic [31:0]   ex2_fast_bypass_value;
+    logic          ex2_store_overlay_valid;
 
     ex_mem_data_t  ex_mem_data;
     ex_mem_ctrl_t  ex_mem_ctrl;
@@ -272,6 +273,15 @@ module myCPU(
     assign commit_en    = mem_wb_commit_pending;
     assign mem_wb_ready = 1'b1;
     assign lsu_stall_w  = mem_stall_w;
+
+    // Store-to-load overlay belongs to the normal memory instruction class.
+    // Qualify it from the registered pre-EX2 control packet so the late CSR
+    // address legality result, which is folded into ex_ctrl.exc_valid, cannot
+    // become part of the early-load forwarding data cone.  A token cannot be
+    // both a store and a CSR instruction.
+    assign ex2_store_overlay_valid = ex1_ex2_valid &&
+                                     ex1_ex2_ctrl.store &&
+                                     !ex1_ex2_ctrl.exc_valid;
     
     // ============================================================
     // 中断返回 PC
@@ -544,6 +554,7 @@ module myCPU(
         .fwd_ex2_data_i    (ex_data),
         .fwd_ex2_ctrl_i    (ex_ctrl),
         .fwd_ex2_valid_i   (ex1_ex2_valid),
+        .fwd_ex2_store_overlay_valid_i(ex2_store_overlay_valid),
         .fwd_ex2_bypass_valid_i(ex2_fast_bypass_valid),
         .fwd_ex2_bypass_value_i(ex2_fast_bypass_value),
         .fwd_ex_mem_data_i (ex_mem_data),
