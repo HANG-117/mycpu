@@ -19,7 +19,8 @@ TESTS := \
 	t05_illegal_csr \
 	t06_mstatus_mret \
 	t07_clint_timer_irq \
-	t08_forward_mux
+	t08_forward_mux \
+	t09_illegal_instr_tval
 
 ELFS  := $(addprefix $(OUT_DIR)/,$(addsuffix .elf,$(TESTS)))
 DUMPS := $(addprefix $(OUT_DIR)/,$(addsuffix .dump,$(TESTS)))

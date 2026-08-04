@@ -73,7 +73,6 @@ package cpu_ex_pkg;
 
         logic        exc_valid;
         logic [31:0] exc_cause;
-        logic [31:0] exc_tval;
     } ex1_ex2_ctrl_t;
 
     typedef struct packed {

@@ -60,10 +60,11 @@ package cpu_id_pkg;
         logic        sys_mret;
         logic        sys_wfi;
 
-        // 异常元信息。exception = 当前指令自己导致的 trap。
+        // 前级只携带异常有效位和 cause。非法指令的 tval 在 EX2
+        // 使用已经寄存的 instr 重建，避免 32 位 instr/tval 选择网络
+        // 进入 ID/EX 的宽控制路径。
         logic        exc_valid;
         logic [31:0] exc_cause;
-        logic [31:0] exc_tval;
     } id_ex_ctrl_t;
 
 endpackage

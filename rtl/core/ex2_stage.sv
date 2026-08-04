@@ -354,14 +354,18 @@ module ex2_stage(
     // ============================================================
     // Exception output
     //
-    // 先保留前级异常。
-    // 如果本条是 CSR 且 CSR illegal，则在 EX2 转成非法指令异常。
+    // 前级只传递 valid/cause。非法指令的 tval 在这里使用已经
+    // 寄存的 instr 重建；ECALL/EBREAK 的 tval 为 0。这样可以避免
+    // IF/ID 译码结果驱动 32 位 ID/EX.exc_tval 寄存器。
+    // 如果本条是 CSR 且 CSR illegal，也在 EX2 转成非法指令异常。
     // ============================================================
 
     always_comb begin
         ctrl_o.exc_valid = ctrl_i.exc_valid;
         ctrl_o.exc_cause = ctrl_i.exc_cause;
-        ctrl_o.exc_tval  = ctrl_i.exc_tval;
+        ctrl_o.exc_tval  = (ctrl_i.exc_valid &&
+                            (ctrl_i.exc_cause == CAUSE_ILLEGAL_INSN))
+                         ? data_i.instr : 32'b0;
 
         if (!ctrl_i.exc_valid && valid_i && ctrl_i.csr &&
             data_i.csr_illegal_shadow) begin

@@ -39,3 +39,4 @@ regression/reports/
 
 # macOS Finder metadata
 .DS_Store
+coe/test_dataset/

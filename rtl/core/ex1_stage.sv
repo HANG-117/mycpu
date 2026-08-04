@@ -412,6 +412,5 @@ module ex1_stage(
 
     assign ctrl_o.exc_valid     = ctrl_i.exc_valid;
     assign ctrl_o.exc_cause     = ctrl_i.exc_cause;
-    assign ctrl_o.exc_tval      = ctrl_i.exc_tval;
 
 endmodule

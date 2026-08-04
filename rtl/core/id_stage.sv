@@ -257,20 +257,16 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
         id_ctrl_o.exc_valid       = 1'b0;
         id_ctrl_o.exc_cause       = 32'b0;
-        id_ctrl_o.exc_tval        = 32'b0;
 
         if (dec_illegal_instr) begin
             id_ctrl_o.exc_valid = 1'b1;
             id_ctrl_o.exc_cause = CAUSE_ILLEGAL_INSN;
-            id_ctrl_o.exc_tval  = data_i.instr;
         end else if (dec_sys_ecall) begin
             id_ctrl_o.exc_valid = 1'b1;
             id_ctrl_o.exc_cause = (current_priv_i == PRIV_U) ? CAUSE_ECALL_U : CAUSE_ECALL_M;
-            id_ctrl_o.exc_tval  = 32'b0;
         end else if (dec_sys_ebreak) begin
             id_ctrl_o.exc_valid = 1'b1;
             id_ctrl_o.exc_cause = CAUSE_BREAKPOINT;
-            id_ctrl_o.exc_tval  = 32'b0;
         end
     end
 
