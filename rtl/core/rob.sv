@@ -170,6 +170,8 @@ module rob (
     logic       retire_terminal_d;
     logic       retire_fire_d;
     logic       retire_priority_over_recover_d;
+    logic       tag_query_complete0_accept;
+    logic       tag_query_complete1_accept;
     logic [ROB_COUNT_WIDTH-1:0] recover_keep_count_d;
     logic [ROB_INDEX_WIDTH-1:0] head_index_d;
     logic [ROB_INDEX_WIDTH-1:0] next_head_index_d;
@@ -399,33 +401,6 @@ module rob (
             end
         end
 
-        early_load_query_distance_d =
-            early_load_query_tag_i[ROB_INDEX_WIDTH-1:0] - head_index_q;
-        early_load_blocked_by_store_o = 1'b0;
-        if (early_load_query_valid_i &&
-            entries_q[early_load_query_tag_i[ROB_INDEX_WIDTH-1:0]].valid &&
-            (entries_q[early_load_query_tag_i[ROB_INDEX_WIDTH-1:0]].tag ==
-             early_load_query_tag_i)) begin
-            for (int early_store_i = 0;
-                 early_store_i < ROB_ENTRY_NUM;
-                 early_store_i = early_store_i + 1) begin
-                if (entries_q[early_store_i].valid &&
-                    entries_q[early_store_i].is_store &&
-                    ((ROB_INDEX_WIDTH'(early_store_i) - head_index_q) <
-                     early_load_query_distance_d)) begin
-                    if (!entries_q[early_store_i].store_addr_valid ||
-                        (!entries_q[early_store_i].exception_valid &&
-                         (!early_load_query_is_dram_i ||
-                          entries_q[early_store_i].is_mmio ||
-                         (entries_q[early_store_i].store_addr[31:2] ==
-                          early_load_query_addr_i[31:2]) &&
-                         (|(entries_q[early_store_i].store_be &
-                            early_load_query_be_i)))))
-                        early_load_blocked_by_store_o = 1'b1;
-                end
-            end
-        end
-
         // Walk from oldest to youngest and overwrite on every match.  The
         // final match is therefore the architecturally newest live producer
         // for that source register.  A not-yet-complete younger writer
@@ -475,58 +450,6 @@ module rob (
                         entries_q[head_index_q + ROB_INDEX_WIDTH'(src_i)].rd_wdata;
                 end
             end
-        end
-
-        // Resolve a previously captured producer identity.  A tag mismatch
-        // means the slot was recovered/reused and must never supply a value.
-        src1_tag_ready_o = 1'b0;
-        src1_tag_value_o = 32'd0;
-        if (src1_tag_query_valid_i &&
-            entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].valid &&
-            (entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].tag ==
-             src1_tag_query_i) &&
-            entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].ready &&
-            !entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].exception_valid) begin
-            src1_tag_ready_o = 1'b1;
-            src1_tag_value_o =
-                entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].rd_wdata;
-        end
-        if (src1_tag_query_valid_i && complete_accept_o[0] &&
-            (complete_i.lane0.tag == src1_tag_query_i) &&
-            !complete_i.lane0.exception_valid) begin
-            src1_tag_ready_o = 1'b1;
-            src1_tag_value_o = complete_i.lane0.rd_wdata;
-        end
-        if (src1_tag_query_valid_i && complete_accept_o[1] &&
-            (complete_i.lane1.tag == src1_tag_query_i) &&
-            !complete_i.lane1.exception_valid) begin
-            src1_tag_ready_o = 1'b1;
-            src1_tag_value_o = complete_i.lane1.rd_wdata;
-        end
-
-        src2_tag_ready_o = 1'b0;
-        src2_tag_value_o = 32'd0;
-        if (src2_tag_query_valid_i &&
-            entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].valid &&
-            (entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].tag ==
-             src2_tag_query_i) &&
-            entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].ready &&
-            !entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].exception_valid) begin
-            src2_tag_ready_o = 1'b1;
-            src2_tag_value_o =
-                entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].rd_wdata;
-        end
-        if (src2_tag_query_valid_i && complete_accept_o[0] &&
-            (complete_i.lane0.tag == src2_tag_query_i) &&
-            !complete_i.lane0.exception_valid) begin
-            src2_tag_ready_o = 1'b1;
-            src2_tag_value_o = complete_i.lane0.rd_wdata;
-        end
-        if (src2_tag_query_valid_i && complete_accept_o[1] &&
-            (complete_i.lane1.tag == src2_tag_query_i) &&
-            !complete_i.lane1.exception_valid) begin
-            src2_tag_ready_o = 1'b1;
-            src2_tag_value_o = complete_i.lane1.rd_wdata;
         end
 
         // The current CSR may execute after an older CSR has left MEM/WB but
@@ -722,6 +645,103 @@ module rob (
         if (!flush_i && !recover_valid_i && !retire_terminal_d) begin
             alloc_ready_o[0] = (available_count_d >= 1);
             alloc_ready_o[1] = (available_count_d >= 2);
+        end
+    end
+
+    // Keep the adjacent EX2 load-order query independent of retirement and
+    // all current IQ operand queries. It reads only registered ROB entries.
+    always_comb begin
+        early_load_query_distance_d =
+            early_load_query_tag_i[ROB_INDEX_WIDTH-1:0] - head_index_q;
+        early_load_blocked_by_store_o = 1'b0;
+        if (early_load_query_valid_i &&
+            entries_q[early_load_query_tag_i[ROB_INDEX_WIDTH-1:0]].valid &&
+            (entries_q[early_load_query_tag_i[ROB_INDEX_WIDTH-1:0]].tag ==
+             early_load_query_tag_i)) begin
+            for (int early_store_i = 0;
+                 early_store_i < ROB_ENTRY_NUM;
+                 early_store_i = early_store_i + 1) begin
+                if (entries_q[early_store_i].valid &&
+                    entries_q[early_store_i].is_store &&
+                    ((ROB_INDEX_WIDTH'(early_store_i) - head_index_q) <
+                     early_load_query_distance_d)) begin
+                    if (!entries_q[early_store_i].store_addr_valid ||
+                        (!entries_q[early_store_i].exception_valid &&
+                         (!early_load_query_is_dram_i ||
+                          entries_q[early_store_i].is_mmio ||
+                         (entries_q[early_store_i].store_addr[31:2] ==
+                          early_load_query_addr_i[31:2]) &&
+                         (|(entries_q[early_store_i].store_be &
+                            early_load_query_be_i)))))
+                        early_load_blocked_by_store_o = 1'b1;
+                end
+            end
+        end
+    end
+
+    // Exact-tag replay is intentionally isolated from the main ROB control
+    // block. It depends only on registered entry state and the completion
+    // lanes, so an EX1 operand query cannot inherit retirement/recovery logic.
+    always_comb begin
+        tag_query_complete0_accept = complete_i.lane0.valid &&
+            entries_q[complete_i.lane0.tag[ROB_INDEX_WIDTH-1:0]].valid &&
+            !entries_q[complete_i.lane0.tag[ROB_INDEX_WIDTH-1:0]].ready &&
+            (entries_q[complete_i.lane0.tag[ROB_INDEX_WIDTH-1:0]].tag ==
+             complete_i.lane0.tag);
+        tag_query_complete1_accept = complete_i.lane1.valid &&
+            entries_q[complete_i.lane1.tag[ROB_INDEX_WIDTH-1:0]].valid &&
+            !entries_q[complete_i.lane1.tag[ROB_INDEX_WIDTH-1:0]].ready &&
+            (entries_q[complete_i.lane1.tag[ROB_INDEX_WIDTH-1:0]].tag ==
+             complete_i.lane1.tag);
+
+        src1_tag_ready_o = 1'b0;
+        src1_tag_value_o = 32'd0;
+        if (src1_tag_query_valid_i &&
+            entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].valid &&
+            (entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].tag ==
+             src1_tag_query_i) &&
+            entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].ready &&
+            !entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].exception_valid) begin
+            src1_tag_ready_o = 1'b1;
+            src1_tag_value_o =
+                entries_q[src1_tag_query_i[ROB_INDEX_WIDTH-1:0]].rd_wdata;
+        end
+        if (src1_tag_query_valid_i && tag_query_complete0_accept &&
+            (complete_i.lane0.tag == src1_tag_query_i) &&
+            !complete_i.lane0.exception_valid) begin
+            src1_tag_ready_o = 1'b1;
+            src1_tag_value_o = complete_i.lane0.rd_wdata;
+        end
+        if (src1_tag_query_valid_i && tag_query_complete1_accept &&
+            (complete_i.lane1.tag == src1_tag_query_i) &&
+            !complete_i.lane1.exception_valid) begin
+            src1_tag_ready_o = 1'b1;
+            src1_tag_value_o = complete_i.lane1.rd_wdata;
+        end
+
+        src2_tag_ready_o = 1'b0;
+        src2_tag_value_o = 32'd0;
+        if (src2_tag_query_valid_i &&
+            entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].valid &&
+            (entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].tag ==
+             src2_tag_query_i) &&
+            entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].ready &&
+            !entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].exception_valid) begin
+            src2_tag_ready_o = 1'b1;
+            src2_tag_value_o =
+                entries_q[src2_tag_query_i[ROB_INDEX_WIDTH-1:0]].rd_wdata;
+        end
+        if (src2_tag_query_valid_i && tag_query_complete0_accept &&
+            (complete_i.lane0.tag == src2_tag_query_i) &&
+            !complete_i.lane0.exception_valid) begin
+            src2_tag_ready_o = 1'b1;
+            src2_tag_value_o = complete_i.lane0.rd_wdata;
+        end
+        if (src2_tag_query_valid_i && tag_query_complete1_accept &&
+            (complete_i.lane1.tag == src2_tag_query_i) &&
+            !complete_i.lane1.exception_valid) begin
+            src2_tag_ready_o = 1'b1;
+            src2_tag_value_o = complete_i.lane1.rd_wdata;
         end
     end
 

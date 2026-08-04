@@ -615,3 +615,30 @@ Vivado，PRF读端、free-list priority select和ROB恢复扫描的Fmax/面积�
 - 整机重建后的pipeline仍为2278 cycles / 1795 commits / IPC 0.787972，与03B一致；
 - 没有运行固定五项、full、v2或PPA，不声明IQ带来IPC/Fmax/面积变化；04B活动接线
   必须重新执行五项和完整Spike门禁，失败实验不得引用本节中性烟测作为通过证据。
+
+## 2026-08-04：活动IQ checkpoint 04B（功能成功、性能回退）
+
+最终固定五项如下；提交数与03B相同，说明比较使用同一工作负载和退出边界：
+
+| 程序 | 03B cycles | 04B cycles | 04B IPC |
+|---|---:|---:|---:|
+| pipeline | 2278 | 2318 | 0.774374 |
+| divtest | 2101 | 2081 | 0.511293 |
+| branch | 6783 | 7632 | 0.739256 |
+| linkedlist | 6143 | 6768 | 0.675089 |
+| sort | 76970 | 81288 | 0.811891 |
+| 合计 | 94275 | 100087 | 0.789983 |
+
+结论：cycles增加5812（6.17%），weighted IPC下降5.81%。这不是性能优化。主要A/B：
+
+- 只用ROB accepted completion唤醒：pipeline 3636，确认一拍以上的唤醒延迟主导退化；
+- 增加EX2/MEM fast wake：pipeline 2318；五项候选100085；
+- 修复early D-cache physical tag后：divtest由失配恢复为约2080 cycles；
+- 深度8：100080，只比深度4候选少5 cycles，且pipeline/linkedlist更差，拒绝；
+- lint环拆分后的若干registered fallback实验曾出现pipeline 2529/3422等结果；恢复当前
+  accepted physical WB同拍fallback且保持`UNOPTFLAT=0`后，最终为上表100087。
+
+报告：`performance_checkpoint_04b_final.csv`；全核lint、79项full和100k v2探针均PASS。
+v2全量为492872745 cycles / 380344568 commits / IPC 0.771689，首次最终自旋在
+cycle 492872729；比03B的472694835 cycles增加20177910（4.27%），提交数不变。
+未运行Yosys/Vivado，不对Fmax、面积、功耗或真实IPS下结论。

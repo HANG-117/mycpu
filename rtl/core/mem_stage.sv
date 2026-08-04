@@ -52,6 +52,10 @@ module mem_stage (
     // recovery uses this narrower event so DCache request acceptance cannot
     // become part of the branch-recovery combinational cone.
     output logic         current_result_fire_o,
+    // Branch/jump tokens are structurally non-memory operations. Export their
+    // transfer event without the memory kill cone so retirement trap priority
+    // cannot form a combinational recovery loop.
+    output logic         branch_result_fire_o,
     // Current EX/MEM token left MEM either through the ordinary result path
     // or by detaching an accepted cache miss into the tagged completion slot.
     output logic         current_token_fire_o,
@@ -108,10 +112,12 @@ module mem_stage (
     logic current_result_fire;
     logic load_miss_detach_fire;
     logic load_pending_rsp_valid;
+    logic load_pending_rsp_selected;
     logic load_pending_rsp_fire;
     logic load_pending_rsp_drop;
     logic load_pending_rsp_matches;
     logic load_pending_valid_q;
+    logic control_transfer_priority;
     mem_wb_data_t load_pending_data_q;
     mem_wb_ctrl_t load_pending_ctrl_q;
     mem_wb_data_t current_data;
@@ -160,9 +166,12 @@ module mem_stage (
     assign dcache_rsp_matches_token = (dcache_rsp_tag == data_i.rob_tag);
     assign load_pending_rsp_matches =
         (dcache_rsp_tag == load_pending_data_q.rob_tag);
+    assign control_transfer_priority = ex_mem_valid_i &&
+        (ctrl_i.branch || ctrl_i.jump);
     assign dcache_rsp_ready = load_pending_rsp_drop ||
         (downstream_ready_i && (dcache_rsp_valid
-            ? ((load_pending_valid_q && load_pending_rsp_matches) ||
+            ? ((load_pending_valid_q && load_pending_rsp_matches &&
+                !control_transfer_priority) ||
                (!load_pending_valid_q && ex_mem_valid_i &&
                 active_cached_load && !store_forwarded_load &&
                 !early_load_hit && dcache_rsp_matches_token))
@@ -202,10 +211,10 @@ module mem_stage (
     // token from being accepted or completed twice.
     assign commit_store_issue_fire = commit_store_issue &&
         (commit_store_is_mmio_i || dcache_req_ready);
-    assign commit_store_ready_o = commit_store_done_valid_q &&
-                                  commit_store_valid_i &&
-                                  (commit_store_done_tag_q ==
-                                   commit_store_tag_i);
+    // Ready is the registered sink acknowledgement and is independent of the
+    // ROB's current valid offer. The ROB compares commit_store_done_tag_o with
+    // its head tag before accepting retirement.
+    assign commit_store_ready_o = commit_store_done_valid_q;
     assign commit_store_done_tag_o = commit_store_done_tag_q;
     assign commit_store_epoch_o = commit_store_epoch_q;
 
@@ -213,6 +222,11 @@ module mem_stage (
                                     dcache_rsp_valid &&
                                     load_pending_rsp_matches &&
                                     pending_load_tag_live_i;
+    // A resolving control transfer must reach MEM/WB on the same cycle as its
+    // redirect. A detached load response may wait one cycle; DCache ready is
+    // held low above so the response remains available.
+    assign load_pending_rsp_selected = load_pending_rsp_valid &&
+                                       !control_transfer_priority;
     assign load_pending_rsp_drop = load_pending_valid_q &&
                                    dcache_rsp_valid &&
                                    load_pending_rsp_matches &&
@@ -258,8 +272,8 @@ module mem_stage (
                                   !memory_token_killed &&
                                   current_mem_operation_complete &&
                                   !load_miss_detach_fire;
-    assign result_valid_o = load_pending_rsp_valid ||
-                            (!load_pending_rsp_valid && current_result_valid);
+    assign result_valid_o = load_pending_rsp_selected ||
+                            (!load_pending_rsp_selected && current_result_valid);
     assign current_result_forward_valid = current_result_valid &&
                              (!active_cached_load ||
                               store_forwarded_load ||
@@ -269,14 +283,16 @@ module mem_stage (
     // Pending-load data is deliberately not advertised as an EX/MEM forward:
     // EX/MEM may already contain a different younger tag.  The dependent token
     // wakes from the ROB completion port after MEM/WB captures this response.
-    assign result_forward_valid_o = !load_pending_rsp_valid &&
+    assign result_forward_valid_o = !load_pending_rsp_selected &&
                                     current_result_forward_valid;
     assign current_result_fire = current_result_valid &&
-                                 !load_pending_rsp_valid &&
+                                 !load_pending_rsp_selected &&
                                  downstream_ready_i;
-    assign load_pending_rsp_fire = load_pending_rsp_valid &&
+    assign load_pending_rsp_fire = load_pending_rsp_selected &&
                                    downstream_ready_i;
     assign current_result_fire_o = current_result_fire;
+    assign branch_result_fire_o = control_transfer_priority &&
+                                  downstream_ready_i;
     assign current_token_fire_o = current_result_fire ||
                                   load_miss_detach_fire;
     assign mem_stall_o = ex_mem_valid_i && !memory_token_killed &&
@@ -361,6 +377,7 @@ module mem_stage (
     assign current_data.instr      = data_i.instr;
     assign current_data.rob_tag    = data_i.rob_tag;
     assign current_data.rd         = data_i.rd;
+    assign current_data.dst_phy    = data_i.dst_phy;
     assign current_data.alu_result = data_i.alu_result;
     assign current_data.store_addr = pipeline_addr;
     assign current_data.store_wdata = pipeline_store_wdata;
@@ -407,7 +424,7 @@ module mem_stage (
     always_comb begin
         data_o = current_data;
         ctrl_o = current_ctrl;
-        if (load_pending_rsp_valid) begin
+        if (load_pending_rsp_selected) begin
             data_o = load_pending_data_q;
             data_o.dram_rdata = dcache_rsp_rdata;
             ctrl_o = load_pending_ctrl_q;

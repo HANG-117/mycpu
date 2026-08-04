@@ -329,3 +329,39 @@ ROB、双取指缓冲和按年龄退休接口，逐步加入 48 项 PRF、单宽
   全核lint退出码0；整机重建后pipeline保持2278/1795/0.787972；
 - 未执行full、固定五项或v2。计划标签：`checkpoint-04a-issue-queue-gate`；04B才
   替换活动`id_ex_reg/blocked slot`路径并触发完整门禁。
+
+## 2026-08-04：步骤 4B——活动深度4 oldest-ready IQ
+
+### 步骤与临界点
+
+1. 移除活动`id_ex_reg/blocked slot`，dispatch直接enqueue深度4 IQ，保留空队列同拍
+   direct issue。第一次定向因direct issue也递减队列count而触发full断言；用
+   `selected_valid`区分真实队列项后PASS；
+2. 首次整机pipeline功能PASS但为3636 cycles。确认只等ROB accepted-WB太晚后，增加
+   EX2与MEM formatted-result fast wake，physical dst随EX2/EXMEM/MEMWB传播；pipeline回到2318；
+3. 首轮五项中divtest在PC `0x800000a0`的x8失配。`+store_debug`和VCD显示store已正确写
+   `0x8013ffbc`，load实际地址也应相同，但L0 probe按architectural x2从旧producer取到
+   `0x8013ffec`。early D-cache所有流水匹配改成physical tag后divtest PASS；
+4. `-Wall`暴露跨rename/IQ/ROB/MEM/store-ready的`UNOPTFLAT`。依次拆分allocation、
+   issue offer/fire、ROB exact-source/load-order查询、pending-load/control-transfer仲裁和
+   registered store-done；最终当前accepted physical WB仍可同拍唤醒，lint保持零环；
+5. 深度4五项候选100085；深度8为100080，只改善5 cycles且单项有退化，回退深度4；
+   最终加入集成fire断言后重建，五项100087；
+6. v2准备脚本在受限MSYS中两次止于march探测，未进入RTL。核对已有`v2.elf`及新HEX后，
+   用`make -o prepare_dataset`运行同一最终二进制；100k探针无mismatch。
+
+### 当前门禁
+
+- 构建：52 modules PASS；lint：183 legacy warnings、`UNOPTFLAT=0`、`errors=0`；
+- 定向：rename、ROB、blocked-slot、IQ全部PASS；CSR 11/11；
+- full：实际79/79 PASS，归档`regression/reports/history/20260804_135259`；
+- 性能：5/5，100087 cycles / 79067 commits / 0.789983，比03B慢6.17%；
+- v2：100k为77378 commits、无mismatch；全量492872745 cycles / 380344568 commits /
+  IPC 0.771689，cycle 492872729首次进入最终自旋并稳定16拍，报告
+  `regression/reports/dataset/run_core_diff_20260804_135528.summary.txt`。
+
+### 存档边界
+
+当前只能称为“活动物理重命名 + 多项受限整数乱序选择 + 顺序提交的单发射核”。独立LSQ、
+load replay、通用内存乱序和PPA均未完成。完整v2和文档同步已完成；diff与提交核验通过后
+建立`checkpoint-04b-active-issue-queue`标签。

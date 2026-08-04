@@ -337,3 +337,13 @@ Fmax 与验证复杂度可接受。
 11. checkpoint 04A已完成未接线深度4 IQ和physical token字段：模块定向、相邻
     4/4、全核lint及pipeline烟测通过。首轮宽度告警已清零；活动cycles仍为2278，
     因此没有性能结论。04B接线继续限制年轻越过为simple-ALU，LSQ之前不放宽load。
+12. checkpoint 04B已把深度4 IQ接入活动路径。单宽dispatch/issue和顺序retire不变；
+    EX2/MEM/accepted-WB按physical tag唤醒，只有年轻simple-ALU可越过blocked head。
+    固定五项从94275增至100087 cycles（+5812，+6.17%），weighted IPC从0.838685降至
+    0.789983。深度8只追回5 cycles而回退；当前结论是功能扩窗成功、性能尚未收支平衡。
+13. 性能诊断证明只依赖ROB最终写回会把pipeline推到3636 cycles；快速唤醒恢复为2318。
+    后续优化优先分析IQ spill/wait、EX1 backpressure及受限越过命中率，而不是盲目增大深度。
+    在LSQ接入和同镜像PPA完成前，不把RTL IPC等同于FPGA IPS。
+14. 04B官方v2全量为492872745 cycles / 380344568 commits / IPC 0.771689，相对03B
+    增加20177910 cycles（4.27%）。与五项的6.17%回退方向一致，说明下一阶段应先减少
+    scheduler等待/队列驻留成本，再评估LSQ带来的可隐藏延迟；功能扩展不能冒充IPC收益。

@@ -58,11 +58,11 @@ module cpu_physical_regfile #(
             read2_ready_o = ready_q[read2_phy_i];
         end
 
-        // Writeback is also the future IQ wakeup broadcast. Make its value
-        // visible without an extra cycle, unless the same physical register is
-        // being recycled for a new destination on this edge.
-        if (wb_valid_range &&
-            !(alloc_valid_range && (alloc_phy_i == wb_phy_i))) begin
+        // Exact physical-tag writeback is visible to source reads entering the
+        // IQ. A newly allocated free tag cannot be a current RAT source, while
+        // the sequential ready bit still gives allocation priority over a
+        // stale same-tag writeback.
+        if (wb_valid_range) begin
             if (read1_phy_i == wb_phy_i) begin
                 read1_value_o = wb_value_i;
                 read1_ready_o = 1'b1;
@@ -93,7 +93,8 @@ module cpu_physical_regfile #(
             if (flush_to_commit_i)
                 ready_q <= '1;
 
-            // Allocation has priority over a stale same-tag writeback.
+            // Allocation has priority over a stale same-tag writeback on the
+            // same edge.
             if (alloc_valid_range)
                 ready_q[alloc_phy_i] <= 1'b0;
 

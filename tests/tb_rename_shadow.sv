@@ -237,13 +237,14 @@ module tb_rename_shadow;
         check_condition(!read1_ready && !ready_bitmap[first_new],
                         "new physical destination was not marked busy");
 
-        // Writeback bypass is visible immediately and remains after the edge.
+        // Exact-tag writeback bypass is visible immediately and remains after
+        // the active edge.
         wb_valid = 1'b1;
         wb_phy = first_new;
         wb_value = 32'h1111_2222;
         #1;
         check_condition(read1_ready && read1_value == 32'h1111_2222,
-                        "PRF writeback bypass was not visible");
+                        "PRF exact-tag writeback bypass was not visible");
         tick();
         wb_valid = 1'b0;
         #1;
@@ -309,8 +310,9 @@ module tb_rename_shadow;
         rename_valid = 1'b0;
         rename_rd_wen = 1'b0;
 
-        // Retirement can release and reallocate a stale physical destination
-        // in the same cycle. p32 is the second x5 writer's stale destination.
+        // Retirement releases a stale physical destination on the edge; the
+        // free-list state exposes it to rename in the following cycle. This
+        // registered boundary avoids an issue/retire/rename control loop.
         commit0_valid = 1'b1;
         commit0_rd_wen = 1'b1;
         commit0_arch = 5'd5;
@@ -323,12 +325,16 @@ module tb_rename_shadow;
         wb_phy = second_old;
         wb_value = 32'hdead_beef;
         #1;
-        check_condition(rename_ready && alloc_valid &&
-                        new_dst_phy == second_old,
-                        "same-cycle commit release was not reusable");
+        check_condition(!rename_ready && !rename_fire && !alloc_valid,
+                        "same-cycle commit release bypassed registered free state");
         tick();
         commit0_valid = 1'b0;
         commit0_rd_wen = 1'b0;
+        #1;
+        check_condition(rename_ready && rename_fire && alloc_valid &&
+                        new_dst_phy == second_old,
+                        "retired physical register was not reusable next cycle");
+        tick();
         rename_valid = 1'b0;
         rename_rd_wen = 1'b0;
         wb_valid = 1'b0;
@@ -336,7 +342,7 @@ module tb_rename_shadow;
         src1_arch = 5'd6;
         #1;
         check_condition(debug_rrat_phy == second_new && free_count == 0,
-                        "commit/reallocate did not preserve free-list count");
+                        "registered release/reallocate did not preserve free-list count");
         check_condition(src1_phy == second_old && !read1_ready,
                         "stale same-tag writeback overrode a recycled allocation");
 
@@ -429,8 +435,8 @@ module tb_rename_shadow;
         recover_live_phy[third_new] = 1'b1;
         recover_valid = 1'b1;
         #1;
-        check_condition(!rename_ready && !rename_fire,
-                        "rename was not paused during selective recovery");
+        check_condition(rename_ready && !rename_fire,
+                        "rename resource state changed during selective recovery");
         tick();
         recover_valid = 1'b0;
         debug_arch = 5'd8;

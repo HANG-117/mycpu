@@ -11,6 +11,12 @@ module tb_issue_queue;
     logic enqueue_ready;
     id_ex_data_t enqueue_data;
     id_ex_ctrl_t enqueue_ctrl;
+    logic fast_wb_valid;
+    phy_reg_t fast_wb_phy;
+    logic [31:0] fast_wb_value;
+    logic mem_wb_valid;
+    phy_reg_t mem_wb_phy;
+    logic [31:0] mem_wb_value;
     logic wb_valid;
     phy_reg_t wb_phy;
     logic [31:0] wb_value;
@@ -20,6 +26,7 @@ module tb_issue_queue;
     id_ex_ctrl_t issue_ctrl;
     logic [2:0] count;
     logic [1:0] selected_index;
+    logic issue_from_enqueue;
 
     cpu_issue_queue #(.DEPTH(4)) dut (
         .clk_i(clk),
@@ -29,6 +36,12 @@ module tb_issue_queue;
         .enqueue_ready_o(enqueue_ready),
         .enqueue_data_i(enqueue_data),
         .enqueue_ctrl_i(enqueue_ctrl),
+        .fast_wb_valid_i(fast_wb_valid),
+        .fast_wb_phy_i(fast_wb_phy),
+        .fast_wb_value_i(fast_wb_value),
+        .mem_wb_valid_i(mem_wb_valid),
+        .mem_wb_phy_i(mem_wb_phy),
+        .mem_wb_value_i(mem_wb_value),
         .wb_valid_i(wb_valid),
         .wb_phy_i(wb_phy),
         .wb_value_i(wb_value),
@@ -37,7 +50,8 @@ module tb_issue_queue;
         .issue_data_o(issue_data),
         .issue_ctrl_o(issue_ctrl),
         .count_o(count),
-        .selected_index_o(selected_index)
+        .selected_index_o(selected_index),
+        .issue_from_enqueue_o(issue_from_enqueue)
     );
 
     always #5 clk = ~clk;
@@ -144,6 +158,12 @@ module tb_issue_queue;
         enqueue_valid = 1'b0;
         enqueue_data = '0;
         enqueue_ctrl = '0;
+        fast_wb_valid = 1'b0;
+        fast_wb_phy = '0;
+        fast_wb_value = '0;
+        mem_wb_valid = 1'b0;
+        mem_wb_phy = '0;
+        mem_wb_value = '0;
         wb_valid = 1'b0;
         wb_phy = '0;
         wb_value = '0;
@@ -153,6 +173,24 @@ module tb_issue_queue;
         #1 rst = 1'b0;
         if (count != 0 || issue_valid)
             $fatal(1, "issue queue not empty after reset");
+
+        // Preserve the legacy direct path: an empty queue may send a ready
+        // incoming token straight to EX1 without storing it for one cycle.
+        @(negedge clk);
+        issue_ready = 1'b1;
+        enqueue_data = make_data(0, 0, 1'b1, 0, 1'b1);
+        enqueue_ctrl = simple_ctrl(1'b0, 1'b0);
+        enqueue_valid = 1'b1;
+        #1;
+        if (!enqueue_ready || !issue_valid || !issue_from_enqueue ||
+            issue_data.rob_tag != rob_tag_t'(0))
+            $fatal(1, "empty-queue direct issue failed");
+        @(posedge clk);
+        #1;
+        enqueue_valid = 1'b0;
+        issue_ready = 1'b0;
+        if (count != 0)
+            $fatal(1, "directly issued incoming token was incorrectly stored");
 
         // A ready load may not bypass a blocked head before an LSQ exists;
         // the oldest ready side-effect-free integer token may do so.
@@ -210,6 +248,29 @@ module tb_issue_queue;
         @(posedge clk);
         #1 wb_valid = 1'b0;
         consume_expect(4);
+
+        // Independent EX2 and MEM broadcasts may satisfy both sources in the
+        // same cycle.  A single-issue core still needs this when two older
+        // producers occupy adjacent execution stages.
+        enqueue_token(make_data(13, 42, 1'b0, 43, 1'b0),
+                      simple_ctrl(1'b1, 1'b1));
+        @(negedge clk);
+        fast_wb_valid = 1'b1;
+        fast_wb_phy = phy_reg_t'(42);
+        fast_wb_value = 32'h4242_4242;
+        mem_wb_valid = 1'b1;
+        mem_wb_phy = phy_reg_t'(43);
+        mem_wb_value = 32'h4343_4343;
+        #1;
+        if (!issue_valid || issue_data.rob_tag != rob_tag_t'(13) ||
+            issue_data.rs1_val != 32'h4242_4242 ||
+            issue_data.rs2_val != 32'h4343_4343)
+            $fatal(1, "simultaneous EX2/MEM wakeup failed");
+        @(posedge clk);
+        #1;
+        fast_wb_valid = 1'b0;
+        mem_wb_valid = 1'b0;
+        consume_expect(13);
 
         // WB on the enqueue edge must be folded into the captured token.
         @(negedge clk);

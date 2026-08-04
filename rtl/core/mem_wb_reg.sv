@@ -56,6 +56,7 @@ module mem_wb_reg (
                 data_o.instr    <= data_i.instr;
                 data_o.rob_tag  <= data_i.rob_tag;
                 data_o.rd       <= data_i.rd;
+                data_o.dst_phy  <= data_i.dst_phy;
                 data_o.pc_plus4 <= data_i.pc_plus4;
                 data_o.next_pc  <= data_i.next_pc;
                 data_o.csr_addr <= data_i.csr_addr;

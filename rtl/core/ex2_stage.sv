@@ -260,6 +260,7 @@ module ex2_stage(
     assign data_o.instr         = data_i.instr;
     assign data_o.rob_tag       = data_i.rob_tag;
     assign data_o.rd            = data_i.rd;
+    assign data_o.dst_phy       = data_i.dst_phy;
     assign data_o.imm           = data_i.imm;
 
     assign data_o.alu_result    = alu_result;
@@ -285,12 +286,17 @@ module ex2_stage(
         fast_bypass_value_o = alu_result;
 
         if (valid_i && ctrl_i.rd_valid &&
-            !ctrl_i.exc_valid && !ctrl_i.mul &&
-            !ctrl_i.div && !ctrl_i.csr &&
+            !ctrl_i.exc_valid && !ctrl_i.csr &&
             !(ctrl_i.load && lsu_addr_misaligned)) begin
             if (ctrl_i.load) begin
                 fast_bypass_valid_o = data_i.load_hit_early;
                 fast_bypass_value_o = formatted_early_load;
+            end else if (ctrl_i.mul) begin
+                fast_bypass_valid_o = mul_valid_out;
+                fast_bypass_value_o = mul_result;
+            end else if (ctrl_i.div) begin
+                fast_bypass_valid_o = div_valid_out;
+                fast_bypass_value_o = div_result;
             end else begin
                 fast_bypass_valid_o = 1'b1;
                 fast_bypass_value_o = ctrl_i.jump

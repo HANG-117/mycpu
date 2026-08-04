@@ -548,3 +548,27 @@
   ROB producer tag不得成为多项IQ唤醒键；
 - 证据：`test_issue_queue`覆盖精确/错误physical、双源、同拍事件、满队列、压紧、
   受限越过和flush；相邻4/4、全核lint、pipeline中性。04A不改变活动调度。
+
+## ADR-033：04B启用深度4 IQ，但LSQ前只开放simple-ALU越过
+
+- 状态：已采用并通过完整v2门禁，作为checkpoint 04B；
+- 决策：用深度4紧凑IQ替换`id_ex_reg + blocked slot`，保持单rename/dispatch/select/issue
+  和顺序retire。队头ready可发任意类；队头blocked时只允许年轻side-effect-free
+  simple-ALU越过；load/store/control/MDU/CSR/system/exception不旁路队头；
+- 身份：源、目的、EX2/MEM/accepted-WB唤醒和early D-cache基址前递统一使用physical tag。
+  architectural rd只能用于提交镜像和对外架构状态，不能充当乱序相关性键；
+- 理由：没有LSQ、memory violation detection和replay时，放开年轻load/store会把未知别名
+  风险引入功能阶段。受限策略虽未获得性能收益，但把IQ正确性和内存顺序机制分开验证；
+- 代价：五项100087 cycles，比03B慢6.17%；深度8只改善5 cycles，拒绝用容量掩盖调度
+  瓶颈。v2为492872745 cycles，比03B慢4.27%。04B只作为功能checkpoint，下一阶段必须
+  用最小LSQ或更精确的安全选择提升有效越过。
+
+## ADR-034：调度器valid不得依赖下游ready，认可查询拆成独立组合锥
+
+- 状态：已采用；最终lint `UNOPTFLAT=0`；
+- 问题：IQ direct candidate、rename free-list、ROB completion认可、MEM pending response和
+  store commit ready曾形成跨模块组合返回路径；关闭告警会把仿真收敛和综合时序风险留在设计中；
+- 决策：rename ready只表达资源；IQ issue valid/data先于ready/fire确定；ROB source和load-order
+  查询从主retire组合块拆出；pending load在控制转移拍让路；store-done为寄存valid，ROB按tag接受；
+- 验证：52模块lint零环；最终构建、四项定向、CSR、full和性能均PASS。任何后续LSQ仲裁仍须
+  遵守“offer valid不依赖consumer ready”的接口契约。

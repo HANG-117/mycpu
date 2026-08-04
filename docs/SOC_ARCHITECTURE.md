@@ -462,3 +462,29 @@ rename/dispatch/issue每拍仍最多一条；只有原有单项blocked token允�
 checkpoint 04A新增未由`myCPU`例化的深度4`cpu_issue_queue`，并让流水token携带
 physical rs1/rs2/dst。活动调度拓扑仍是上一节的direct path加单项blocked槽；
 新IQ只有在04B接线并通过完整门禁后才能写入活动架构图。
+
+## 11. checkpoint 04B活动IQ拓扑（候选）
+
+```text
+IF/ID -> RAT/PRF -> rename/ROB allocate -> depth-4 compact IQ -> single EX1 issue
+                       |                         ^
+                       | EX2 physical wake -----|
+                       | MEM physical wake -----|
+                       ` accepted ROB WB -------|
+
+ROB head accepted retirement -> RRAT/free old physical + architectural side effects
+branch/trap/terminal recovery -> RAT/free-list recovery + flush IQ/younger pipeline
+```
+
+当前是单rename、单dispatch、单select、单issue和顺序提交。IQ队头ready时可发任意类型；
+队头等待操作数时，只允许年轻、无副作用的simple-ALU越过。所有load/store仍受原MEM、
+ROB older-store查询、DCache和提交端口约束；没有独立LSQ、load replay或通用内存消歧，
+因此不得把该拓扑描述为“完整乱序load/store”。CSR、MMIO、store、exception、MRET和IRQ
+仍只在accepted ROB head产生精确架构副作用。
+
+early D-cache的流水基址前递现在按physical source/destination精确匹配，不再按架构寄存器号
+猜测WAW关系。SoC地址空间、IROM/DRAM/MMIO映射、外设桥和顶层接口均未改变。
+
+该拓扑已通过full 79/79和官方v2全量Spike差分；v2终点为492872745 cycles /
+380344568 commits / IPC 0.771689。验证通过只证明精确架构状态和现有限制成立，不把尚未
+实现的LSQ、load replay或乱序内存副作用写入活动架构能力。

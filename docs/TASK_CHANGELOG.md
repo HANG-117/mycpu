@@ -1596,3 +1596,50 @@ MMIO和精确退休正确。
   pipeline烟测PASS且保持2278 cycles / 1795 commits / IPC 0.787972；
 - 本阶段没有把IQ接活动流水，不重跑full/五项/v2，不沿用03B结果冒充本轮证据。
   计划标签：`checkpoint-04a-issue-queue-gate`。
+
+## 2026-08-04：乱序单发射 checkpoint 04B——活动深度4 IQ候选
+
+### 活动数据路修改
+
+- `myCPU`用深度4`cpu_issue_queue`替换活动`id_ex_reg + cpu_blocked_issue_slot`；
+  rename/dispatch/enqueue仍每拍最多一条，EX1仍每拍最多选择一条，ROB保持顺序提交；
+- 队头ready时允许任意类型发射；队头阻塞时仅允许无访存、控制、MDU、CSR、system、
+  exception副作用的年轻simple-ALU按年龄越过。独立LSQ尚未实现，load/store不能据此
+  宣称通用乱序；
+- IQ按physical source/destination唤醒，接收EX2、MEM和ROB认可写回三个通道；分支恢复、
+  trap和terminal flush清空年轻token；
+- early D-cache的EX2/EXMEM/WB基址匹配从architectural rd改为exact physical tag，避免
+  WAW后年轻load错误使用旧栈指针；ROB source/load-order查询、MEM控制转移、store-done
+  接口被拆成valid不依赖ready的组合锥，最终全核无组合环。
+
+### 失败、定位与回退
+
+- direct-path首测触发“accepted enqueue while full”：空队列直接发射时错误递减count；
+  只在真实队列项被选择时压紧后定向PASS；
+- 仅用ROB最终写回唤醒虽功能正确，`pipeline`退化到3636 cycles；增加EX2/MEM快速唤醒后
+  回到2318 cycles；
+- 首轮五项在`divtest`的PC `0x800000a0`失配。VCD证明实际load地址应为
+  `0x8013ffbc`，早期probe却按architectural x2旁路成`0x8013ffec`；改为physical tag后PASS；
+- `-Wall`曾报告完成认可、scheduler ready、rename allocation和MEM响应形成的
+  `UNOPTFLAT`环。通过valid/ready解耦、ROB查询锥拆分、控制转移优先pending load、
+  registered store-done等结构调整消除，未用关闭告警掩盖；
+- 深度8 A/B总计100080 cycles，只比深度4候选100085少5 cycles且个别程序更慢，
+  已回退深度4；错误UCRT主机构建缺`arpa/inet.h`，切回官方Spike的MSYS POSIX ABI；
+- v2镜像准备在受限MSYS环境不能探测交叉编译器march；已有ELF/新生成HEX尺寸核验后，
+  用`make -o prepare_dataset`只跳过该已完成依赖。两次准备失败均未进入RTL，不计CPU失败。
+
+### 当前验证证据
+
+- 最终Verilator/Spike二进制构建PASS（52 modules）；`-Wall --lint-only`为183条既有告警、
+  `UNOPTFLAT=0`、`errors=0`，日志`regression/reports/checkpoint_04b_lint.log`；
+- rename/ROB/blocked-slot/IQ四项定向均PASS；CSR 11/11；full实际79/79 PASS并归档到
+  `regression/reports/history/20260804_135259`；
+- 固定五项5/5为100087 cycles / 79067 commits / weighted IPC 0.789983；相对03B基线
+  94275 cycles慢5812（6.17%），因此04B是功能检查点，不是性能收益检查点；
+- v2 100k探针为100000 cycles / 77378 commits / IPC 0.773780且无mismatch，短测报告
+  `regression/reports/dataset/run_core_diff_20260804_135504.summary.txt`；
+- v2全量Spike差分PASS：492872745 cycles / 380344568 commits / IPC 0.771689，
+  cycle 492872729首次进入最终自旋并稳定16拍；报告
+  `regression/reports/dataset/run_core_diff_20260804_135528.summary.txt`。相对03B基线
+  慢20177910 cycles（4.27%），提交数相同。PPA未执行；在LSQ和性能归因完成前不宣称
+  完整乱序单发射。

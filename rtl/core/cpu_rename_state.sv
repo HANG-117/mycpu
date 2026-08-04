@@ -65,7 +65,6 @@ module cpu_rename_state #(
     logic [PHY_REG_NUM-1:0] free_q;
     logic [PHY_REG_NUM-1:0] free_d;
 
-    logic [PHY_REG_NUM-1:0] release_mask;
     logic [PHY_REG_NUM-1:0] alloc_candidates;
     logic                   rename_needs_alloc;
     logic                   selected_valid;
@@ -99,15 +98,11 @@ module cpu_rename_state #(
             (commit1_old_phy_i < PHY_REG_LIMIT) &&
             (commit1_old_phy_i != commit1_new_phy_i);
 
-        release_mask = '0;
-        if (commit0_release_valid)
-            release_mask[commit0_old_phy_i] = 1'b1;
-        if (commit1_release_valid)
-            release_mask[commit1_old_phy_i] = 1'b1;
-
-        // A stale physical destination retired on this edge can be allocated
-        // immediately. The sequential update below clears it again if chosen.
-        alloc_candidates = free_q | release_mask;
+        // Allocation observes only registered free-list state. A physical
+        // register released by retirement becomes reusable after this edge.
+        // Keeping retirement out of rename_ready_o breaks the combinational
+        // issue/retire/dispatch return path.
+        alloc_candidates = free_q;
         selected_valid = 1'b0;
         selected_phy = '0;
         for (int idx = 1; idx < PHY_REG_NUM; idx = idx + 1) begin
@@ -118,11 +113,17 @@ module cpu_rename_state #(
         end
 
         rename_needs_alloc = rename_rd_wen_i && (dst_arch_i != 5'd0);
-        rename_ready_o = !flush_to_commit_i && !recover_valid_i &&
-            (!rename_needs_alloc || selected_valid);
+        rename_ready_o = !rename_needs_alloc || selected_valid;
+        // Recovery is a state-update priority, not part of the combinational
+        // resource-ready cone. The caller must suppress rename_valid_i while
+        // redirecting or flushing.
         rename_fire_o = rename_valid_i && rename_ready_o;
         alloc_valid_o = rename_fire_o && rename_needs_alloc;
-        new_dst_phy_o = alloc_valid_o ? selected_phy : '0;
+        // The candidate tag is a pure function of registered rename state.
+        // alloc_valid_o remains the only state-changing handshake. This keeps
+        // queue ready from feeding back through the dispatched data packet.
+        new_dst_phy_o = (rename_needs_alloc && selected_valid)
+                      ? selected_phy : '0;
 
         free_bitmap_o = free_q;
         free_count_comb = '0;
@@ -213,8 +214,8 @@ module cpu_rename_state #(
                 else $fatal(1, "rename x0 mapping changed");
             assert (!free_q[0])
                 else $fatal(1, "physical zero entered free list");
-            assert (!((flush_to_commit_i || recover_valid_i) && rename_fire_o))
-                else $fatal(1, "rename fired during recovery");
+            assert (!((flush_to_commit_i || recover_valid_i) && rename_valid_i))
+                else $fatal(1, "rename valid was asserted during recovery");
 
             if (commit0_valid_i && commit0_rd_wen_i &&
                 (commit0_arch_i != 5'd0)) begin

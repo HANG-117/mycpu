@@ -179,3 +179,16 @@
   `id_ex_reg + cpu_blocked_issue_slot`；
 - 下一步04B移除活动单项槽并将dispatch送入IQ，EX1只从IQ单选择口取token。
   内存/控制/MDU/CSR仅在队头发射；只有年轻simple-ALU可以越过阻塞队头。
+
+## checkpoint 04B候选状态
+
+- 深度4 IQ已经替换活动`id_ex_reg + blocked slot`；rename/dispatch/select/issue保持单宽，
+  ROB顺序retire，EX2/MEM/accepted-WB按physical tag唤醒；
+- 队头blocked时只允许年轻simple-ALU越过。load/store仍无独立LSQ、violation detect或
+  replay，不能称作通用内存乱序；
+- 定向、lint、CSR、固定五项和full 79/79均PASS；v2 100k及全量均无mismatch；全量为
+  492872745 cycles / 380344568 commits / IPC 0.771689，首次最终自旋在cycle 492872729；
+- 五项从94275退化到100087 cycles（+6.17%）。04B绿色后下一步不是盲目扩到深度8，
+  而是先建立最小LSQ的年龄/地址/forward/replay边界，并用计数器定位有效越过率；
+- 只有完整v2结果、八份文档同步、diff审计和tag完成后，才建立
+  `checkpoint-04b-active-issue-queue`。

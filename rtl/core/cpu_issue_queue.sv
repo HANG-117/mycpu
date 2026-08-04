@@ -10,7 +10,14 @@ module cpu_issue_queue #(
     input  cpu_id_pkg::id_ex_data_t      enqueue_data_i,
     input  cpu_id_pkg::id_ex_ctrl_t      enqueue_ctrl_i,
 
-    // Only ROB-accepted physical writeback may wake queue operands.
+    // Execution and MEM broadcasts wake operands early; the ROB-accepted
+    // writeback remains the authoritative fallback and PRF update event.
+    input  logic                         fast_wb_valid_i,
+    input  cpu_rob_pkg::phy_reg_t        fast_wb_phy_i,
+    input  logic [31:0]                  fast_wb_value_i,
+    input  logic                         mem_wb_valid_i,
+    input  cpu_rob_pkg::phy_reg_t        mem_wb_phy_i,
+    input  logic [31:0]                  mem_wb_value_i,
     input  logic                         wb_valid_i,
     input  cpu_rob_pkg::phy_reg_t        wb_phy_i,
     input  logic [31:0]                  wb_value_i,
@@ -21,7 +28,8 @@ module cpu_issue_queue #(
     output cpu_id_pkg::id_ex_ctrl_t      issue_ctrl_o,
 
     output logic [$clog2(DEPTH+1)-1:0]   count_o,
-    output logic [$clog2((DEPTH > 1) ? DEPTH : 2)-1:0] selected_index_o
+    output logic [$clog2((DEPTH > 1) ? DEPTH : 2)-1:0] selected_index_o,
+    output logic                         issue_from_enqueue_o
 );
 
     import cpu_id_pkg::*;
@@ -33,6 +41,7 @@ module cpu_issue_queue #(
     id_ex_data_t data_q [0:DEPTH-1];
     id_ex_data_t data_d [0:DEPTH-1];
     id_ex_data_t data_wakeup [0:DEPTH-1];
+    id_ex_data_t enqueue_data_wakeup;
     id_ex_ctrl_t ctrl_q [0:DEPTH-1];
     id_ex_ctrl_t ctrl_d [0:DEPTH-1];
     logic [COUNT_WIDTH-1:0] count_q;
@@ -41,6 +50,8 @@ module cpu_issue_queue #(
     logic                   selected_valid;
     logic                   issue_fire;
     logic                   enqueue_fire;
+    logic                   incoming_issue_candidate;
+    logic                   incoming_issue_fire;
     logic                   reset_seen_q;
 
     function automatic logic entry_ready(
@@ -62,23 +73,53 @@ module cpu_issue_queue #(
             !ctrl.sys_wfi && !ctrl.exc_valid;
     endfunction
 
-    always_comb begin
-        for (int entry = 0; entry < DEPTH; entry = entry + 1) begin
-            data_wakeup[entry] = data_q[entry];
-            if (wb_valid_i && (wb_phy_i != '0)) begin
-                if (ctrl_q[entry].uses_rs1 &&
-                    !data_q[entry].rs1_ready &&
-                    (data_q[entry].rs1_phy == wb_phy_i)) begin
-                    data_wakeup[entry].rs1_val = wb_value_i;
-                    data_wakeup[entry].rs1_ready = 1'b1;
+    function automatic id_ex_data_t apply_wakeup(
+        input id_ex_data_t data,
+        input id_ex_ctrl_t ctrl,
+        input logic wake_valid,
+        input phy_reg_t wake_phy,
+        input logic [31:0] wake_value
+    );
+        id_ex_data_t updated;
+        begin
+            updated = data;
+            if (wake_valid && (wake_phy != '0)) begin
+                if (ctrl.uses_rs1 && !updated.rs1_ready &&
+                    (updated.rs1_phy == wake_phy)) begin
+                    updated.rs1_val = wake_value;
+                    updated.rs1_ready = 1'b1;
                 end
-                if (ctrl_q[entry].uses_rs2 &&
-                    !data_q[entry].rs2_ready &&
-                    (data_q[entry].rs2_phy == wb_phy_i)) begin
-                    data_wakeup[entry].rs2_val = wb_value_i;
-                    data_wakeup[entry].rs2_ready = 1'b1;
+                if (ctrl.uses_rs2 && !updated.rs2_ready &&
+                    (updated.rs2_phy == wake_phy)) begin
+                    updated.rs2_val = wake_value;
+                    updated.rs2_ready = 1'b1;
                 end
             end
+            apply_wakeup = updated;
+        end
+    endfunction
+
+    always_comb begin
+        enqueue_data_wakeup = apply_wakeup(
+            enqueue_data_i, enqueue_ctrl_i,
+            fast_wb_valid_i, fast_wb_phy_i, fast_wb_value_i);
+        enqueue_data_wakeup = apply_wakeup(
+            enqueue_data_wakeup, enqueue_ctrl_i,
+            mem_wb_valid_i, mem_wb_phy_i, mem_wb_value_i);
+        enqueue_data_wakeup = apply_wakeup(
+            enqueue_data_wakeup, enqueue_ctrl_i,
+            wb_valid_i, wb_phy_i, wb_value_i);
+
+        for (int entry = 0; entry < DEPTH; entry = entry + 1) begin
+            data_wakeup[entry] = apply_wakeup(
+                data_q[entry], ctrl_q[entry],
+                fast_wb_valid_i, fast_wb_phy_i, fast_wb_value_i);
+            data_wakeup[entry] = apply_wakeup(
+                data_wakeup[entry], ctrl_q[entry],
+                mem_wb_valid_i, mem_wb_phy_i, mem_wb_value_i);
+            data_wakeup[entry] = apply_wakeup(
+                data_wakeup[entry], ctrl_q[entry],
+                wb_valid_i, wb_phy_i, wb_value_i);
         end
     end
 
@@ -94,16 +135,30 @@ module cpu_issue_queue #(
             end
         end
 
-        issue_valid_o = selected_valid && !flush_i;
-        issue_data_o = selected_valid ? data_wakeup[selected_index] : '0;
-        issue_ctrl_o = selected_valid ? ctrl_q[selected_index] : '0;
+        // A direct-path token is eligible only while the queue has storage for
+        // it. A full blocked queue must not execute an unaccepted input.
+        incoming_issue_candidate = enqueue_valid_i && !selected_valid &&
+            (count_q < COUNT_WIDTH'(DEPTH)) &&
+            entry_ready(enqueue_data_wakeup, enqueue_ctrl_i) &&
+            ((count_q == '0) || younger_bypass_safe(enqueue_ctrl_i));
+        issue_from_enqueue_o = incoming_issue_candidate && !flush_i;
+        issue_valid_o = (selected_valid || incoming_issue_candidate) && !flush_i;
+        issue_data_o = selected_valid ? data_wakeup[selected_index] :
+                       (incoming_issue_candidate ? enqueue_data_wakeup : '0);
+        issue_ctrl_o = selected_valid ? ctrl_q[selected_index] :
+                       (incoming_issue_candidate ? enqueue_ctrl_i : '0);
         selected_index_o = selected_index;
-        issue_fire = issue_valid_o && issue_ready_i;
-
-        enqueue_ready_o = !flush_i &&
-                          ((count_q < COUNT_WIDTH'(DEPTH)) || issue_fire);
-        enqueue_fire = enqueue_valid_i && enqueue_ready_o;
     end
+
+    // Keep output valid/data independent of downstream ready. Apart from being
+    // standard ready/valid protocol, this prevents the EX1 operand-resolution
+    // path from returning through the scheduler selection cone.
+    assign issue_fire = issue_valid_o && issue_ready_i;
+    assign incoming_issue_fire = issue_from_enqueue_o && issue_ready_i;
+    assign enqueue_ready_o = !flush_i &&
+        ((count_q < COUNT_WIDTH'(DEPTH)) ||
+         (selected_valid && issue_fire));
+    assign enqueue_fire = enqueue_valid_i && enqueue_ready_o;
 
     always_comb begin
         count_d = count_q;
@@ -112,7 +167,7 @@ module cpu_issue_queue #(
             ctrl_d[entry] = ctrl_q[entry];
         end
 
-        if (issue_fire) begin
+        if (issue_fire && selected_valid) begin
             for (int entry = 0; entry < DEPTH-1; entry = entry + 1) begin
                 if ((entry >= selected_index) &&
                     (entry < (int'(count_q) - 1))) begin
@@ -125,23 +180,9 @@ module cpu_issue_queue #(
             count_d = count_q - COUNT_WIDTH'(1);
         end
 
-        if (enqueue_fire) begin
-            data_d[INDEX_WIDTH'(count_d)] = enqueue_data_i;
+        if (enqueue_fire && !incoming_issue_fire) begin
+            data_d[INDEX_WIDTH'(count_d)] = enqueue_data_wakeup;
             ctrl_d[INDEX_WIDTH'(count_d)] = enqueue_ctrl_i;
-            if (wb_valid_i && (wb_phy_i != '0)) begin
-                if (enqueue_ctrl_i.uses_rs1 &&
-                    !enqueue_data_i.rs1_ready &&
-                    (enqueue_data_i.rs1_phy == wb_phy_i)) begin
-                    data_d[INDEX_WIDTH'(count_d)].rs1_val = wb_value_i;
-                    data_d[INDEX_WIDTH'(count_d)].rs1_ready = 1'b1;
-                end
-                if (enqueue_ctrl_i.uses_rs2 &&
-                    !enqueue_data_i.rs2_ready &&
-                    (enqueue_data_i.rs2_phy == wb_phy_i)) begin
-                    data_d[INDEX_WIDTH'(count_d)].rs2_val = wb_value_i;
-                    data_d[INDEX_WIDTH'(count_d)].rs2_ready = 1'b1;
-                end
-            end
             count_d = count_d + COUNT_WIDTH'(1);
         end
     end
@@ -172,17 +213,28 @@ module cpu_issue_queue #(
             assert (count_q <= COUNT_WIDTH'(DEPTH))
                 else $fatal(1, "issue queue occupancy exceeded depth");
             if (issue_fire) begin
-                assert (selected_valid &&
-                        entry_ready(data_wakeup[selected_index],
-                                    ctrl_q[selected_index]))
+                assert ((selected_valid &&
+                         entry_ready(data_wakeup[selected_index],
+                                     ctrl_q[selected_index])) ||
+                        (incoming_issue_fire &&
+                         entry_ready(enqueue_data_wakeup, enqueue_ctrl_i)))
                     else $fatal(1, "issue queue selected a non-ready entry");
-                if (selected_index != '0)
+                if (selected_valid && (selected_index != '0))
                     assert (younger_bypass_safe(ctrl_q[selected_index]))
                         else $fatal(1, "unsafe younger token bypassed queue head");
+                if (incoming_issue_fire && (count_q != '0))
+                    assert (younger_bypass_safe(enqueue_ctrl_i))
+                        else $fatal(1, "unsafe incoming token bypassed queue entries");
             end
             if (enqueue_fire)
                 assert (count_d <= COUNT_WIDTH'(DEPTH))
                     else $fatal(1, "issue queue accepted enqueue while full");
+            if (fast_wb_valid_i)
+                assert (fast_wb_phy_i != '0)
+                    else $fatal(1, "EX2 wakeup targeted physical zero");
+            if (mem_wb_valid_i)
+                assert (mem_wb_phy_i != '0)
+                    else $fatal(1, "MEM wakeup targeted physical zero");
         end
     end
 `endif

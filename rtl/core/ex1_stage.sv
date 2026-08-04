@@ -372,6 +372,7 @@ module ex1_stage(
     assign data_o.instr         = data_i.instr;
     assign data_o.rob_tag       = data_i.rob_tag;
     assign data_o.rd            = data_i.rd;
+    assign data_o.dst_phy       = data_i.dst_phy;
     assign data_o.imm           = data_i.imm;
 
     // 必须保存 forwarding 后的 rs1/rs2

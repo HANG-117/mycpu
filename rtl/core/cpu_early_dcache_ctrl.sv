@@ -22,9 +22,9 @@ module cpu_early_dcache_ctrl (
     input  cpu_ex_pkg::ex_mem_data_t   ex_mem_data_i,
     input  cpu_ex_pkg::ex_mem_ctrl_t   ex_mem_ctrl_i,
     input  logic                       ex_mem_bypass_safe_i,
-    input  logic                       wb_wen_i,
-    input  logic [4:0]                 wb_rd_i,
-    input  logic [31:0]                wb_wdata_i,
+    input  logic                       wb_phy_valid_i,
+    input  cpu_rob_pkg::phy_reg_t      wb_phy_i,
+    input  logic [31:0]                wb_value_i,
     output logic                       early_probe_safe_o,
     output logic                       early_probe_candidate_o,
     output logic                       early_probe_blocked_dependency_o,
@@ -84,31 +84,26 @@ module cpu_early_dcache_ctrl (
     end
 
     always_comb begin
-        wb_base_forward = !id_ex_data_i.rs1_producer_valid &&
-                          wb_wen_i && (wb_rd_i != 5'd0) &&
-                          (wb_rd_i == id_ex_data_i.rs1);
+        wb_base_forward = wb_phy_valid_i && (wb_phy_i != '0) &&
+                          (wb_phy_i == id_ex_data_i.rs1_phy);
         ex_mem_base_match = ex_mem_valid_i && ex_mem_ctrl_i.rd_valid &&
-                            (ex_mem_data_i.rd != 5'd0) &&
-                            (id_ex_data_i.rs1_producer_valid
-                             ? (ex_mem_data_i.rob_tag ==
-                                id_ex_data_i.rs1_producer_tag)
-                             : (ex_mem_data_i.rd == id_ex_data_i.rs1));
+                            (ex_mem_data_i.dst_phy != '0) &&
+                            (ex_mem_data_i.dst_phy ==
+                             id_ex_data_i.rs1_phy);
         ex_mem_base_forward = ex_mem_base_match &&
                               ex_mem_data_i.bypass_valid &&
                               ex_mem_bypass_safe_i;
         ex2_base_match = ex1_ex2_valid_i && ex1_ex2_ctrl_i.rd_valid &&
-                         (ex1_ex2_data_i.rd != 5'd0) &&
-                         (id_ex_data_i.rs1_producer_valid
-                          ? (ex1_ex2_data_i.rob_tag ==
-                             id_ex_data_i.rs1_producer_tag)
-                          : (ex1_ex2_data_i.rd == id_ex_data_i.rs1));
+                         (ex1_ex2_data_i.dst_phy != '0) &&
+                         (ex1_ex2_data_i.dst_phy ==
+                          id_ex_data_i.rs1_phy);
         ex2_base_forward = ex2_base_match && ex2_bypass_valid_i &&
                            ex2_bypass_safe_i;
         older_base_valid = ex_mem_base_forward || wb_base_forward;
         if (ex_mem_base_forward)
             older_base = ex_mem_data_i.bypass_value;
         else
-            older_base = wb_wdata_i;
+            older_base = wb_value_i;
 
         // Keep the youngest EX2 producer on its direct carry chain.  Older
         // EX/MEM and WB sources share a second adder because they are lower

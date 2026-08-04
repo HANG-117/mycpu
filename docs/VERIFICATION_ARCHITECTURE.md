@@ -493,3 +493,20 @@ checkpoint 04A已新增`issue_queue` suite，覆盖受限oldest-ready、禁止�
 越过、精确physical双源唤醒、错误tag不得唤醒、WB+enqueue同拍、满队列交换、
 压紧和flush。首轮PASS但有新宽度告警，修复后独立测试无新增告警；相邻runner
 4/4、全核lint和pipeline烟测PASS。IQ尚未活动，因此本阶段未执行full/v2。
+
+## 15. checkpoint 04B活动IQ门禁
+
+- 集成断言要求`rename_fire == rename_dispatch_fire == iq_enqueue_fire`，目的分配必须非零且
+  不复用live mapping，accepted physical completion不得写p0；IQ内部继续检查count、
+  valid压紧、full交换和错误tag不唤醒；
+- 定向门禁：`test_rename_shadow`、`test_rob`、`test_blocked_issue`、`test_issue_queue`全部PASS。
+  IQ新增同拍EX2/MEM双源唤醒覆盖；旧blocked-slot保留为历史兼容回归，不再是活动调度器；
+- 静态门禁：最终52模块`-Wall --lint-only`退出0，183条既有告警，`UNOPTFLAT=0`、
+  `errors=0`。曾出现的valid/ready组合环必须记录为已结构修复，不能用`Wno-UNOPTFLAT`通过；
+- Spike门禁：五项5/5；full实际79/79，归档`20260804_135259`；CSR 11/11；v2 100k
+  77378 commits无mismatch；v2全量492872745 cycles / 380344568 commits / IPC 0.771689，
+  cycle 492872729首次最终自旋并稳定16拍，报告`run_core_diff_20260804_135528.summary.txt`；
+- `divtest`曾因early D-cache按architectural rd错误旁路而失配，VCD定位后改成physical tag。
+  这是多项rename/IQ特有的WAW验证点，后续LSQ测试必须继续覆盖；
+- v2准备脚本两次因受限MSYS march探测失败，均未进入RTL；复用已核验ELF/HEX并跳过
+  prepare依赖后短探针PASS。验证报告必须区分INFRA失败、短探针和完整PASS。

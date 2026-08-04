@@ -3,6 +3,7 @@ package cpu_mem_pkg;
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
+        cpu_rob_pkg::phy_reg_t dst_phy;
         cpu_rob_pkg::rob_tag_t rob_tag;
         logic [4:0]  rd;
         logic [31:0] alu_result;

@@ -82,22 +82,24 @@ module myCPU(
     id_ex_ctrl_t id_ex_ctrl;
     id_ex_data_t issue_data;
     id_ex_ctrl_t issue_ctrl;
-    id_ex_data_t blocked_issue_data;
-    id_ex_ctrl_t blocked_issue_ctrl;
     id_ex_data_t id_data;
     id_ex_ctrl_t id_ctrl;
     id_pair_meta_t id_lane1_meta;
     logic        id_ex_valid;
     logic        issue_valid;
-    logic        blocked_issue_valid;
-    logic        blocked_issue_ready;
-    logic        blocked_issue_spill;
-    logic        blocked_issue_consume;
-    logic        issue_select_blocked;
-    logic        issue_select_current;
     logic        id_backend_allowin;
-    logic        id_ex_simple_bypass;
-    logic        id_incoming_simple_ready;
+    logic        iq_enqueue_ready;
+    logic        iq_enqueue_fire;
+    logic        iq_issue_fire;
+    logic        iq_issue_from_enqueue;
+    logic        iq_fast_wb_valid;
+    phy_reg_t    iq_fast_wb_phy;
+    logic [31:0] iq_fast_wb_value;
+    logic        iq_mem_wb_valid;
+    phy_reg_t    iq_mem_wb_phy;
+    logic [31:0] iq_mem_wb_value;
+    logic [2:0]  iq_count;
+    logic [1:0]  iq_selected_index;
     logic        id_pair_valid;
     logic        id_pair_raw;
     logic        id_pair_waw;
@@ -233,8 +235,6 @@ module myCPU(
     logic early_dcache_probe_hit;
     logic [31:0] early_dcache_probe_rdata;
     logic [31:0] early_dcache_probe_addr;
-    (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
-    logic id_ex_early_load_addr_valid;
     logic [31:0] issue_early_load_addr;
     logic        issue_early_load_addr_valid;
     logic early_dcache_probe_valid;
@@ -266,6 +266,9 @@ module myCPU(
     logic [4:0]  wb_rd_addr;
     logic        wb_rd_wen;
     logic [31:0] wb_rd_wdata;
+    logic [4:0]  mem_result_rd_addr;
+    logic        mem_result_rd_wen;
+    logic [31:0] mem_result_rd_wdata;
 
     // 阶段 C 提交迁移由 cpu_retire_ctrl 封装：顶层只保留 dispatch tag、
     // ROB 两槽架构写口和暂未删除的兼容第三写口（当前恒为无效）。
@@ -301,6 +304,9 @@ module myCPU(
     logic        phy_wb_valid;
     phy_reg_t    phy_wb_rd;
     logic [31:0] phy_wb_value;
+    logic        phy_wb_valid_q;
+    phy_reg_t    phy_wb_rd_q;
+    logic [31:0] phy_wb_value_q;
     logic        rename_commit0_valid;
     logic [4:0]  rename_commit0_arch;
     phy_reg_t    rename_commit0_new_phy;
@@ -339,6 +345,36 @@ module myCPU(
     assign ex_mem_early_bypass_safe = !ex_mem_ctrl.load ||
         (!load_blocked_by_older_store &&
          (ex_mem_data.load_store_epoch == store_commit_epoch));
+    // EX2 broadcasts every completed register result. The exact-tag, load-age,
+    // and retirement paths feeding this value are now structurally isolated,
+    // so full wakeup coverage does not close a scheduler loop.
+    assign iq_fast_wb_valid = ex2_result_valid && ex_ctrl.rd_valid &&
+                              !ex_ctrl.exc_valid && ex_data.bypass_valid &&
+                              ex2_fast_bypass_safe &&
+                              (ex_data.dst_phy != '0);
+    assign iq_fast_wb_phy = ex_data.dst_phy;
+    assign iq_fast_wb_value = ex_data.bypass_value;
+    assign iq_mem_wb_valid = mem_result_rd_wen &&
+                             (mem_data.dst_phy != '0);
+    assign iq_mem_wb_phy = mem_data.dst_phy;
+    assign iq_mem_wb_value = mem_result_rd_wdata;
+
+    // Keep a registered accepted-writeback copy for the early D-cache probe.
+    // The IQ and PRF consume the current accepted physical writeback directly;
+    // their valid/data cones are isolated from ready after the 04B loop audit.
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            phy_wb_valid_q <= 1'b0;
+            phy_wb_rd_q <= '0;
+            phy_wb_value_q <= '0;
+        end else begin
+            phy_wb_valid_q <= phy_wb_valid;
+            if (phy_wb_valid) begin
+                phy_wb_rd_q <= phy_wb_rd;
+                phy_wb_value_q <= phy_wb_value;
+            end
+        end
+    end
 
     // ============================================================
     // 寄存器堆
@@ -361,11 +397,9 @@ module myCPU(
     logic [31:0] mem_recovery_pc;
 
     assign mem_result_fire = mem_current_token_fire;
-    // Branches/jumps never wait for the memory subsystem.  Keep recovery
-    // independent of trap_kill_younger so a ROB-head trap can have explicit
-    // age priority without a combinational retirement/recovery loop.
-    assign mem_branch_result_fire = mem_current_result_fire &&
-                                    (ex_mem_ctrl.branch || ex_mem_ctrl.jump);
+    // Branches/jumps never wait for the memory subsystem. MEM exports a
+    // structurally separate fire event so an older trap can retain explicit
+    // priority without returning through the memory-token kill cone.
     assign mem_mispredict  = mem_branch_result_fire &&
                              ex_mem_data.mispredict;
     assign mem_recovery_pc = ex_mem_data.recovery_pc;
@@ -555,6 +589,9 @@ module myCPU(
         .id_rs2_pending_o      (rob_rs2_pending),
         .id_rs2_producer_valid_o(rob_rs2_producer_valid),
         .id_rs2_producer_tag_o (rob_rs2_producer_tag),
+        // IQ normally issues ready physical operands. The isolated exact-tag
+        // ROB replay remains a last-cycle fallback for a completion coincident
+        // with selection; it no longer shares the retirement control cone.
         .ex_rs1_tag_query_valid_i(id_ex_valid &&
                                   id_ex_data.rs1_producer_valid &&
                                   !id_ex_data.rs1_ready),
@@ -768,6 +805,7 @@ module myCPU(
         .current_priv_i      (current_priv),
 
         .if_id_valid_i       (if_id_valid),
+        .issue_queue_mode_i  (1'b1),
         .ex1_ready_i         (id_backend_allowin),
         .dispatch_ready_i    (rob_dispatch_ready && rename_ready),
         .id_ex_valid_i       (id_ex_valid),
@@ -828,96 +866,50 @@ module myCPU(
     // single-dispatch backend.  A stalled pair must not inflate statistics.
     assign id_pair_observe = id_allowin && if_id_valid && if_id_lane1_valid;
 
-    // One blocked-token slot is the first actual out-of-order issue window.
-    // Ordinary traffic keeps the existing direct ID/EX path.  When the direct
-    // token is waiting for an exact producer tag and a younger independent
-    // simple ALU is ready in ID, move only the blocked token aside.  While it
-    // waits, simple ALUs may continue through the direct bank; complex,
-    // control-flow and memory operations remain ordered in this first step.
-    assign id_incoming_simple_ready = id_ctrl.exec &&
-        !id_ctrl.load && !id_ctrl.store && !id_ctrl.branch && !id_ctrl.jump &&
-        !id_ctrl.mul && !id_ctrl.div && !id_ctrl.csr &&
-        !id_ctrl.sys_ecall && !id_ctrl.sys_ebreak &&
-        !id_ctrl.sys_mret && !id_ctrl.sys_wfi && !id_ctrl.exc_valid &&
-        (!id_ctrl.uses_rs1 || id_data.rs1_ready) &&
-        (!id_ctrl.uses_rs2 || id_data.rs2_ready);
-    assign id_ex_simple_bypass = id_ex_ctrl.exec &&
-        !id_ex_ctrl.load && !id_ex_ctrl.store &&
-        !id_ex_ctrl.branch && !id_ex_ctrl.jump &&
-        !id_ex_ctrl.mul && !id_ex_ctrl.div && !id_ex_ctrl.csr &&
-        !id_ex_ctrl.sys_ecall && !id_ex_ctrl.sys_ebreak &&
-        !id_ex_ctrl.sys_mret && !id_ex_ctrl.sys_wfi &&
-        !id_ex_ctrl.exc_valid;
+    // The active backend is now a compact four-entry issue queue.  Existing
+    // ready traffic keeps a zero-extra-cycle direct path; queued operands use
+    // exact physical EX2/MEM broadcasts plus ROB-accepted fallback. Until the LSQ phase, only a
+    // side-effect-free younger integer token may bypass a blocked head.
+    assign id_backend_allowin = iq_enqueue_ready;
+    assign iq_enqueue_fire = id_issue_valid && iq_enqueue_ready &&
+                             !redirect_valid && !trap_flush;
+    assign iq_issue_fire = issue_valid && ex1_allowin;
 
-    assign issue_select_blocked = blocked_issue_valid &&
-                                      blocked_issue_ready;
-    assign issue_select_current = !issue_select_blocked &&
-        (!blocked_issue_valid || !id_ex_valid || id_ex_simple_bypass);
-    assign issue_valid = issue_select_blocked ? blocked_issue_valid :
-                         (issue_select_current ? id_ex_valid : 1'b0);
-    assign issue_data = issue_select_blocked ? blocked_issue_data : id_ex_data;
-    assign issue_ctrl = issue_select_blocked ? blocked_issue_ctrl : id_ex_ctrl;
-
-    // With an empty blocked slot, ex1_result_valid describes the resident
-    // direct token.  Spill only for a useful, already-ready younger ALU.
-    assign blocked_issue_spill = !blocked_issue_valid && id_ex_valid &&
-        !ex1_result_valid && id_issue_valid && id_incoming_simple_ready &&
-        !redirect_valid && !trap_flush;
-    assign blocked_issue_consume = issue_select_blocked &&
-        ex1_result_valid && ex2_allowin;
-
-    // The direct bank can accept a replacement after its own issue, during a
-    // spill, or while an empty direct bank accompanies a blocked-slot issue.
-    assign id_backend_allowin = blocked_issue_spill ||
-        (issue_select_current && ex1_allowin) ||
-        (issue_select_blocked && !id_ex_valid && ex1_allowin);
-
-    assign issue_early_load_addr = issue_select_blocked
-        ? (blocked_issue_data.rs1_val + blocked_issue_data.imm)
-        : id_ex_early_load_addr;
-    assign issue_early_load_addr_valid = issue_select_blocked
-        ? (!issue_ctrl.uses_rs1 || blocked_issue_data.rs1_ready)
-        : id_ex_early_load_addr_valid;
-
-    cpu_blocked_issue_slot u_cpu_blocked_issue_slot (
-        .clk_i       (cpu_clk),
-        .rst_i       (cpu_rst),
-        .flush_i     (redirect_valid || trap_flush),
-        .spill_i     (blocked_issue_spill),
-        .spill_data_i(id_ex_data),
-        .spill_ctrl_i(id_ex_ctrl),
-        .consume_i   (blocked_issue_consume),
-        .wb_valid_i  (wb_rd_wen),
-        .wb_tag_i    (mem_wb_data.rob_tag),
-        .wb_value_i  (wb_rd_wdata),
-        .valid_o     (blocked_issue_valid),
-        .ready_o     (blocked_issue_ready),
-        .data_o      (blocked_issue_data),
-        .ctrl_o      (blocked_issue_ctrl)
+    cpu_issue_queue #(.DEPTH(4)) u_cpu_issue_queue (
+        .clk_i                  (cpu_clk),
+        .rst_i                  (cpu_rst),
+        .flush_i                (redirect_valid || trap_flush),
+        .enqueue_valid_i        (id_issue_valid &&
+                                 !redirect_valid && !trap_flush),
+        .enqueue_ready_o        (iq_enqueue_ready),
+        .enqueue_data_i         (id_data),
+        .enqueue_ctrl_i         (id_ctrl),
+        .fast_wb_valid_i        (iq_fast_wb_valid),
+        .fast_wb_phy_i          (iq_fast_wb_phy),
+        .fast_wb_value_i        (iq_fast_wb_value),
+        .mem_wb_valid_i         (iq_mem_wb_valid),
+        .mem_wb_phy_i           (iq_mem_wb_phy),
+        .mem_wb_value_i         (iq_mem_wb_value),
+        .wb_valid_i             (phy_wb_valid),
+        .wb_phy_i               (phy_wb_rd),
+        .wb_value_i             (phy_wb_value),
+        .issue_valid_o          (issue_valid),
+        .issue_ready_i          (ex1_allowin),
+        .issue_data_o           (issue_data),
+        .issue_ctrl_o           (issue_ctrl),
+        .count_o                (iq_count),
+        .selected_index_o       (iq_selected_index),
+        .issue_from_enqueue_o   (iq_issue_from_enqueue)
     );
 
-    id_ex_reg u_id_ex_reg(
-        .clk                  (cpu_clk),
-        .rst                  (cpu_rst),
-        .ex1_allowin_i        (id_backend_allowin),
-        .redirect_i           (redirect_valid),
-        .trap_flush_i         (trap_flush),
-        .valid_i              (id_issue_valid),
-        .wb_wen_i             (wb_rd_wen),
-        .wb_rd_i              (wb_rd_addr),
-        .wb_wdata_i           (wb_rd_wdata),
-        .rs1_tag_ready_i      (rob_ex_rs1_ready),
-        .rs1_tag_value_i      (rob_ex_rs1_value),
-        .rs2_tag_ready_i      (rob_ex_rs2_ready),
-        .rs2_tag_value_i      (rob_ex_rs2_value),
-        .id_data_i            (id_data),
-        .id_ctrl_i            (id_ctrl),
-        .valid_o              (id_ex_valid),
-        .id_ex_data_o         (id_ex_data),
-        .id_ex_ctrl_o         (id_ex_ctrl),
-        .early_load_addr_o    (id_ex_early_load_addr),
-        .early_load_addr_valid_o(id_ex_early_load_addr_valid)
-    );
+    // Keep the legacy observability/query names as aliases while the EX1
+    // forwarding cone is migrated in a later cleanup step.
+    assign id_ex_valid = issue_valid;
+    assign id_ex_data = issue_data;
+    assign id_ex_ctrl = issue_ctrl;
+    assign issue_early_load_addr = issue_data.rs1_val + issue_data.imm;
+    assign issue_early_load_addr_valid = issue_valid &&
+        (!issue_ctrl.uses_rs1 || issue_data.rs1_ready);
 
     // ============================================================
     // 执行（EX）
@@ -1073,6 +1065,7 @@ module myCPU(
         .result_valid_o  (mem_result_valid),
         .result_forward_valid_o(mem_result_forward_valid),
         .current_result_fire_o(mem_current_result_fire),
+        .branch_result_fire_o(mem_branch_result_fire),
         .current_token_fire_o(mem_current_token_fire),
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
@@ -1098,6 +1091,28 @@ module myCPU(
 
     assign perip_wen = mem_perip_wen;
 
+    // Format the current MEM result for the scheduler in the same way as the
+    // registered WB result.  This is a wakeup-only path: PRF state is still
+    // written exclusively by the ROB-accepted completion below.
+    wbu u_mem_result_wbu(
+        .wb_rd_i          (mem_data.rd),
+        .wb_rd_valid_i    (mem_ctrl.rd_valid),
+        .wb_alu_result_i  (mem_data.alu_result),
+        .wb_dram_rdata_i  (mem_data.dram_rdata),
+        .wb_mmio_rdata_prev_i(mem_data.perip_rdata),
+        .wb_mul_result_i  (mem_data.mul_result),
+        .wb_div_result_i  (mem_data.div_result),
+        .wb_pc_plus4_i    (mem_data.pc_plus4),
+        .wb_csr_result_i  (mem_data.csr_rdata),
+        .wb_sel_i         (mem_ctrl.wb_sel),
+        .mem_unsigned_i   (mem_ctrl.mem_unsigned),
+        .mem_size_i       (mem_ctrl.mem_size),
+        .mem_wb_valid_i   (mem_result_valid && !mem_ctrl.exc_valid),
+        .reg_rd_addr_o    (mem_result_rd_addr),
+        .reg_rd_wen_o     (mem_result_rd_wen),
+        .reg_rd_wdata_o   (mem_result_rd_wdata)
+    );
+
     cpu_early_dcache_ctrl u_cpu_early_dcache_ctrl (
         .clk_i                         (cpu_clk),
         .rst_i                         (cpu_rst),
@@ -1122,9 +1137,9 @@ module myCPU(
         .ex_mem_data_i                 (ex_mem_data),
         .ex_mem_ctrl_i                 (ex_mem_ctrl),
         .ex_mem_bypass_safe_i          (ex_mem_early_bypass_safe),
-        .wb_wen_i                      (wb_rd_wen),
-        .wb_rd_i                       (wb_rd_addr),
-        .wb_wdata_i                    (wb_rd_wdata),
+        .wb_phy_valid_i                (phy_wb_valid_q),
+        .wb_phy_i                      (phy_wb_rd_q),
+        .wb_value_i                    (phy_wb_value_q),
         .early_probe_safe_o            (early_dcache_probe_safe),
         .early_probe_candidate_o       (early_dcache_probe_candidate),
         .early_probe_blocked_dependency_o(early_dcache_probe_blocked_dependency),
@@ -1299,14 +1314,16 @@ module myCPU(
         .pair_control_i              (id_pair_control),
         .pair_serialized_i           (id_pair_serialized),
         .pair_dual_candidate_i       (id_pair_dual_candidate),
-        .issue_window_spill_i        (blocked_issue_spill),
-        .issue_window_bypass_i       (blocked_issue_valid &&
-                                      !blocked_issue_ready &&
-                                      issue_select_current && id_ex_valid &&
-                                      ex1_result_valid && ex2_allowin),
-        .issue_window_blocked_issue_i(blocked_issue_consume),
-        .issue_window_wait_i         (blocked_issue_valid &&
-                                      !blocked_issue_ready),
+        .issue_window_spill_i        (iq_enqueue_fire &&
+                                      !(iq_issue_from_enqueue && iq_issue_fire)),
+        .issue_window_bypass_i       (iq_issue_fire &&
+                                      ((iq_issue_from_enqueue && iq_count != 0) ||
+                                       (!iq_issue_from_enqueue &&
+                                        iq_selected_index != 0))),
+        .issue_window_blocked_issue_i(iq_issue_fire &&
+                                      !iq_issue_from_enqueue &&
+                                      iq_selected_index == 0 && iq_count != 0),
+        .issue_window_wait_i         (iq_count != 0 && !issue_valid),
         .if_id_valid_i               (if_id_valid),
         .ex1_allowin_i               (ex1_allowin),
         .raw_stall_id_ex_i           (raw_stall_id_ex),
@@ -1343,6 +1360,8 @@ module myCPU(
         end else if (rename_check_armed_q) begin
             assert (rename_fire == rename_dispatch_fire)
                 else $fatal(1, "rename and ROB dispatch fires diverged");
+            assert (iq_enqueue_fire == rename_dispatch_fire)
+                else $fatal(1, "rename and IQ enqueue fires diverged");
 
             if (rename_dispatch_fire && id_ctrl.rd_valid &&
                 (id_data.rd != 5'd0)) begin

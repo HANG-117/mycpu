@@ -19,6 +19,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     // ID 直接观察后续两个阶段的目的寄存器。只有结果不能及时前递时，
     // 才向 IF 发出 backpressure 并向 ID/EX 发送一个 bubble。
     input  logic        if_id_valid_i,
+    input  logic        issue_queue_mode_i,
     input  logic        ex1_ready_i,
     input  logic        dispatch_ready_i,
     input  logic        id_ex_valid_i,
@@ -142,12 +143,16 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     assign raw_stall_ex1_ex2_load_o =
                           (dep_ex1_ex2_late && !ex1_ex2_load_i &&
                            !ex1_ex2_load_bypassable_i);
-    assign allowin_o     = ex1_ready_i && dispatch_ready_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_late || ex1_ex2_load_i ||
-                            ex1_ex2_load_bypassable_i);
-    assign issue_valid_o = if_id_valid_i && dispatch_ready_i && !raw_stall_o &&
-                           (!dep_ex1_ex2_late || ex1_ex2_load_i ||
-                            ex1_ex2_load_bypassable_i);
+    assign allowin_o = ex1_ready_i && dispatch_ready_i &&
+        (issue_queue_mode_i ||
+         (!raw_stall_o &&
+          (!dep_ex1_ex2_late || ex1_ex2_load_i ||
+           ex1_ex2_load_bypassable_i)));
+    assign issue_valid_o = if_id_valid_i && dispatch_ready_i &&
+        (issue_queue_mode_i ||
+         (!raw_stall_o &&
+          (!dep_ex1_ex2_late || ex1_ex2_load_i ||
+           ex1_ex2_load_bypassable_i)));
 
     decoder u_decoder (
         .opcode_i          (data_i.instr),
