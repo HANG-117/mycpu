@@ -264,23 +264,29 @@ module ex2_stage(
     assign data_o.l0_tag = lsu_addr_fast[17:8];
     assign data_o.pc_plus4      = data_i.pc_plus4;
 
+    // The value path depends only on the registered, compact source kind.
+    // It is deliberately separate from validity so rd_valid/exception and
+    // long-latency controls cannot enter this 32-bit mux cone in EX2.
     always_comb begin
-        fast_bypass_valid_o = 1'b0;
-        fast_bypass_value_o = alu_result;
+        unique case (ctrl_i.fwd_kind)
+            FWD_KIND_LOAD: fast_bypass_value_o = formatted_early_load;
+            FWD_KIND_PC4:  fast_bypass_value_o = data_i.pc_plus4;
+            default:       fast_bypass_value_o = alu_result;
+        endcase
+    end
 
-        if (valid_i && ctrl_i.rd_valid &&
-            !ctrl_i.exc_valid && !ctrl_i.mul &&
-            !ctrl_i.div && !ctrl_i.csr) begin
-            if (ctrl_i.load) begin
-                fast_bypass_valid_o = data_i.load_hit_early;
-                fast_bypass_value_o = formatted_early_load;
-            end else begin
-                fast_bypass_valid_o = 1'b1;
-                fast_bypass_value_o = ctrl_i.jump
-                                    ? data_i.pc_plus4
-                                    : alu_result;
-            end
-        end
+    // Eligibility was folded into fwd_kind in EX1.  Only the pipeline token
+    // and early-load data availability remain dynamic in EX2.
+    always_comb begin
+        unique case (ctrl_i.fwd_kind)
+            FWD_KIND_ADD,
+            FWD_KIND_LOGIC,
+            FWD_KIND_SHIFT,
+            FWD_KIND_PC4:  fast_bypass_valid_o = valid_i;
+            FWD_KIND_LOAD: fast_bypass_valid_o = valid_i &&
+                                                  data_i.load_hit_early;
+            default:       fast_bypass_valid_o = 1'b0;
+        endcase
     end
 
     // Produce a single, architecturally final value for every result that is

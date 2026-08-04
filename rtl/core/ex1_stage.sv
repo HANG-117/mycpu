@@ -69,6 +69,7 @@ module ex1_stage(
 
     logic [31:0] alu_a;
     logic [31:0] alu_b;
+    fwd_kind_t   fwd_kind;
     integer mul_debug_fd;
 
     initial begin
@@ -312,6 +313,25 @@ module ex1_stage(
         endcase
     end
 
+    // Predecode the adjacent-stage result source before the EX1/EX2
+    // register.  NONE includes every instruction that cannot produce a
+    // zero-bubble result in EX2, so EX2 does not have to rebuild eligibility
+    // from rd_valid/exception/M-extension/CSR control signals.
+    always_comb begin
+        fwd_kind = FWD_KIND_NONE;
+
+        if (ctrl_i.rd_valid && !ctrl_i.exc_valid &&
+            !ctrl_i.mul && !ctrl_i.div && !ctrl_i.csr) begin
+            if (ctrl_i.load) begin
+                fwd_kind = FWD_KIND_LOAD;
+            end else if (ctrl_i.jump) begin
+                fwd_kind = FWD_KIND_PC4;
+            end else begin
+                fwd_kind = fwd_kind_from_alu_op(ctrl_i.alu_op);
+            end
+        end
+    end
+
 `ifndef SYNTHESIS
     // EX1 has no local ALU result; fwd_ex2_data_i.alu_result is the
     // preceding EX2 instruction result visible to this forwarding stage.
@@ -391,6 +411,7 @@ module ex1_stage(
     assign ctrl_o.br_type       = ctrl_i.br_type;
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
     assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
+    assign ctrl_o.fwd_kind      = fwd_kind;
     assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
 
     assign ctrl_o.mul           = ctrl_i.mul;

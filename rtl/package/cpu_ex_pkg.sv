@@ -1,5 +1,39 @@
 package cpu_ex_pkg;
 
+    // Registered classification for the zero-bubble EX2 -> EX1 bypass.
+    // Keeping arithmetic/logic/shift distinct prepares the datapath for
+    // direct result channels without making EX2 decode the full control bus.
+    typedef enum logic [2:0] {
+        FWD_KIND_NONE  = 3'b000,
+        FWD_KIND_ADD   = 3'b001,
+        FWD_KIND_LOGIC = 3'b010,
+        FWD_KIND_SHIFT = 3'b011,
+        FWD_KIND_LOAD  = 3'b100,
+        FWD_KIND_PC4   = 3'b101
+    } fwd_kind_t;
+
+    function automatic fwd_kind_t fwd_kind_from_alu_op(
+        input logic [3:0] alu_op
+    );
+        unique case (alu_op)
+            4'b0000, // ADD
+            4'b1000, // SUB
+            4'b0010, // SLT
+            4'b0011: fwd_kind_from_alu_op = FWD_KIND_ADD;   // SLTU
+
+            4'b0111, // AND
+            4'b0110, // OR
+            4'b0100, // XOR
+            4'b1110: fwd_kind_from_alu_op = FWD_KIND_LOGIC; // LUI
+
+            4'b0001, // SLL
+            4'b0101, // SRL
+            4'b1101: fwd_kind_from_alu_op = FWD_KIND_SHIFT; // SRA
+
+            default: fwd_kind_from_alu_op = FWD_KIND_NONE;
+        endcase
+    endfunction
+
     typedef struct packed {
         logic [31:0] pc;
         logic [31:0] instr;
@@ -52,6 +86,7 @@ package cpu_ex_pkg;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
         logic [2:0]  wb_sel;
+        fwd_kind_t    fwd_kind;
         logic        pred_taken;
 
         logic        mul;
