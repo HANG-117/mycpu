@@ -29,6 +29,10 @@ module ex2_stage(
 );
 
     logic [31:0] alu_result;
+    logic [31:0] alu_addsub_result;
+    logic [31:0] alu_compare_result;
+    logic [31:0] alu_logic_result;
+    logic [31:0] alu_shift_result;
 
     logic        ex_mispredict;
     logic [31:0] ex_recovery_pc;
@@ -83,10 +87,14 @@ module ex2_stage(
     // ============================================================
 
     alu u_alu(
-        .alu_op     (ctrl_i.alu_op),
-        .alu_a      (data_i.alu_a),
-        .alu_b      (data_i.alu_b),
-        .alu_result (alu_result)
+        .alu_op         (ctrl_i.alu_op),
+        .alu_a          (data_i.alu_a),
+        .alu_b          (data_i.alu_b),
+        .alu_result     (alu_result),
+        .addsub_result  (alu_addsub_result),
+        .compare_result (alu_compare_result),
+        .logic_result   (alu_logic_result),
+        .shift_result   (alu_shift_result)
     );
 
     // Expose the ADD result before the generic ALU operation-select mux.  This
@@ -268,13 +276,20 @@ module ex2_stage(
     assign data_o.pc_plus4      = data_i.pc_plus4;
 
     // The value path depends only on the registered, compact source kind.
-    // It is deliberately separate from validity so rd_valid/exception and
-    // long-latency controls cannot enter this 32-bit mux cone in EX2.
+    // Arithmetic/compare/logic/shift select their direct ALU channels here;
+    // none of them traverses the generic architectural alu_result mux first.
+    // Validity remains separate so rd_valid/exception and long-latency
+    // controls cannot enter this 32-bit mux cone in EX2.
     always_comb begin
         unique case (ctrl_i.fwd_kind)
-            FWD_KIND_LOAD: fast_bypass_value_o = formatted_early_load;
-            FWD_KIND_PC4:  fast_bypass_value_o = data_i.pc_plus4;
-            default:       fast_bypass_value_o = alu_result;
+            FWD_KIND_ADD_SUB: fast_bypass_value_o = alu_addsub_result;
+            FWD_KIND_COMPARE: fast_bypass_value_o = alu_compare_result;
+            FWD_KIND_LOGIC:   fast_bypass_value_o = alu_logic_result;
+            FWD_KIND_SHIFT:   fast_bypass_value_o = alu_shift_result;
+            FWD_KIND_LUI:     fast_bypass_value_o = data_i.alu_b;
+            FWD_KIND_LOAD:    fast_bypass_value_o = formatted_early_load;
+            FWD_KIND_PC4:     fast_bypass_value_o = data_i.pc_plus4;
+            default:          fast_bypass_value_o = 32'd0;
         endcase
     end
 
@@ -282,9 +297,11 @@ module ex2_stage(
     // and early-load data availability remain dynamic in EX2.
     always_comb begin
         unique case (ctrl_i.fwd_kind)
-            FWD_KIND_ADD,
+            FWD_KIND_ADD_SUB,
+            FWD_KIND_COMPARE,
             FWD_KIND_LOGIC,
             FWD_KIND_SHIFT,
+            FWD_KIND_LUI,
             FWD_KIND_PC4:  fast_bypass_valid_o = valid_i;
             FWD_KIND_LOAD: fast_bypass_valid_o = valid_i &&
                                                   data_i.load_hit_early;
