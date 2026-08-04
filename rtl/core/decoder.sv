@@ -20,8 +20,6 @@ module decoder(
     output                       div_o,
     output                       div_signed_o,
     output                       div_rem_o,
-    output                       bitmanip_o,
-    output logic [2:0]           bitmanip_op_o,
     output [1:0]                 mem_size_o,
     output                       mem_unsigned_o,
     output logic [3:0]           alu_op_o,
@@ -237,33 +235,6 @@ end
     wire is_rem    = ((opcode_i & `INST_REM_MASK)    == `INST_REM);
     wire is_remu   = ((opcode_i & `INST_REMU_MASK)   == `INST_REMU);
 
-    wire is_clz    = ((opcode_i & `INST_CLZ_MASK)    == `INST_CLZ);
-    wire is_ctz    = ((opcode_i & `INST_CTZ_MASK)    == `INST_CTZ);
-    wire is_cpop   = ((opcode_i & `INST_CPOP_MASK)   == `INST_CPOP);
-    wire is_orc_b  = ((opcode_i & `INST_ORC_B_MASK)  == `INST_ORC_B);
-    wire is_ror    = ((opcode_i & `INST_ROR_MASK)    == `INST_ROR);
-    wire is_zext_h = ((opcode_i & `INST_ZEXT_H_MASK) == `INST_ZEXT_H);
-    wire is_clmul  = ((opcode_i & `INST_CLMUL_MASK)  == `INST_CLMUL);
-    wire is_xperm4 = ((opcode_i & `INST_XPERM4_MASK) == `INST_XPERM4);
-    wire is_bitmanip = is_clz || is_ctz || is_cpop || is_orc_b ||
-                       is_ror || is_zext_h || is_clmul || is_xperm4;
-
-    always_comb begin
-        unique case (1'b1)
-            is_clz:    bitmanip_op_o = `BM_CLZ;
-            is_ctz:    bitmanip_op_o = `BM_CTZ;
-            is_cpop:   bitmanip_op_o = `BM_CPOP;
-            is_orc_b:  bitmanip_op_o = `BM_ORC_B;
-            is_ror:    bitmanip_op_o = `BM_ROR;
-            is_zext_h: bitmanip_op_o = `BM_ZEXT_H;
-            is_clmul:  bitmanip_op_o = `BM_CLMUL;
-            is_xperm4: bitmanip_op_o = `BM_XPERM4;
-            default:   bitmanip_op_o = `BM_CLZ;
-        endcase
-    end
-
-    assign bitmanip_o = is_bitmanip;
-
     assign rd_valid_o = is_jalr  || is_jal   || is_lui   || is_auipc ||
                         is_addi  || is_slli  || is_slti  || is_sltiu ||
                         is_xori  || is_srli  || is_srai  || is_ori   || is_andi ||
@@ -272,14 +243,12 @@ end
                         is_lb    || is_lh    || is_lw    || is_lbu   || is_lhu  ||
                         is_mul   || is_mulh  || is_mulhsu|| is_mulhu ||
                         is_div   || is_divu  || is_rem   || is_remu  ||
-                        is_bitmanip ||
                         is_csr_instr;
 
     assign exec_o = is_andi || is_addi || is_slti || is_sltiu || is_ori || is_xori ||
                     is_slli || is_srli || is_srai || is_lui  || is_auipc ||
                     is_add  || is_sub  || is_slt  || is_sltu || is_xor ||
-                    is_or   || is_and  || is_sll  || is_srl  || is_sra ||
-                    is_bitmanip;
+                    is_or   || is_and  || is_sll  || is_srl  || is_sra;
 
     assign load_o  = is_lb || is_lh || is_lw || is_lbu || is_lhu;
     assign store_o = is_sb || is_sh || is_sw;

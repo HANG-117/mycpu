@@ -1,0 +1,28 @@
+
+4. Printing statistics.
+
+=== cpu_early_dcache_ctrl ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      141 wires
+     2948 wire bits
+       35 public wires
+     2578 public wire bits
+       33 ports
+     2545 port bits
+      302 cells
+        1   BUFG
+       16   CARRY4
+       65   FDRE
+        4   FDSE
+       65   LUT2
+        3   LUT3
+       39   LUT4
+       45   LUT5
+       29   LUT6
+       24   MUXF7
+       11   MUXF8
+
+   Estimated number of LCs:        128
+

@@ -386,8 +386,6 @@ module ex1_stage(
     assign ctrl_o.div           = ctrl_i.div;
     assign ctrl_o.div_signed    = ctrl_i.div_signed;
     assign ctrl_o.div_rem       = ctrl_i.div_rem;
-    assign ctrl_o.bitmanip      = ctrl_i.bitmanip;
-    assign ctrl_o.bitmanip_op   = ctrl_i.bitmanip_op;
 
     assign ctrl_o.csr           = ctrl_i.csr;
     assign ctrl_o.csr_op        = ctrl_i.csr_op;

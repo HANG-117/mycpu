@@ -49,8 +49,6 @@ package cpu_id_pkg;
         logic        div;
         logic        div_signed;
         logic        div_rem;
-        logic        bitmanip;
-        logic [2:0]  bitmanip_op;
 
         // CSR / SYSTEM 控制
         logic        csr;

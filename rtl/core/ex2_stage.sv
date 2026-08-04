@@ -29,8 +29,7 @@ module ex2_stage(
     output logic allowin_o,
     output logic result_valid_o,
     output logic mul_stall_o,
-    output logic div_stall_o,
-    output logic bitmanip_stall_o
+    output logic div_stall_o
 );
 
     logic [31:0] alu_result;
@@ -42,10 +41,8 @@ module ex2_stage(
 
     logic [31:0] mul_result;
     logic [31:0] div_result;
-    logic [31:0] bitmanip_result;
     logic        mul_valid_out;
     logic        div_valid_out;
-    logic        bitmanip_valid_out;
 
     logic [31:0] csr_src;
     logic [31:0] csr_wdata;
@@ -173,39 +170,9 @@ module ex2_stage(
     assign div_stall_o = !div_valid_out &&
                          (div_valid_in || div_busy);
 
-    // ============================================================
-    // Bitmanip subset
-    //
-    // The B extension unit is kept out of the single-cycle ALU path.  CLMUL is
-    // iterative; the rest are registered one-cycle operations.
-    // ============================================================
-
-    logic bitmanip_valid_in;
-    logic bitmanip_busy;
-
-    assign bitmanip_valid_in = valid_i && ctrl_i.bitmanip;
-
-    bitmanip u_bitmanip(
-        .clk       (clk),
-        .rst       (rst),
-        .cancel_i  (flush_i),
-        .valid_i   (bitmanip_valid_in),
-        .ready_i   (downstream_allowin_i),
-        .op_i      (ctrl_i.bitmanip_op),
-        .rs1_val_i (data_i.rs1_val),
-        .rs2_val_i (data_i.rs2_val),
-        .valid_o   (bitmanip_valid_out),
-        .ready_o   (),
-        .busy_o    (bitmanip_busy),
-        .result_o  (bitmanip_result)
-    );
-
-    assign bitmanip_stall_o = !bitmanip_valid_out &&
-                              (bitmanip_valid_in || bitmanip_busy);
     assign result_valid_o = valid_i &&
                             (!ctrl_i.mul || mul_valid_out) &&
-                            (!ctrl_i.div || div_valid_out) &&
-                            (!ctrl_i.bitmanip || bitmanip_valid_out);
+                            (!ctrl_i.div || div_valid_out);
     // The EX1/EX2 token can be replaced when it is empty, or when its result
     // is accepted by the independent EX/MEM buffer.
     assign allowin_o = !valid_i || (result_valid_o && downstream_allowin_i);
@@ -286,7 +253,7 @@ module ex2_stage(
     assign data_o.rd            = data_i.rd;
     assign data_o.imm           = data_i.imm;
 
-    assign data_o.alu_result    = ctrl_i.bitmanip ? bitmanip_result : alu_result;
+    assign data_o.alu_result    = alu_result;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
@@ -310,9 +277,6 @@ module ex2_stage(
             if (ctrl_i.load) begin
                 fast_bypass_valid_o = data_i.load_hit_early;
                 fast_bypass_value_o = formatted_early_load;
-            end else if (ctrl_i.bitmanip) begin
-                fast_bypass_valid_o = bitmanip_valid_out;
-                fast_bypass_value_o = bitmanip_result;
             end else begin
                 fast_bypass_valid_o = 1'b1;
                 fast_bypass_value_o = ctrl_i.jump
@@ -336,9 +300,6 @@ module ex2_stage(
             end else if (ctrl_i.div) begin
                 data_o.bypass_valid = div_valid_out;
                 data_o.bypass_value = div_result;
-            end else if (ctrl_i.bitmanip) begin
-                data_o.bypass_valid = bitmanip_valid_out;
-                data_o.bypass_value = bitmanip_result;
             end else if (ctrl_i.csr) begin
                 data_o.bypass_valid = !csr_illegal_i;
                 data_o.bypass_value = csr_rdata_i;

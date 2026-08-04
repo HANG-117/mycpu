@@ -1,0 +1,39 @@
+
+4. Printing statistics.
+
+=== myCPU ===
+
+        +-------------------Count including submodules.
+        |        +----------Local count, excluding submodules.
+        |        | 
+     8836     8836 wires
+    65270    65270 wire bits
+     1119     1119 public wires
+    42149    42149 public wire bits
+       22       22 ports
+      338      338 port bits
+        -        - memories
+        -        - memory bits
+        -        - processes
+    18546    18546 cells
+       29       29   $scopeinfo
+        1        1   BUFG
+      264      264   CARRY4
+        4        4   DSP48E1
+     1496     1496   FDCE
+        9        9   FDPE
+     4569     4569   FDRE
+       13       13   FDSE
+      485      485   INV
+      164      164   LUT1
+     2235     2235   LUT2
+     1539     1539   LUT3
+     1153     1153   LUT4
+     2095     2095   LUT5
+     3575     3575   LUT6
+      491      491   MUXF7
+      141      141   MUXF8
+      283      283   RAM64M
+
+   Estimated number of LCs:       8362
+
