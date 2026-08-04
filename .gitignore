@@ -36,3 +36,6 @@ regression/reports/
 
 # editor temp
 *.swp
+
+# macOS Finder metadata
+.DS_Store
