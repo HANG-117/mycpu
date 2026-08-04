@@ -217,3 +217,14 @@
   ROB的`ex2_load_blocked_by_older_store`，因此05C必须增加LSQ第二e查询口，或保守禁用该fast
   bypass；不能留下名义LSQ权威、early path仍隐式依赖ROB的状态。完成后再讨论允许
   已证明安全的年轻load越过blocked IQ head。
+
+## checkpoint 05C完成状态
+
+- MEM load、head-store metadata和EX2 early-load blocked已改用LSQ；ROB三类查询保留为反向
+  comparator，其结果不再驱动对应消费者；
+- LSQ新增第early query口后，fast bypass不再有ROB hidden dependency；年轻memory越过、
+  violation/replay和部分覆盖merge仍未实现；
+- 定向、完整构建、lint、pipeline、固定五项、CSR和当前manifest full 80/80已通过；
+  100k v2无mismatch；全量为492872745 cycles / 380344568 commits / IPC 0.771689，
+  cycle 492872729首次最终自旋。八文档完结、diff审计和提交完成后以
+  `checkpoint-05c-active-lsq`存档。

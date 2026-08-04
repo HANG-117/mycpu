@@ -517,3 +517,20 @@ LSQ容量取`ROB_ENTRY_NUM`，影子接入不会比ROB更早施加memory-token�
 仍是ROB。因此05B可称为“活动影子LSQ”，不能称为“LSQ已接管内存乱序”。地址空间、DCache、
 MMIO、单issue和顺序retire均未改变。该拓扑已通过完整v2：492872745 cycles / 380344568
 commits / IPC 0.771689，整机周期与04B一致。
+
+## 14. checkpoint 05C活动LSQ查询拓扑
+
+```text
+MEM load query ----> LSQ blocked/forward/data ----> active MEM control
+                `--> ROB blocked/forward/data ----> reverse comparator
+EX2 load query ----> LSQ early blocked ----------> active fast-bypass gate
+                `--> ROB early blocked ----------> reverse comparator
+ROB head-store tag -> LSQ exact-tag metadata ----> active store commit
+                 `-> ROB metadata ---------------> reverse comparator
+```
+
+ROB仍决定精确head retirement并提供head-store tag，LSQ不能越过ROB提交store；改变的是
+load ordering/forwarding和head-store payload的查询权威。年轻memory仍不能越过blocked IQ
+head，也没有violation detect/replay或部分覆盖byte merge，因此不宣称通用内存乱序。
+该拓扑已通过完整v2：492872745 cycles / 380344568 commits / IPC 0.771689，
+cycle 492872729首次最终自旋，与05B周期完全一致。

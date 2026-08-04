@@ -426,3 +426,32 @@ load replay、通用内存乱序和PPA均未完成。完整v2和文档同步已�
 状态维护已活动，查询权威尚未切换；因此当前仍是ROB内存顺序 + LSQ shadow，不宣称load/store
 乱序或IPC收益。全量v2与八文档同步已完成；diff审计和提交通过后以
 `checkpoint-05b-shadow-lsq`存档。
+
+## 2026-08-04：步骤 5C——LSQ查询权威切换
+
+### 接线
+
+- MEM阶段load blocked/forward/data和head-store addr/wdata/be/MMIO已消费LSQ输出；ROB保留
+  同样查询并作反向断言；
+- `cpu_lsq`增加第二early-load只读查询，依据compact队列位置只观察更旧store；
+  未知地址、MMIO或同word字节重叠时阻塞，并与ROB early结果逐拍比较；
+- ROB仍负责顺序retirement并生成head-store tag，因此查询权威切换不改变精确提交边界。
+
+### 已完成门禁
+
+1. 扩展后`test_lsq` PASS；53模块完整Verilator/Spike重建PASS；
+2. 全核lint为errors 0、183条legacy warnings、`UNOPTFLAT=0`；
+3. pipeline为2318/1795/0.774374；固定五项5/5，合计100087/79067/0.789983；CSR 11/11；
+4. 当前manifest full 80/80，归档`regression/reports/history/20260804_223920`；
+5. v2 100k为100000/77378/0.773780，无mismatch或断言；全量最终PASS：
+   492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729首次最终自旋，
+   报告`regression/reports/dataset/run_core_diff_20260804_224022.summary.txt`为`RESULT: PASSED`、
+   exit code 0，Error Context和stderr均为空；
+6. pipeline runner首次因`MYCPU_SIM`缺`.exe`报missing artifact，未进入RTL；改正后PASS，
+   该次为INFRA配置失败。
+
+### 当前边界
+
+当前可称为“LSQ查询权威 + ROB精确提交/反向shadow”，但仍没有memory越过、
+violation detect/replay或部分字节merge。全量v2和八文档最终数字已完成；
+diff审计和提交通过后以`checkpoint-05c-active-lsq`存档。

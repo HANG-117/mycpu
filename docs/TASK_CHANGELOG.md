@@ -1685,3 +1685,25 @@ MMIO和精确退休正确。
   均不计CPU失败；
 - 05B最终结论是“ROB权威 + LSQ shadow全生命周期一致”，不是LSQ已接管memory。
   diff审计和本地提交完成后建立`checkpoint-05b-shadow-lsq`标签。
+
+## 2026-08-04：乱序单发射 checkpoint 05C——LSQ查询权威切换
+
+- MEM load的blocked/forward-valid/forward-data和head-store的addr/wdata/be/MMIO元数据已切换为
+  `cpu_lsq`输出；ROB查询保留为反向shadow comparator；
+- `cpu_lsq`新增独立EX2 early-load查询口，按队列年龄检查未知地址、MMIO及同word
+  字节重叠；`ex2_fast_bypass_safe`不再隐式依赖ROB查询，ROB early结果仅用于反向断言；
+- LSQ定向、53模块完整重建、pipeline、CSR 11/11及当前manifest full 80/80全部PASS，
+  full归档`regression/reports/history/20260804_223920`；全核`-Wall --lint-only`为errors 0、
+  183条legacy warnings、`UNOPTFLAT=0`；
+- 固定五项5/5逐项与05B一致：pipeline 2318、divtest 2081、branch 7632、
+  linkedlist 6768、sort 81288，合计100087 cycles / 79067 commits / IPC 0.789983；
+- v2 100k探针为100000 cycles / 77378 commits / IPC 0.773780，报告
+  `run_core_diff_20260804_223959.summary.txt`；全量最终PASS：492872745 cycles / 380344568
+  commits / IPC 0.771689，cycle 492872729首次进入最终自旋并稳定16拍；报告
+  `regression/reports/dataset/run_core_diff_20260804_224022.summary.txt`明确`RESULT: PASSED`、
+  exit code 0且stderr为空；
+- pipeline首次runner调用将MSYS生成的模拟器写成无`.exe`路径，因missing artifact在进入
+  RTL前结束；改用真实`.exe`后PASS，该次只记INFRA配置失败。
+- 05C证明“LSQ查询权威 + ROB精确retirement/反向shadow”与旧查询功能和周期等价，
+  但不表示memory越过或replay已完成；最终diff审计和提交通过后以
+  `checkpoint-05c-active-lsq`存档。

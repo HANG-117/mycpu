@@ -35,6 +35,12 @@ module tb_lsq;
     logic load_blocked;
     logic load_forward_valid;
     logic [31:0] load_forward_data;
+    logic early_load_query_valid;
+    rob_tag_t early_load_query_tag;
+    logic [29:0] early_load_query_word;
+    logic [3:0] early_load_query_be;
+    logic early_load_query_is_dram;
+    logic early_load_blocked;
     logic store_query_valid;
     rob_tag_t store_query_tag;
     logic store_query_ready;
@@ -75,6 +81,12 @@ module tb_lsq;
         .load_blocked_o(load_blocked),
         .load_forward_valid_o(load_forward_valid),
         .load_forward_data_o(load_forward_data),
+        .early_load_query_valid_i(early_load_query_valid),
+        .early_load_query_tag_i(early_load_query_tag),
+        .early_load_query_word_i(early_load_query_word),
+        .early_load_query_be_i(early_load_query_be),
+        .early_load_query_is_dram_i(early_load_query_is_dram),
+        .early_load_blocked_o(early_load_blocked),
         .store_query_valid_i(store_query_valid),
         .store_query_tag_i(store_query_tag),
         .store_query_ready_o(store_query_ready),
@@ -97,6 +109,19 @@ module tb_lsq;
 
     task automatic tick;
         @(posedge clk);
+        #1;
+    endtask
+
+    task automatic query_early_load(
+        input rob_tag_t tag,
+        input logic [29:0] word_addr,
+        input logic [3:0] be
+    );
+        early_load_query_valid = 1'b1;
+        early_load_query_tag = tag;
+        early_load_query_word = word_addr;
+        early_load_query_be = be;
+        early_load_query_is_dram = 1'b1;
         #1;
     endtask
 
@@ -174,6 +199,11 @@ module tb_lsq;
         load_query_word = '0;
         load_query_be = '0;
         load_query_is_dram = 1'b1;
+        early_load_query_valid = 1'b0;
+        early_load_query_tag = '0;
+        early_load_query_word = '0;
+        early_load_query_be = '0;
+        early_load_query_is_dram = 1'b1;
         store_query_valid = 1'b0;
         store_query_tag = '0;
 
@@ -191,6 +221,9 @@ module tb_lsq;
         query_load(make_tag(1, 3), 30'h000_0400, 4'b1111);
         if (!load_blocked || load_forward_valid)
             $fatal(1, "unknown older store did not block load");
+        query_early_load(make_tag(1, 3), 30'h000_0400, 4'b1111);
+        if (!early_load_blocked)
+            $fatal(1, "early query missed unknown older store");
 
         update_entry(make_tag(1, 1), 32'h1000,
                      32'h0000_bbaa, 4'b0011, 1'b0);
@@ -204,10 +237,16 @@ module tb_lsq;
         if (load_blocked || !load_forward_valid ||
             load_forward_data != 32'hddcc_bbaa)
             $fatal(1, "multi-store byte forwarding failed");
+        query_early_load(make_tag(1, 3), 30'h000_0400, 4'b1111);
+        if (!early_load_blocked)
+            $fatal(1, "early query allowed an aliased older store");
 
         query_load(make_tag(1, 3), 30'h000_0800, 4'b1111);
         if (load_blocked || load_forward_valid)
             $fatal(1, "known non-alias stores incorrectly blocked load");
+        query_early_load(make_tag(1, 3), 30'h000_0800, 4'b1111);
+        if (early_load_blocked)
+            $fatal(1, "early query blocked known non-alias stores");
 
         update_entry(make_tag(1, 2), 32'h1000,
                      32'hddcc_0000, 4'b1100, 1'b1);
@@ -225,6 +264,7 @@ module tb_lsq;
             $fatal(1, "store commit query returned wrong metadata");
         store_query_valid = 1'b0;
         load_query_valid = 1'b0;
+        early_load_query_valid = 1'b0;
 
         // Dual retirement compacts the surviving load. A same-cycle
         // allocation may reuse the freed capacity while the queue was full.

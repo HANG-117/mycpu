@@ -541,3 +541,16 @@ checkpoint 04A已新增`issue_queue` suite，覆盖受限oldest-ready、禁止�
   stderr为空；因此05B可存档；
 - 05C把MEM load和head-store查询权威切到LSQ时，仍须暂时保留反向shadow comparator并重新执行
   全部门禁。
+
+## 18. checkpoint 05C权威切换门禁
+
+- MEM load、EX2 early-load和head-store三类活动消费者均改用LSQ结果；ROB查询仍每拍
+  比较blocked/forward/data或metadata，但不再驱动这些消费者；
+- `tb_lsq`新增early端口的unknown-store、alias和non-alias定向；LSQ定向、53模块重建、
+  pipeline、固定五项、CSR 11/11及当前manifest full 80/80均PASS；
+- 全核`-Wall --lint-only`为errors 0、183条legacy warnings、`UNOPTFLAT=0`；第一次pipeline
+  runner因模拟器路径缺`.exe`在进入RTL前报missing artifact，改正后PASS，归类为INFRA；
+- v2 100k为100000 cycles / 77378 commits / IPC 0.773780，无mismatch或反向断言；
+  全量报告`run_core_diff_20260804_224022.summary.txt`明确`RESULT: PASSED`和exit code 0：
+  492872745 cycles / 380344568 commits / IPC 0.771689，cycle 492872729首次最终自旋，
+  Error Context为空且stderr为空；因此05C可以`checkpoint-05c-active-lsq`存档。

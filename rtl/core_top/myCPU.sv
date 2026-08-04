@@ -237,6 +237,7 @@ module myCPU(
     logic lsq_load_blocked;
     logic lsq_load_forward_valid;
     logic [31:0] lsq_load_forward_data;
+    logic lsq_early_load_blocked;
     logic lsq_store_query_ready;
     logic [31:0] lsq_store_query_addr;
     logic [31:0] lsq_store_query_wdata;
@@ -358,10 +359,10 @@ module myCPU(
     retire_bundle_t retire_bundle;
 
     assign ex2_fast_bypass_safe = !ex1_ex2_ctrl.load ||
-        (!ex2_load_blocked_by_older_store &&
+        (!lsq_early_load_blocked &&
          (ex1_ex2_data.load_store_epoch == store_commit_epoch));
     assign ex_mem_early_bypass_safe = !ex_mem_ctrl.load ||
-        (!load_blocked_by_older_store &&
+        (!lsq_load_blocked &&
          (ex_mem_data.load_store_epoch == store_commit_epoch));
     // EX2 broadcasts every completed register result. The exact-tag, load-age,
     // and retirement paths feeding this value are now structurally isolated,
@@ -650,9 +651,9 @@ module myCPU(
         .external_retire_o      (retire_bundle)
     );
 
-    // 05B shadow integration: every memory token now has synchronized LSQ
-    // state, while the ROB remains the active ordering/forwarding authority.
-    // Exact per-cycle comparisons below must pass before switching consumers.
+    // 05C authority switch: every memory token is maintained and queried by
+    // the LSQ.  The ROB copy remains live only as a reverse shadow comparator
+    // until the independent memory-order path completes its full gate.
     assign lsq_memory_candidate = id_ctrl.load || id_ctrl.store;
     assign lsq_dispatch_ready = !lsq_memory_candidate || lsq_alloc_ready;
     assign lsq_alloc_valid = rename_dispatch_fire && lsq_memory_candidate;
@@ -689,6 +690,13 @@ module myCPU(
         .load_blocked_o         (lsq_load_blocked),
         .load_forward_valid_o   (lsq_load_forward_valid),
         .load_forward_data_o    (lsq_load_forward_data),
+        .early_load_query_valid_i(ex1_ex2_valid && ex1_ex2_ctrl.load &&
+                                  !ex1_ex2_ctrl.exc_valid),
+        .early_load_query_tag_i (ex1_ex2_data.rob_tag),
+        .early_load_query_word_i(ex_data.lsu_addr[31:2]),
+        .early_load_query_be_i  (ex2_load_query_be),
+        .early_load_query_is_dram_i(ex_data.is_dram),
+        .early_load_blocked_o   (lsq_early_load_blocked),
         .store_query_valid_i    (store_commit_valid),
         .store_query_tag_i      (store_commit_tag),
         .store_query_ready_o    (lsq_store_query_ready),
@@ -1107,9 +1115,9 @@ module myCPU(
         .ex_mem_valid_i  (ex_mem_valid),
         .request_enable_i (!trap_kill_younger),
         .store_enable_i   (!trap_kill_younger),
-        .load_blocked_by_store_i(load_blocked_by_older_store),
-        .load_forward_valid_i(load_forward_valid),
-        .load_forward_data_i(load_forward_data),
+        .load_blocked_by_store_i(lsq_load_blocked),
+        .load_forward_valid_i(lsq_load_forward_valid),
+        .load_forward_data_i(lsq_load_forward_data),
         .downstream_ready_i(mem_wb_ready),
         // ex1_ex2_valid is registered and therefore does not extend the
         // DCache-ready/MEM-allowin combinational loop.  A younger Load cannot
@@ -1117,10 +1125,10 @@ module myCPU(
         .miss_detach_enable_i(ex1_ex2_valid && !ex1_ex2_ctrl.load),
         .commit_store_valid_i(store_commit_valid),
         .commit_store_tag_i(store_commit_tag),
-        .commit_store_addr_i(store_commit_addr),
-        .commit_store_wdata_i(store_commit_wdata),
-        .commit_store_be_i(store_commit_be),
-        .commit_store_is_mmio_i(store_commit_is_mmio),
+        .commit_store_addr_i(lsq_store_query_addr),
+        .commit_store_wdata_i(lsq_store_query_wdata),
+        .commit_store_be_i(lsq_store_query_be),
+        .commit_store_is_mmio_i(lsq_store_query_is_mmio),
         .commit_store_ready_o(store_commit_ready),
         .commit_store_done_tag_o(store_commit_done_tag),
         .commit_store_epoch_o(store_commit_epoch),
@@ -1443,23 +1451,30 @@ module myCPU(
 
             if (ex_mem_valid && ex_mem_ctrl.load &&
                 !ex_mem_ctrl.exc_valid) begin
-                assert (lsq_load_blocked == load_blocked_by_older_store)
-                    else $fatal(1, "LSQ/ROB load blocking shadow mismatch");
-                assert (lsq_load_forward_valid == load_forward_valid)
-                    else $fatal(1, "LSQ/ROB load forwarding-valid mismatch");
-                if (load_forward_valid)
+                assert (load_blocked_by_older_store == lsq_load_blocked)
+                    else $fatal(1, "ROB/LSQ load blocking shadow mismatch");
+                assert (load_forward_valid == lsq_load_forward_valid)
+                    else $fatal(1, "ROB/LSQ load forwarding-valid mismatch");
+                if (lsq_load_forward_valid)
                     assert (lsq_load_forward_data == load_forward_data)
-                        else $fatal(1, "LSQ/ROB load forwarding-data mismatch");
+                        else $fatal(1, "ROB/LSQ load forwarding-data mismatch");
+            end
+
+            if (ex1_ex2_valid && ex1_ex2_ctrl.load &&
+                !ex1_ex2_ctrl.exc_valid) begin
+                assert (ex2_load_blocked_by_older_store ==
+                        lsq_early_load_blocked)
+                    else $fatal(1, "ROB/LSQ early-load blocking shadow mismatch");
             end
 
             if (store_commit_valid) begin
                 assert (lsq_store_query_ready)
                     else $fatal(1, "ROB head store missing ready LSQ metadata");
-                assert ((lsq_store_query_addr == store_commit_addr) &&
-                        (lsq_store_query_wdata == store_commit_wdata) &&
-                        (lsq_store_query_be == store_commit_be) &&
-                        (lsq_store_query_is_mmio == store_commit_is_mmio))
-                    else $fatal(1, "LSQ/ROB store metadata shadow mismatch");
+                assert ((store_commit_addr == lsq_store_query_addr) &&
+                        (store_commit_wdata == lsq_store_query_wdata) &&
+                        (store_commit_be == lsq_store_query_be) &&
+                        (store_commit_is_mmio == lsq_store_query_is_mmio))
+                    else $fatal(1, "ROB/LSQ store metadata shadow mismatch");
             end
 
             if (rename_dispatch_fire && id_ctrl.rd_valid &&

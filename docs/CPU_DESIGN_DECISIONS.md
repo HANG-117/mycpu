@@ -598,3 +598,14 @@
 - 证据：全量v2以492872745 cycles / 380344568 commits / IPC 0.771689 PASS，首次最终自旋
   为cycle 492872729；结果与04B基线完全相同；
 - 限制：影子LSQ不等于活动内存乱序，不允许据此开放年轻load/store，也不宣称IPC收益。
+
+## ADR-037：LSQ权威切换必须覆盖MEM、head-store与EX2 early-load全部消费者
+
+- 状态：05C已通过全量门禁，以`checkpoint-05c-active-lsq`存档；
+- 决策：MEM load的阻塞/转发与head-store payload使用LSQ；ROB查询只保留作反向比较；
+- early路径：不禁用已有fast bypass，而是给LSQ增加第二个只读年龄/别名查询口。该口
+  遇到旧store未知地址、MMIO或同word字节重叠时阻塞，保留原性能同时消除ROB隐式依赖；
+- 精确性：ROB仍决定head和retirement，只把store tag交给LSQ查询，不允许LSQ独立提交；
+- 证据：全量v2以492872745 cycles / 380344568 commits / IPC 0.771689 PASS，首次最终自旋
+  为cycle 492872729，与05B完全相同；
+- 限制：当前没有memory越过、violation/replay或部分字节merge。

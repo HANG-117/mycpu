@@ -661,3 +661,13 @@ cycle 492872729；比03B的472694835 cycles增加20177910（4.27%），提交数
   与04B完全一致；
 - 本检查点只能得出“影子状态维护未改变周期”的结论。05C切换LSQ查询后才记录真实A/B；
   PPA仍未执行。
+
+## 2026-08-04：活动LSQ查询 checkpoint 05C（权威切换A/B）
+
+- MEM load、head-store metadata和EX2 early-load blocked的活动来源已切到LSQ，ROB仅作反向比较；
+- 固定五项全部PASS并逐项与05B一致：pipeline 2318、divtest 2081、branch 7632、
+  linkedlist 6768、sort 81288，合计100087 cycles / 79067 commits / weighted IPC 0.789983；
+- v2 100k仍为100000 cycles / 77378 commits / IPC 0.773780；全量为492872745 cycles /
+  380344568 commits / IPC 0.771689，cycle 492872729首次最终自旋，与05B完全一致；
+- 本检查点结论是“查询权威切换性能中性”，不是LSQ带来了可见IPC收益；
+  PPA仍未执行。

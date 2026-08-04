@@ -41,6 +41,13 @@ module cpu_lsq #(
     output logic                              load_forward_valid_o,
     output logic [31:0]                       load_forward_data_o,
 
+    input  logic                              early_load_query_valid_i,
+    input  cpu_rob_pkg::rob_tag_t             early_load_query_tag_i,
+    input  logic [29:0]                       early_load_query_word_i,
+    input  logic [3:0]                        early_load_query_be_i,
+    input  logic                              early_load_query_is_dram_i,
+    output logic                              early_load_blocked_o,
+
     input  logic                              store_query_valid_i,
     input  cpu_rob_pkg::rob_tag_t             store_query_tag_i,
     output logic                              store_query_ready_o,
@@ -81,6 +88,8 @@ module cpu_lsq #(
     integer load_query_index;
     logic [3:0] load_forward_mask;
     logic load_hard_block;
+    logic early_load_query_live;
+    integer early_load_query_index;
     integer update_match_count;
 
     function automatic logic [31:0] merge_store_bytes(
@@ -173,6 +182,41 @@ module cpu_lsq #(
                 // Partial overlap requires a cache-response byte merge/replay
                 // path. Keep the load ordered until that path is active.
                 load_blocked_o = 1'b1;
+            end
+        end
+    end
+
+    // The EX2 early D-cache result may become a producer before the MEM query
+    // above is consumed.  Give it an independent read-only age/alias query so
+    // LSQ authority does not retain a hidden dependency on the ROB copy.
+    always_comb begin
+        early_load_query_live = 1'b0;
+        early_load_query_index = 0;
+        for (int entry_i = 0; entry_i < DEPTH; entry_i = entry_i + 1) begin
+            if (entries_q[entry_i].valid &&
+                entries_q[entry_i].is_load &&
+                (entries_q[entry_i].tag == early_load_query_tag_i)) begin
+                early_load_query_live = 1'b1;
+                early_load_query_index = entry_i;
+            end
+        end
+
+        early_load_blocked_o = 1'b0;
+        if (early_load_query_valid_i && early_load_query_live) begin
+            for (int entry_i = 0; entry_i < DEPTH; entry_i = entry_i + 1) begin
+                if ((entry_i < early_load_query_index) &&
+                    entries_q[entry_i].valid &&
+                    entries_q[entry_i].is_store) begin
+                    if (!entries_q[entry_i].addr_valid ||
+                        (!entries_q[entry_i].exception_valid &&
+                         (!early_load_query_is_dram_i ||
+                          entries_q[entry_i].is_mmio ||
+                          ((entries_q[entry_i].addr[31:2] ==
+                            early_load_query_word_i) &&
+                           (|(entries_q[entry_i].be &
+                              early_load_query_be_i))))))
+                        early_load_blocked_o = 1'b1;
+                end
             end
         end
     end
