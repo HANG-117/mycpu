@@ -20,7 +20,10 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 
-module top(
+module top #(
+    parameter integer CPU_CLK_FREQ_HZ = 300_000_000,
+    parameter integer UART_BAUD_RATE  = 9_600
+)(
     input  wire i_sys_clk_p         ,
     input  wire i_sys_clk_n         ,
     input  wire i_uart_rx           ,
@@ -36,15 +39,8 @@ module top(
     wire [7:0] virtual_key;
     wire [63:0] virtual_sw;
 
-    wire [7:0] rx_data;
-    wire rx_ready;
-    wire tx_start;
-    wire [7:0] tx_data;
-    wire tx_busy;
     wire [31:0] cpu_virtual_led;
     wire [39:0] cpu_virtual_seg;
-    wire [31:0] controller_led;
-    wire [39:0] controller_seg;
     wire cpu_uart_rx_valid;
     wire [7:0] cpu_uart_rx_data;
     wire cpu_uart_rx_consume;
@@ -60,15 +56,17 @@ module top(
         .locked(w_clk_rst)
     );
 
-`ifdef CPU_UART_CONSOLE
+    // RT-Thread board mode: the physical UART belongs to the CPU directly.
+    // The former digital-twin controller has intentionally been removed from
+    // this top level so no Verilog define is required to expose the MSH shell.
     assign virtual_sw = 64'd0;
     assign virtual_key = 8'd0;
     assign virtual_led = cpu_virtual_led;
     assign virtual_seg = cpu_virtual_seg;
 
     uart #(
-        .CLK_FREQ(300000000),
-        .BAUD_RATE(9600)
+        .CLK_FREQ(CPU_CLK_FREQ_HZ),
+        .BAUD_RATE(UART_BAUD_RATE)
     ) uart_inst(
         .clk(cpu_clk),
         .rst_n(w_clk_rst),
@@ -80,42 +78,6 @@ module top(
         .tx_start(cpu_uart_tx_valid),
         .tx_busy(cpu_uart_tx_busy)
     );
-`else
-    assign virtual_led = controller_led;
-    assign virtual_seg = controller_seg;
-    assign cpu_uart_rx_valid = 1'b0;
-    assign cpu_uart_rx_data = 8'd0;
-    assign cpu_uart_tx_busy = 1'b0;
-
-    uart #(
-        .CLK_FREQ(50000000),
-        .BAUD_RATE(9600)
-    ) uart_inst(
-        .clk(w_clk_50Mhz),
-        .rst_n(w_clk_rst),
-        .rx(i_uart_rx),
-        .rx_data(rx_data),
-        .rx_ready(rx_ready),
-        .tx(o_uart_tx),
-        .tx_data(tx_data),
-        .tx_start(tx_start),
-        .tx_busy(tx_busy)
-    );
-
-    twin_controller twin_controller_inst(
-        .clk(w_clk_50Mhz),
-        .rst_n(w_clk_rst),
-        .rx_ready(rx_ready),
-        .rx_data(rx_data),
-        .tx_start(tx_start),
-        .tx_data(tx_data),
-        .tx_busy(tx_busy),
-        .sw(virtual_sw),
-        .key(virtual_key),
-        .seg(controller_seg),
-        .led(controller_led)
-    );
-`endif
 
     student_top student_top_inst(
         .w_cpu_clk(cpu_clk),
