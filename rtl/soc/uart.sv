@@ -37,7 +37,7 @@ module uart #(
     localparam BAUD_DIV = CLK_FREQ / BAUD_RATE;
 
     reg [1:0] rx_state;
-    reg [12:0] rx_cnt;
+    reg [15:0] rx_cnt;
     reg [7:0] rx_shift;
     reg rx_d0, rx_d1, rx_d2;
 
@@ -131,7 +131,7 @@ module uart #(
 
     // tx state machine
     reg [3:0] tx_state;
-    reg [12:0] tx_cnt;
+    reg [15:0] tx_cnt;
     reg [3:0] tx_bit_cnt;
     reg [9:0] tx_shift;
 

@@ -36,12 +36,19 @@ module perip_bridge(
     output logic [39:0]  virtual_seg_output ,
     output logic [31:0]  virtual_led_output ,
 
+    input  logic         uart_rx_valid_i    ,
+    input  logic [7:0]   uart_rx_data_i     ,
+    output logic         uart_rx_consume_o  ,
+    output logic         uart_tx_valid_o    ,
+    output logic [7:0]   uart_tx_data_o     ,
+    input  logic         uart_tx_busy_i     ,
+
     output logic         irq_soft_o,
     output logic         irq_timer_o,
     output logic         irq_ext_o
 );
     localparam IROM_ADDR_START = 32'h8000_0000;
-    localparam IROM_ADDR_END   = 32'h8000_4000;
+    localparam IROM_ADDR_END   = 32'h8001_0000;
 
     localparam SW0_ADDR  = 32'h8020_0000;
     localparam SW1_ADDR  = 32'h8020_0004;
@@ -49,6 +56,9 @@ module perip_bridge(
     localparam SEG_ADDR  = 32'h8020_0020;
     localparam LED_ADDR  = 32'h8020_0040;
     localparam CNT_ADDR  = 32'h8020_0050;
+    localparam UART_TXDATA_ADDR = 32'h8020_0060;
+    localparam UART_RXDATA_ADDR = 32'h8020_0064;
+    localparam UART_STATUS_ADDR = 32'h8020_0068;
 
     // 数据集核心差分模式使用的平坦 MMIO 影子范围。
     localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
@@ -63,7 +73,19 @@ module perip_bridge(
     logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
     logic [31:0] clint_rdata;
     logic        clint_hit;
+    logic        irom_hit;
     logic [39:0] seg_output;
+    logic        uart_rx_valid_q;
+    logic        uart_rx_valid_d;
+    logic [7:0]  uart_rx_data_q;
+
+    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
+                      (perip_addr <  IROM_ADDR_END);
+
+    IROM u_irom_data_read (
+        .a   (perip_addr[15:2]),
+        .spo (irom_rdata)
+    );
 
     // ============================================================
     // 仿真器 Verilator 使用的数据集平坦 MMIO 影子 RAM
@@ -128,6 +150,39 @@ module perip_bridge(
     // ============================================================
     logic cnt_enable_cpu;
 
+    assign uart_rx_consume_o = !rst &&
+                               !dataset_flat_mmio_hit &&
+                               !perip_wen &&
+                               (perip_addr == UART_RXDATA_ADDR) &&
+                               uart_rx_valid_q;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            uart_rx_valid_q <= 1'b0;
+            uart_rx_valid_d <= 1'b0;
+            uart_rx_data_q <= 8'd0;
+            uart_tx_valid_o <= 1'b0;
+            uart_tx_data_o <= 8'd0;
+        end else begin
+            uart_rx_valid_d <= uart_rx_valid_i;
+            uart_tx_valid_o <= 1'b0;
+
+            if (uart_rx_valid_i && !uart_rx_valid_d) begin
+                uart_rx_valid_q <= 1'b1;
+                uart_rx_data_q <= uart_rx_data_i;
+            end else if (uart_rx_consume_o) begin
+                uart_rx_valid_q <= 1'b0;
+            end
+
+            if (perip_wen &&
+                !dataset_flat_mmio_hit &&
+                (perip_addr == UART_TXDATA_ADDR) &&
+                !uart_tx_busy_i) begin
+                uart_tx_valid_o <= 1'b1;
+                uart_tx_data_o <= perip_wdata[7:0];
+            end
+        end
+    end
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -156,6 +211,8 @@ module perip_bridge(
             KEY_ADDR:  mmio_rdata = {24'd0, virtual_key_input};
             SEG_ADDR:  mmio_rdata = seg_wdata;
             LED_ADDR:  mmio_rdata = LED;
+            UART_RXDATA_ADDR: mmio_rdata = {24'd0, uart_rx_data_q};
+            UART_STATUS_ADDR: mmio_rdata = {29'd0, !uart_tx_busy_i, uart_tx_busy_i, uart_rx_valid_q};
             default:   mmio_rdata = 32'h0;
         endcase
     end
@@ -218,6 +275,8 @@ module perip_bridge(
     always_comb begin
         if (dataset_flat_mmio_hit) begin
             perip_rdata = dataset_flat_mmio_rdata;
+        end else if (irom_hit) begin
+            perip_rdata = irom_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
         end else if (perip_addr == CNT_ADDR) begin
@@ -256,10 +315,25 @@ module perip_bridge(
                                     perip_wdata == 32'h8000_0000 ? 1'b1 :
                                     perip_wdata == 32'hFFFF_FFFF ? 1'b0 :
                                     cnt_enable_cpu);
+                        32'h8020_0060: begin
+                            $write("%c", perip_wdata[7:0]);
+                            $fflush();
+                        end
                         default:
                             $display("[BRIDGE-WR-MMIO-REAL] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                                     $time, perip_addr, perip_wdata, perip_be);
                     endcase
+
+                    if ($test$plusargs("rtthread_coremark_exit") &&
+                        (perip_addr == LED_ADDR)) begin
+                        if (perip_wdata == 32'hc0de_0001) begin
+                            $display("[RTTHREAD-COREMARK] PASS marker observed, stopping simulation.");
+                            $finish;
+                        end else if (perip_wdata[31:16] == 16'hbad0) begin
+                            $display("[RTTHREAD-COREMARK] FAIL marker observed: 0x%08h", perip_wdata);
+                            $fatal(1, "RT-Thread CoreMark fail marker");
+                        end
+                    end
                 end
             end
         end

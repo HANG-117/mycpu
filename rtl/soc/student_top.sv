@@ -20,7 +20,14 @@ module student_top#(
     input  [P_SW_CNT  - 1:0]                    virtual_sw    , // 虚拟开关
 
     output [P_LED_CNT - 1:0]                    virtual_led   , // 虚拟 LED
-    output [P_SEG_CNT - 1:0]                    virtual_seg   
+    output [P_SEG_CNT - 1:0]                    virtual_seg   ,
+
+    input                                       cpu_uart_rx_valid,
+    input  [7:0]                                cpu_uart_rx_data,
+    output                                      cpu_uart_rx_consume,
+    output                                      cpu_uart_tx_valid,
+    output [7:0]                                cpu_uart_tx_data,
+    input                                       cpu_uart_tx_busy
 );
 
     // ============================================================
@@ -143,13 +150,19 @@ module student_top#(
         .virtual_key_input  (virtual_key_cpu_d2),
         .virtual_seg_output (virtual_seg),
         .virtual_led_output (bridge_virtual_led),
+        .uart_rx_valid_i    (cpu_uart_rx_valid),
+        .uart_rx_data_i     (cpu_uart_rx_data),
+        .uart_rx_consume_o  (cpu_uart_rx_consume),
+        .uart_tx_valid_o    (cpu_uart_tx_valid),
+        .uart_tx_data_o     (cpu_uart_tx_data),
+        .uart_tx_busy_i     (cpu_uart_tx_busy),
         .irq_soft_o         (irq_soft),
         .irq_timer_o        (irq_timer),
         .irq_ext_o          (irq_ext)
     );
 
     IROM u_irom(
-            .a({4'b0000, pc_curr[13:2]}),
+            .a(pc_curr[15:2]),
             .spo(inst)
         );
 `ifdef BOARD_DIAG_LED

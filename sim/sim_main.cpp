@@ -32,6 +32,7 @@ static uint64_t current_cycle = 0;
 
 static bool no_difftest = false;
 static bool ecall_exit  = false;
+static bool ignore_x31_fail = false;
 // Opt-in predecessor window for a difftest failure.  Zero preserves the
 // existing output; CoreMark's dedicated debug entry passes 20.
 static size_t difftest_context_count = 0;
@@ -715,7 +716,7 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
 
         commit_count++;
 
-        if (wen && reg_waddr == 31) {
+        if (!ignore_x31_fail && wen && reg_waddr == 31) {
             uint32_t value = reg_wdata;
             if (value >= 0xE1u && value <= 0xEFu) {
                 std::cerr << "\n[RTL-ONLY] Trap failure code detected in x31: "
@@ -824,6 +825,8 @@ int main(int argc, char** argv)
             no_difftest = true;
         } else if (arg == "+ecall_exit") {
             ecall_exit = true;
+        } else if (arg == "+ignore_x31_fail") {
+            ignore_x31_fail = true;
         } else if (arg.rfind("+difftest_context=", 0) == 0) {
             std::string value = arg.substr(std::string("+difftest_context=").size());
             difftest_context_count = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
@@ -865,7 +868,7 @@ int main(int argc, char** argv)
     if (!no_difftest && elf_file_path.empty()) {
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
-                  << "[+no_difftest] [+ecall_exit] [+difftest_context=N] "
+                  << "[+no_difftest] [+ecall_exit] [+ignore_x31_fail] [+difftest_context=N] "
                   << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
@@ -923,6 +926,9 @@ int main(int argc, char** argv)
     // 创建 RTL 顶层与 VCD 波形
     // ------------------------------------------------------------
     Vstudent_top* top = new Vstudent_top();
+    top->cpu_uart_rx_valid = 0;
+    top->cpu_uart_rx_data = 0;
+    top->cpu_uart_tx_busy = 0;
 
     if (vcd_enabled) {
         tfp = new VerilatedVcdC();

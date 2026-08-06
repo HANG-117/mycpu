@@ -274,6 +274,14 @@ module mem_stage (
     logic [31:0] mmio_load_addr;
     logic [31:0] mmio_load_rdata;
 
+    function automatic logic suppress_uart_mmio_trace(input logic [31:0] addr);
+        begin
+            suppress_uart_mmio_trace = $test$plusargs("quiet_uart_mmio") &&
+                                       (addr >= 32'h8020_0060) &&
+                                       (addr <= 32'h8020_0068);
+        end
+    endfunction
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             mmio_load_pending <= 1'b0;
@@ -285,7 +293,8 @@ module mem_stage (
             //   mem_stage 里的 byte enable 端口叫 perip_wea_o，
             //   不是 perip_be。
             // ============================================================
-            if (perip_wen_o && perip_addr_o[31:12] == 20'h80200) begin
+            if (perip_wen_o && perip_addr_o[31:12] == 20'h80200 &&
+                !suppress_uart_mmio_trace(perip_addr_o)) begin
                 $display("[MMIO-WR] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h wdata=0x%08h be=%b",
                         $time,
                         data_i.pc,
@@ -302,6 +311,7 @@ module mem_stage (
             // 这里记录的是请求与下一拍的返回值，不再通过停顿来等待。
             // ============================================================
             if (mmio_load_pending) begin
+                if (!suppress_uart_mmio_trace(mmio_load_addr)) begin
                 $display("[MMIO-RD] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h rdata=0x%08h",
                         $time,
                         mmio_load_pc,
@@ -309,6 +319,7 @@ module mem_stage (
                         mmio_load_raw_addr,
                         mmio_load_addr,
                         mmio_load_rdata);
+                end
                 mmio_load_pending <= 1'b0;
             end
 
