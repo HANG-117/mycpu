@@ -321,6 +321,17 @@ module perip_bridge(
                             $display("[BRIDGE-WR-MMIO-REAL] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                                     $time, perip_addr, perip_wdata, perip_be);
                     endcase
+
+                    if ($test$plusargs("rtthread_coremark_exit") &&
+                        (perip_addr == LED_ADDR)) begin
+                        if (perip_wdata == 32'hc0de_0001) begin
+                            $display("[RTTHREAD-COREMARK] PASS marker observed, stopping simulation.");
+                            $finish;
+                        end else if (perip_wdata[31:16] == 16'hbad0) begin
+                            $display("[RTTHREAD-COREMARK] FAIL marker observed: 0x%08h", perip_wdata);
+                            $fatal(1, "RT-Thread CoreMark fail marker");
+                        end
+                    end
                 end
             end
         end

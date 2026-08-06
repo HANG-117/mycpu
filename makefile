@@ -356,16 +356,17 @@ rtthread_coremark_run: sim
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	LOG="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_$${TS}.log"; \
 	REPORT="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_$${TS}.summary.txt"; \
+	set -o pipefail; \
 	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \
 		+hex_file=$(RTTHREAD_COREMARK_IROM_HEX) \
 		+dram_file=$(RTTHREAD_COREMARK_DRAM_HEX) \
 		+no_difftest \
 		+quiet_commit \
 		+ignore_x31_fail \
+		+rtthread_coremark_exit \
 		+no_wave \
-		+max_cycles=$(RTTHREAD_COREMARK_MAX_CYCLES) > "$$LOG" 2>&1; \
+		+max_cycles=$(RTTHREAD_COREMARK_MAX_CYCLES) 2>&1 | tee "$$LOG"; \
 	RUN_RESULT=$$?; \
-	cat "$$LOG"; \
 	START_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xc0de0000" "$$LOG" || true); \
 	PASS_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xc0de0001" "$$LOG" || true); \
 	BAD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xbad0" "$$LOG" || true); \
