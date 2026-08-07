@@ -23,7 +23,7 @@
 #define MYCPU_UART_STATUS_TX_READY 0x4u
 
 #ifndef MYCPU_CPU_FREQ_HZ
-#define MYCPU_CPU_FREQ_HZ     300000000u
+#define MYCPU_CPU_FREQ_HZ     200000000u
 #endif
 
 #define MYCPU_REG32(addr)     (*(volatile rt_uint32_t *)(addr))

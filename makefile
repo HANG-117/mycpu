@@ -24,16 +24,17 @@
 #   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
 #   make clean_dataset                清理官方数据集生成物和 reports
 #
-#   make rtthread_nano_build          交叉编译 RT-Thread Nano BSP，生成 ELF/IROM HEX/DRAM HEX
-#   make rtthread_nano_run            在 Verilator RTL 中加载 RT-Thread 镜像并执行 smoke
-#   make rtthread_nano_clean          清理 RT-Thread Nano BSP build 目录
-#   make rtthread_coremark_build      构建 RT-Thread + MSH + CoreMark 板上镜像，默认等待串口输入 coremark
-#   make rtthread_coremark_run        构建自动运行版并在 Verilator 中执行 CoreMark smoke
-#   make rtthread_coremark_coe        生成 RT-Thread CoreMark 的 IROM/DRAM COE 与 manifest
-#   make rtthread_coremark_clean      清理 RT-Thread BSP build 目录
-#   RTTHREAD_MAX_CYCLES=<N>           设置 RT-Thread smoke 最大仿真周期
-#   RTTHREAD_COREMARK_ITERATIONS=<N>  设置 CoreMark 迭代次数，0 表示官方自动标定
-#   RTTHREAD_REPORT_DIR=<path>        设置 RT-Thread 日志和 summary 输出目录
+#   仿真顺序：
+#     make rtthread_coremark_shell_run      交互路径：仿真注入 coremark 命令
+#     make rtthread_coremark_run            自动运行路径：CoreMark smoke
+#
+#   上板手动流程：
+#     make rtthread_coremark_fpga_setup RTTHREAD_UART_BAUD=9600    官方板串口
+#     make rtthread_coremark_fpga_setup RTTHREAD_UART_BAUD=115200  正点原子板串口
+#     setup 会重置旧 synth/impl runs；然后在 Vivado GUI 中手动运行综合、实现、生成 bitstream
+#
+#   清理：
+#     make rtthread_coremark_clean
 #
 #   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
 # ==============================================================================
@@ -80,24 +81,48 @@ DATASET_REPORT_KEEP ?= 2
 DATASET_REPORT_PRUNE = $(SIM_DIR)/prune_dataset_reports.py
 
 RTTHREAD_BSP_DIR      = rtthread-nano-3.1.5/rt-thread/bsp/mycpu
-RTTHREAD_ELF          = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.elf
-RTTHREAD_IROM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.irom.hex
-RTTHREAD_DRAM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.dram.hex
-MYCPU_CPU_FREQ_HZ ?= 300000000
+MYCPU_CPU_FREQ_HZ ?= 200000000
 RTTHREAD_UART_BAUD ?= 9600
-RTTHREAD_MAX_CYCLES ?= 12000000
-RTTHREAD_REPORT_DIR ?= regression/reports/rtthread
 RTTHREAD_COREMARK_ELF      = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.elf
 RTTHREAD_COREMARK_IROM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.irom.hex
 RTTHREAD_COREMARK_DRAM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.dram.hex
 RTTHREAD_COREMARK_ITERATIONS ?= 0
 RTTHREAD_COREMARK_RUN_ITERATIONS ?= $(if $(filter 0,$(RTTHREAD_COREMARK_ITERATIONS)),10,$(RTTHREAD_COREMARK_ITERATIONS))
 RTTHREAD_COREMARK_MAX_CYCLES ?= 80000000
+RTTHREAD_UART_COMMAND ?= coremark
 RTTHREAD_COREMARK_REPORT_DIR ?= regression/reports/rtthread_coremark
 RTTHREAD_COREMARK_IMAGE_DIR ?= $(RTTHREAD_BSP_DIR)/build/fpga
+RTTHREAD_COREMARK_FPGA_IROM_HEX = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.hex
+RTTHREAD_COREMARK_FPGA_DRAM_HEX = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.hex
 RTTHREAD_COREMARK_IROM_COE = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.coe
 RTTHREAD_COREMARK_DRAM_COE = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.coe
 RTTHREAD_COREMARK_MANIFEST = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.manifest.txt
+RTTHREAD_FPGA_CHECK = tools/check_rtthread_fpga.py
+RTTHREAD_FPGA_TCL = fpga_build/rtthread_coremark_os_mode.tcl
+RTTHREAD_RTCONFIG ?= $(RTTHREAD_BSP_DIR)/rtconfig.h
+RTTHREAD_BSP_MAKEFILE ?= $(RTTHREAD_BSP_DIR)/Makefile
+RTTHREAD_LINKER_SCRIPT ?= $(RTTHREAD_BSP_DIR)/linker.ld
+RTTHREAD_BOARD_C ?= $(RTTHREAD_BSP_DIR)/board.c
+RTTHREAD_TICK_C ?= $(RTTHREAD_BSP_DIR)/tick.c
+RTTHREAD_STARTUP_S ?= $(RTTHREAD_BSP_DIR)/startup.S
+RTTHREAD_TRAP_ENTRY_S ?= $(RTTHREAD_BSP_DIR)/trap_entry.S
+RTTHREAD_UART_CONSOLE_C ?= $(RTTHREAD_BSP_DIR)/uart_console.c
+RTTHREAD_COREMARK_APP_C ?= $(RTTHREAD_BSP_DIR)/coremark_app.c
+RTTHREAD_VIVADO_PROJECT ?= vivado/mycpu/mycpu.xpr
+RTTHREAD_VIVADO_IROM_XCI ?= vivado/mycpu/mycpu.srcs/sources_1/ip/IROM/IROM.xci
+RTTHREAD_VIVADO_BRAM_XCI ?= vivado/mycpu/mycpu.srcs/sources_1/ip/BRAM/BRAM.xci
+RTTHREAD_VIVADO_UTIL_RPT ?= vivado/mycpu/mycpu.runs/impl_1/top_utilization_placed.rpt
+RTTHREAD_VIVADO_TIMING_RPT ?= vivado/mycpu/mycpu.runs/impl_1/top_timing_summary_routed.rpt
+RTTHREAD_VIVADO_CLOCK_RPT ?= vivado/mycpu/mycpu.runs/impl_1/top_clock_utilization_routed.rpt
+VIVADO ?= vivado
+VIVADO_WIN ?= vivado.bat
+IS_WSL := $(shell grep -qi microsoft /proc/version 2>/dev/null && echo 1 || echo 0)
+ifeq ($(IS_WSL),1)
+WIN_CURDIR := $(shell wslpath -m "$(CURDIR)")
+VIVADO_BATCH = cmd.exe /C cd /D $(WIN_CURDIR) \&\& $(VIVADO_WIN)
+else
+VIVADO_BATCH = $(VIVADO)
+endif
 
 # --- RTL 与 C 源文件查找 ---
 V_INC_DIRS = $(RTL_DIR)/package $(RTL_DIR)/core $(RTL_DIR)/core_top $(RTL_DIR)/soc $(RTL_DIR)/ram
@@ -146,8 +171,9 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean clean_reports prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
-        rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_coe rtthread_coremark_clean \
+        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
+        rtthread_coremark_fpga_check rtthread_coremark_fpga_check_static \
+        rtthread_coremark_fpga_setup \
         test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
@@ -288,63 +314,11 @@ run: build $(SIM_EXEC)
 	@echo "-------------------------------------------------------"
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
-rtthread_nano_build:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) build
-
-rtthread_nano_run: sim rtthread_nano_build
-	@mkdir -p $(RTTHREAD_REPORT_DIR)
-	@echo "-------------------------------------------------------"
-	@echo "=> [RT-Thread Nano] Running MyCPU smoke image..."
-	@echo "-------------------------------------------------------"
-	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(RTTHREAD_REPORT_DIR)/rtthread_nano_$${TS}.log"; \
-	REPORT="$(RTTHREAD_REPORT_DIR)/rtthread_nano_$${TS}.summary.txt"; \
-	./$(SIM_EXEC) $(RTTHREAD_ELF) \
-		+hex_file=$(RTTHREAD_IROM_HEX) \
-		+dram_file=$(RTTHREAD_DRAM_HEX) \
-		+no_difftest \
-		+quiet_commit \
-		+no_wave \
-		+max_cycles=$(RTTHREAD_MAX_CYCLES) > "$$LOG" 2>&1; \
-	RUN_RESULT=$$?; \
-	cat "$$LOG"; \
-	START_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0x52540001" "$$LOG" || true); \
-	HEAP_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0x48454150" "$$LOG" || true); \
-	BAD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xbad0" "$$LOG" || true); \
-	PROD_MARKS=$$(grep -Ec "BRIDGE-WR-LED-REAL.*wdata=0xa500000[1-9a-f]" "$$LOG" || true); \
-	CONS_MARKS=$$(grep -Ec "BRIDGE-WR-SEG-REAL.*wdata=0x0000000[1-9a-f]" "$$LOG" || true); \
-	TRAP_FLUSH=$$(grep -Eo "trap_flush=[0-9]+" "$$LOG" | tail -1 | cut -d= -f2); \
-	TRAP_FLUSH=$${TRAP_FLUSH:-0}; \
-	{ \
-		echo "RT-Thread Nano smoke summary"; \
-		echo "Log          : $$LOG"; \
-		echo "Exit code    : $$RUN_RESULT"; \
-		echo "Start marker : $$START_MARK"; \
-		echo "Heap marker  : $$HEAP_MARK"; \
-		echo "Bad markers  : $$BAD_MARKS"; \
-		echo "Producer LED : $$PROD_MARKS"; \
-		echo "Consumer SEG : $$CONS_MARKS"; \
-		echo "Timer traps  : $$TRAP_FLUSH"; \
-		if [ "$$RUN_RESULT" -eq 0 ] && [ "$$START_MARK" -ge 1 ] && [ "$$HEAP_MARK" -ge 1 ] && [ "$$BAD_MARKS" -eq 0 ] && [ "$$PROD_MARKS" -ge 1 ] && [ "$$CONS_MARKS" -ge 1 ] && [ "$$TRAP_FLUSH" -gt 0 ]; then \
-			echo "RESULT       : PASSED"; \
-		else \
-			echo "RESULT       : FAILED"; \
-		fi; \
-	} > "$$REPORT"; \
-	echo "-------------------------------------------------------"; \
-	echo "=> RT-Thread Nano smoke report: $$REPORT"; \
-	echo "-------------------------------------------------------"; \
-	if grep -q "RESULT       : PASSED" "$$REPORT"; then exit 0; else exit 1; fi
-
-rtthread_nano_clean:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) clean
-
 rtthread_coremark_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
 		RTTHREAD_COREMARK_AUTORUN=0 \
 		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
-		RTTHREAD_UART_BAUD=$(RTTHREAD_UART_BAUD) \
 		build
 
 rtthread_coremark_run: sim
@@ -352,7 +326,6 @@ rtthread_coremark_run: sim
 		RTTHREAD_COREMARK_AUTORUN=1 \
 		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_RUN_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
-		RTTHREAD_UART_BAUD=$(RTTHREAD_UART_BAUD) \
 		build
 	@mkdir -p $(RTTHREAD_COREMARK_REPORT_DIR)
 	@echo "-------------------------------------------------------"
@@ -408,10 +381,76 @@ rtthread_coremark_run: sim
 	echo "-------------------------------------------------------"; \
 	if grep -q "RESULT       : PASSED" "$$REPORT"; then exit 0; else exit 1; fi
 
+rtthread_coremark_shell_run: sim
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
+		RTTHREAD_COREMARK_AUTORUN=0 \
+		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_RUN_ITERATIONS) \
+		RTTHREAD_COREMARK_TICKS_PER_SECOND=1 \
+		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
+		build
+	@mkdir -p $(RTTHREAD_COREMARK_REPORT_DIR)
+	@echo "-------------------------------------------------------"
+	@echo "=> [RT-Thread CoreMark] Running shell command injection image..."
+	@echo "-------------------------------------------------------"
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_shell_$${TS}.log"; \
+	REPORT="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_shell_$${TS}.summary.txt"; \
+	set -o pipefail; \
+	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \
+		+hex_file=$(RTTHREAD_COREMARK_IROM_HEX) \
+		+dram_file=$(RTTHREAD_COREMARK_DRAM_HEX) \
+		+no_difftest \
+		+quiet_commit \
+		+quiet_uart_mmio \
+		+ignore_x31_fail \
+		+rtthread_coremark_exit \
+		+uart_command=$(RTTHREAD_UART_COMMAND) \
+		+no_wave \
+		+max_cycles=$(RTTHREAD_COREMARK_MAX_CYCLES) 2>&1 | tee "$$LOG"; \
+	RUN_RESULT=$$?; \
+	READY_TEXT=$$(grep -c "RT-Thread CoreMark shell ready" "$$LOG" || true); \
+	UART_INJECT=$$(grep -c "\[UART-INJECT\]" "$$LOG" || true); \
+	PASS_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xc0de0001" "$$LOG" || true); \
+	BAD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xbad0" "$$LOG" || true); \
+	VALID_TEXT=$$(grep -c "Correct operation validated" "$$LOG" || true); \
+	CRC_VALID=$$(grep -c "\[mycpu-coremark\].*crc_valid=1" "$$LOG" || true); \
+	CRC_ERROR=$$(grep -c "\[mycpu-coremark\].*crc_error=1" "$$LOG" || true); \
+	if [ "$$VALID_TEXT" -ge 1 ] || [ "$$PASS_MARK" -ge 1 ]; then VALID_OK=1; else VALID_OK=0; fi; \
+	if [ "$$CRC_VALID" -ge 1 ] && [ "$$CRC_ERROR" -eq 0 ]; then CRC_OK=1; else CRC_OK=0; fi; \
+	{ \
+		echo "RT-Thread CoreMark shell summary"; \
+		echo "Log          : $$LOG"; \
+		echo "Exit code    : $$RUN_RESULT"; \
+		echo "Command      : $(RTTHREAD_UART_COMMAND)"; \
+		echo "Ready text   : $$READY_TEXT"; \
+		echo "UART inject  : $$UART_INJECT"; \
+		echo "Pass marker  : $$PASS_MARK"; \
+		echo "Bad markers  : $$BAD_MARKS"; \
+		echo "Validation   : $$VALID_TEXT"; \
+		echo "Validation OK: $$VALID_OK"; \
+		echo "CRC Valid    : $$CRC_VALID"; \
+		echo "CRC Error    : $$CRC_ERROR"; \
+		echo "CRC OK       : $$CRC_OK"; \
+		if [ "$$RUN_RESULT" -eq 0 ] && [ "$$READY_TEXT" -ge 1 ] && [ "$$UART_INJECT" -ge 1 ] && [ "$$PASS_MARK" -ge 1 ] && [ "$$BAD_MARKS" -eq 0 ] && [ "$$VALID_OK" -eq 1 ] && [ "$$CRC_OK" -eq 1 ]; then \
+			echo "RESULT       : PASSED"; \
+		else \
+			echo "RESULT       : FAILED"; \
+		fi; \
+	} > "$$REPORT"; \
+	echo "-------------------------------------------------------"; \
+	echo "=> RT-Thread CoreMark shell report: $$REPORT"; \
+	echo "-------------------------------------------------------"; \
+	if grep -q "RESULT       : PASSED" "$$REPORT"; then exit 0; else exit 1; fi
+
 rtthread_coremark_coe: rtthread_coremark_build
 	@mkdir -p $(RTTHREAD_COREMARK_IMAGE_DIR)
-	@cp $(RTTHREAD_COREMARK_IROM_HEX) $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.hex
-	@cp $(RTTHREAD_COREMARK_DRAM_HEX) $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.hex
+	@rm -f $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark_uart*.irom.hex \
+		$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark_uart*.dram.hex \
+		$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark_uart*.irom.coe \
+		$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark_uart*.dram.coe \
+		$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark_uart*.manifest.txt
+	@cp $(RTTHREAD_COREMARK_IROM_HEX) $(RTTHREAD_COREMARK_FPGA_IROM_HEX)
+	@cp $(RTTHREAD_COREMARK_DRAM_HEX) $(RTTHREAD_COREMARK_FPGA_DRAM_HEX)
 	python3 tools/hex_to_coe.py $(RTTHREAD_COREMARK_IROM_HEX) $(RTTHREAD_COREMARK_IROM_COE) --depth 16384
 	python3 tools/hex_to_coe.py $(RTTHREAD_COREMARK_DRAM_HEX) $(RTTHREAD_COREMARK_DRAM_COE) --depth 65536
 	@IROM_WORDS=$$(grep -cv '^[[:space:]]*$$' $(RTTHREAD_COREMARK_IROM_HEX)); \
@@ -419,16 +458,17 @@ rtthread_coremark_coe: rtthread_coremark_build
 	{ \
 		echo "image=rtthread_coremark"; \
 		echo "elf=$(RTTHREAD_COREMARK_ELF)"; \
-		echo "irom_hex=$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.hex"; \
-		echo "dram_hex=$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.hex"; \
+		echo "irom_hex=$(RTTHREAD_COREMARK_FPGA_IROM_HEX)"; \
+		echo "dram_hex=$(RTTHREAD_COREMARK_FPGA_DRAM_HEX)"; \
 		echo "irom_coe=$(RTTHREAD_COREMARK_IROM_COE)"; \
 		echo "dram_coe=$(RTTHREAD_COREMARK_DRAM_COE)"; \
 		echo "cpu_freq_hz=$(MYCPU_CPU_FREQ_HZ)"; \
-		echo "uart_baud=$(RTTHREAD_UART_BAUD)"; \
+		echo "uart_baud=rtl_define_only"; \
 		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
 		echo "coremark_autorun=0"; \
 		echo "irom_words=$$IROM_WORDS/16384"; \
 		echo "dram_words=$$DRAM_WORDS/65536"; \
+		echo "fpga_console=cpu_uart_default"; \
 		echo "fpga_top_define=CPU_UART_CONSOLE"; \
 		echo "reset_pc=0x80000000"; \
 	} > $(RTTHREAD_COREMARK_MANIFEST)
@@ -436,6 +476,85 @@ rtthread_coremark_coe: rtthread_coremark_build
 
 rtthread_coremark_clean:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) clean
+	rm -rf $(RTTHREAD_COREMARK_IMAGE_DIR)
+
+rtthread_coremark_fpga_check_static: rtthread_coremark_coe
+	python3 $(RTTHREAD_FPGA_CHECK) \
+		--project $(RTTHREAD_VIVADO_PROJECT) \
+		--setup-tcl $(RTTHREAD_FPGA_TCL) \
+		--irom-xci $(RTTHREAD_VIVADO_IROM_XCI) \
+		--bram-xci $(RTTHREAD_VIVADO_BRAM_XCI) \
+		--manifest $(RTTHREAD_COREMARK_MANIFEST) \
+		--top-rtl rtl/soc/top.sv \
+		--rtconfig $(RTTHREAD_RTCONFIG) \
+		--bsp-makefile $(RTTHREAD_BSP_MAKEFILE) \
+		--linker-script $(RTTHREAD_LINKER_SCRIPT) \
+		--board-c $(RTTHREAD_BOARD_C) \
+		--tick-c $(RTTHREAD_TICK_C) \
+		--startup-s $(RTTHREAD_STARTUP_S) \
+		--trap-entry-s $(RTTHREAD_TRAP_ENTRY_S) \
+		--uart-console-c $(RTTHREAD_UART_CONSOLE_C) \
+		--coremark-app-c $(RTTHREAD_COREMARK_APP_C) \
+		--expected-cpu-freq $(MYCPU_CPU_FREQ_HZ) \
+		--expected-uart-baud $(RTTHREAD_UART_BAUD) \
+		--irom-hex $(RTTHREAD_COREMARK_IROM_HEX) \
+		--dram-hex $(RTTHREAD_COREMARK_DRAM_HEX) \
+		--fpga-irom-hex $(RTTHREAD_COREMARK_FPGA_IROM_HEX) \
+		--fpga-dram-hex $(RTTHREAD_COREMARK_FPGA_DRAM_HEX) \
+		--skip-util
+
+rtthread_coremark_fpga_check: rtthread_coremark_coe
+	python3 $(RTTHREAD_FPGA_CHECK) \
+		--project $(RTTHREAD_VIVADO_PROJECT) \
+		--setup-tcl $(RTTHREAD_FPGA_TCL) \
+		--irom-xci $(RTTHREAD_VIVADO_IROM_XCI) \
+		--bram-xci $(RTTHREAD_VIVADO_BRAM_XCI) \
+		--manifest $(RTTHREAD_COREMARK_MANIFEST) \
+		--top-rtl rtl/soc/top.sv \
+		--util-report $(RTTHREAD_VIVADO_UTIL_RPT) \
+		--timing-report $(RTTHREAD_VIVADO_TIMING_RPT) \
+		--clock-report $(RTTHREAD_VIVADO_CLOCK_RPT) \
+		--rtconfig $(RTTHREAD_RTCONFIG) \
+		--bsp-makefile $(RTTHREAD_BSP_MAKEFILE) \
+		--linker-script $(RTTHREAD_LINKER_SCRIPT) \
+		--board-c $(RTTHREAD_BOARD_C) \
+		--tick-c $(RTTHREAD_TICK_C) \
+		--startup-s $(RTTHREAD_STARTUP_S) \
+		--trap-entry-s $(RTTHREAD_TRAP_ENTRY_S) \
+		--uart-console-c $(RTTHREAD_UART_CONSOLE_C) \
+		--coremark-app-c $(RTTHREAD_COREMARK_APP_C) \
+		--expected-cpu-freq $(MYCPU_CPU_FREQ_HZ) \
+		--expected-uart-baud $(RTTHREAD_UART_BAUD) \
+		--irom-hex $(RTTHREAD_COREMARK_IROM_HEX) \
+		--dram-hex $(RTTHREAD_COREMARK_DRAM_HEX) \
+		--fpga-irom-hex $(RTTHREAD_COREMARK_FPGA_IROM_HEX) \
+		--fpga-dram-hex $(RTTHREAD_COREMARK_FPGA_DRAM_HEX)
+
+rtthread_coremark_fpga_setup: rtthread_coremark_coe
+	$(VIVADO_BATCH) -mode batch -source $(RTTHREAD_FPGA_TCL) -tclargs $(RTTHREAD_UART_BAUD)
+	python3 $(RTTHREAD_FPGA_CHECK) \
+		--project $(RTTHREAD_VIVADO_PROJECT) \
+		--setup-tcl $(RTTHREAD_FPGA_TCL) \
+		--irom-xci $(RTTHREAD_VIVADO_IROM_XCI) \
+		--bram-xci $(RTTHREAD_VIVADO_BRAM_XCI) \
+		--manifest $(RTTHREAD_COREMARK_MANIFEST) \
+		--top-rtl rtl/soc/top.sv \
+		--rtconfig $(RTTHREAD_RTCONFIG) \
+		--bsp-makefile $(RTTHREAD_BSP_MAKEFILE) \
+		--linker-script $(RTTHREAD_LINKER_SCRIPT) \
+		--board-c $(RTTHREAD_BOARD_C) \
+		--tick-c $(RTTHREAD_TICK_C) \
+		--startup-s $(RTTHREAD_STARTUP_S) \
+		--trap-entry-s $(RTTHREAD_TRAP_ENTRY_S) \
+		--uart-console-c $(RTTHREAD_UART_CONSOLE_C) \
+		--coremark-app-c $(RTTHREAD_COREMARK_APP_C) \
+		--expected-cpu-freq $(MYCPU_CPU_FREQ_HZ) \
+		--expected-uart-baud $(RTTHREAD_UART_BAUD) \
+		--irom-hex $(RTTHREAD_COREMARK_IROM_HEX) \
+		--dram-hex $(RTTHREAD_COREMARK_DRAM_HEX) \
+		--fpga-irom-hex $(RTTHREAD_COREMARK_FPGA_IROM_HEX) \
+		--fpga-dram-hex $(RTTHREAD_COREMARK_FPGA_DRAM_HEX) \
+		--skip-util
 
 run_all:
 	@python3 regression/scripts/run_regression.py --profile run_all

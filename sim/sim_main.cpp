@@ -815,6 +815,7 @@ int main(int argc, char** argv)
     std::string elf_file_path;
     std::string hex_file_path;
     std::string dram_file_path;
+    std::string uart_command;
     uint64_t max_cycles = 10000000ull;
     std::string vcd_dir = "tests/vcd";
 
@@ -858,6 +859,8 @@ int main(int argc, char** argv)
             dram_file_path = arg.substr(std::string("+dram_file=").size());
         } else if (arg.rfind("+vcd_dir=", 0) == 0) {
             vcd_dir = arg.substr(std::string("+vcd_dir=").size());
+        } else if (arg.rfind("+uart_command=", 0) == 0) {
+            uart_command = arg.substr(std::string("+uart_command=").size());
         } else if (!arg.empty() && arg[0] != '+') {
             if (elf_file_path.empty()) {
                 elf_file_path = arg;
@@ -871,7 +874,8 @@ int main(int argc, char** argv)
                   << "[+no_difftest] [+ecall_exit] [+ignore_x31_fail] [+difftest_context=N] "
                   << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] "
-                  << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
+                  << "[+max_cycles=N] [+progress_interval=N] [+history_size=N] "
+                  << "[+uart_command=command]\n";
         return 1;
     }
 
@@ -920,6 +924,18 @@ int main(int argc, char** argv)
 
     if (detailed_commit_trace) {
         std::cout << "[TRACE] Detailed per-commit PC/instruction trace enabled (+trace)\n";
+    }
+
+    std::string uart_inject_stream = uart_command;
+    if (!uart_inject_stream.empty() &&
+        uart_inject_stream.back() != '\n' &&
+        uart_inject_stream.back() != '\r') {
+        uart_inject_stream.push_back('\n');
+    }
+
+    if (!uart_inject_stream.empty()) {
+        std::cout << "[UART-INJECT] command='" << uart_command
+                  << "' bytes=" << uart_inject_stream.size() << "\n";
     }
 
     // ------------------------------------------------------------
@@ -1007,9 +1023,22 @@ int main(int argc, char** argv)
     // 时钟循环
     // ------------------------------------------------------------
     uint64_t ticks = 0;
+    size_t uart_inject_index = 0;
+    bool uart_waiting_consume = false;
+    bool uart_drive_pulse = false;
 
     while (!Verilated::gotFinish() && !dataset_finish_requested && ticks < max_cycles) {
         current_cycle = ticks;
+
+        if (!uart_inject_stream.empty() &&
+            !uart_waiting_consume &&
+            uart_inject_index < uart_inject_stream.size()) {
+            top->cpu_uart_rx_data =
+                static_cast<uint8_t>(uart_inject_stream[uart_inject_index]);
+            top->cpu_uart_rx_valid = 1;
+            uart_waiting_consume = true;
+            uart_drive_pulse = true;
+        }
 
         top->w_cpu_clk = 0;
         top->w_clk_50Mhz = 0;
@@ -1020,6 +1049,16 @@ int main(int argc, char** argv)
         top->w_clk_50Mhz = 1;
         top->eval();
         if (tfp) tfp->dump(ticks * 10 + 5);
+
+        if (uart_drive_pulse) {
+            top->cpu_uart_rx_valid = 0;
+            uart_drive_pulse = false;
+        }
+
+        if (uart_waiting_consume && top->cpu_uart_rx_consume) {
+            uart_inject_index++;
+            uart_waiting_consume = false;
+        }
 
         ticks++;
     }

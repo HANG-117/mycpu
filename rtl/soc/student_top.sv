@@ -62,13 +62,20 @@ module student_top#(
     // 上板诊断信号
     // LED[31]：CPU 时钟心跳
     // LED[30]：CPU 复位已释放
-    // LED[29]：CPU 已发起过 IROM 取指请求
-    // LED[28]：CPU 已发起过 0x8020_xxxx MMIO 写
+    // LED[29]：PC 已离开复位入口，说明 CPU 前端在推进
+    // LED[28]：IROM 输出过非零指令，说明程序镜像进入可观察路径
+    // LED[27]：CPU 已发起过 0x8020_xxxx MMIO 写
+    // LED[26]：CPU UART TX 发起过发送
+    // LED[25]：板级 UART RX 收到过字符
     // ============================================================
 `ifdef BOARD_DIAG_LED
     logic [25:0] board_diag_cnt;
-    logic        board_irom_req_seen;
+    logic [31:0] board_pc_last;
+    logic        board_pc_active_seen;
+    logic        board_inst_seen;
     logic        board_mmio_write_seen;
+    logic        board_uart_tx_seen;
+    logic        board_uart_rx_seen;
     logic [31:0] board_diag_led;
 `endif
 
@@ -168,16 +175,36 @@ module student_top#(
 `ifdef BOARD_DIAG_LED
     always_ff @(posedge w_cpu_clk) begin
         if (safe_cpu_rst) begin
-            board_diag_cnt       <= 26'd0;
-            board_irom_req_seen  <= 1'b0;
+            board_diag_cnt        <= 26'd0;
+            board_pc_last         <= 32'h8000_0000;
+            board_pc_active_seen  <= 1'b0;
+            board_inst_seen       <= 1'b0;
             board_mmio_write_seen <= 1'b0;
+            board_uart_tx_seen    <= 1'b0;
+            board_uart_rx_seen    <= 1'b0;
         end else begin
             board_diag_cnt <= board_diag_cnt + 26'd1;
 
-            board_irom_req_seen <= 1'b1;
+            board_pc_last <= pc_curr;
+
+            if (pc_curr != board_pc_last) begin
+                board_pc_active_seen <= 1'b1;
+            end
+
+            if (inst != 32'd0) begin
+                board_inst_seen <= 1'b1;
+            end
 
             if (perip_wen && perip_addr[31:12] == 20'h80200) begin
                 board_mmio_write_seen <= 1'b1;
+            end
+
+            if (cpu_uart_tx_valid) begin
+                board_uart_tx_seen <= 1'b1;
+            end
+
+            if (cpu_uart_rx_valid) begin
+                board_uart_rx_seen <= 1'b1;
             end
         end
     end
@@ -185,9 +212,12 @@ module student_top#(
     assign board_diag_led = {
         board_diag_cnt[25],
         !safe_cpu_rst,
-        board_irom_req_seen,
+        board_pc_active_seen,
+        board_inst_seen,
         board_mmio_write_seen,
-        28'd0
+        board_uart_tx_seen,
+        board_uart_rx_seen,
+        25'd0
     };
 
     assign virtual_led = bridge_virtual_led | board_diag_led;

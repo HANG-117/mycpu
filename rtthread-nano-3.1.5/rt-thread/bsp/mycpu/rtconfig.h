@@ -24,7 +24,8 @@
 #ifdef RTTHREAD_APP_COREMARK
 #define RT_USING_CONSOLE
 #define RT_CONSOLEBUF_SIZE 128
-#define RT_USING_FINSH
+#include "finsh_config.h"
+
 #define RT_USING_HEAP
 #undef RT_MAIN_THREAD_STACK_SIZE
 #define RT_MAIN_THREAD_STACK_SIZE 2048

@@ -18,9 +18,6 @@ _start:
     la t0, trap_entry
     csrw mtvec, t0
 
-    /* The MyCPU flow preloads .data through dram.hex/dram.coe. */
-    j .Lclear_bss
-
     la a0, __data_load_start__
     la a1, __data_start__
     la a2, __data_end__

@@ -1,4 +1,7 @@
 `timescale 1ns / 1ps
+`ifndef CPU_UART_BAUD_RATE
+`define CPU_UART_BAUD_RATE 9600
+`endif
 //////////////////////////////////////////////////////////////////////////////////
 // Company: 
 // Engineer: 
@@ -30,6 +33,8 @@ module top(
     output wire [39:0] virtual_seg
 );
 
+    localparam int CPU_CLK_FREQ_HZ = 200000000;
+
     wire w_clk_50Mhz, cpu_clk;
     wire w_clk_rst;
 
@@ -60,27 +65,7 @@ module top(
         .locked(w_clk_rst)
     );
 
-`ifdef CPU_UART_CONSOLE
-    assign virtual_sw = 64'd0;
-    assign virtual_key = 8'd0;
-    assign virtual_led = cpu_virtual_led;
-    assign virtual_seg = cpu_virtual_seg;
-
-    uart #(
-        .CLK_FREQ(300000000),
-        .BAUD_RATE(9600)
-    ) uart_inst(
-        .clk(cpu_clk),
-        .rst_n(w_clk_rst),
-        .rx(i_uart_rx),
-        .rx_data(cpu_uart_rx_data),
-        .rx_ready(cpu_uart_rx_valid),
-        .tx(o_uart_tx),
-        .tx_data(cpu_uart_tx_data),
-        .tx_start(cpu_uart_tx_valid),
-        .tx_busy(cpu_uart_tx_busy)
-    );
-`else
+`ifdef USE_TWIN_CONTROLLER_CONSOLE
     assign virtual_led = controller_led;
     assign virtual_seg = controller_seg;
     assign cpu_uart_rx_valid = 1'b0;
@@ -114,6 +99,26 @@ module top(
         .key(virtual_key),
         .seg(controller_seg),
         .led(controller_led)
+    );
+`else
+    assign virtual_sw = 64'd0;
+    assign virtual_key = 8'd0;
+    assign virtual_led = cpu_virtual_led;
+    assign virtual_seg = cpu_virtual_seg;
+
+    uart #(
+        .CLK_FREQ(CPU_CLK_FREQ_HZ),
+        .BAUD_RATE(`CPU_UART_BAUD_RATE)
+    ) uart_inst(
+        .clk(cpu_clk),
+        .rst_n(w_clk_rst),
+        .rx(i_uart_rx),
+        .rx_data(cpu_uart_rx_data),
+        .rx_ready(cpu_uart_rx_valid),
+        .tx(o_uart_tx),
+        .tx_data(cpu_uart_tx_data),
+        .tx_start(cpu_uart_tx_valid),
+        .tx_busy(cpu_uart_tx_busy)
     );
 `endif
 
