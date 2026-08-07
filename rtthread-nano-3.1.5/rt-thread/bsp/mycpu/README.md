@@ -27,9 +27,10 @@ make rtthread_coremark_run RTTHREAD_COREMARK_ITERATIONS=10
 make rtthread_coremark_coe
 ```
 
-The FPGA CoreMark image waits at `msh >`.  Build the board top with
-`CPU_UART_CONSOLE`, initialize IROM/DRAM with the generated CoreMark COE
-files, open the board COM port as `9600 8N1`, then type `coremark`.
+The FPGA CoreMark image waits at `msh >`.  The board top connects the physical
+UART directly to the CPU, so no Verilog define is required.  Initialize
+IROM/DRAM with the generated CoreMark COE files, open the board COM port as
+`9600 8N1`, then type `coremark`.
 CoreMark CRC validation passes only when the console shows both
 `Correct operation validated` and `[mycpu-coremark] crc_valid=1 crc_error=0`.
 The Verilator summary reports the same result as `CRC OK       : 1`.

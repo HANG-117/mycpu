@@ -62,14 +62,14 @@ DRAM_HEX_FILE = tests/hex_ram/$(TEST).dram.hex
 
 # --- 官方 v2 数据集配置 ---
 DATASET_DIR        = coe/test_dataset
-DATASET_IROM_COE   = $(DATASET_DIR)/irom-v2.coe
-DATASET_DRAM_COE   = $(DATASET_DIR)/dram-v2.coe
-DATASET_IROM_HEX   = $(DATASET_DIR)/irom-v2.hex
-DATASET_DRAM_HEX   = $(DATASET_DIR)/dram-v2.hex
-DATASET_IROM_BIN   = $(DATASET_DIR)/irom-v2.bin
-DATASET_DRAM_BIN   = $(DATASET_DIR)/dram-v2.bin
-DATASET_ELF        = $(DATASET_DIR)/v2.elf
-DATASET_PREPARE    = $(DATASET_DIR)/prepare_v2.py
+DATASET_IROM_COE   = $(DATASET_DIR)/irom.coe
+DATASET_DRAM_COE   = $(DATASET_DIR)/dram.coe
+DATASET_IROM_HEX   = $(DATASET_DIR)/irom.hex
+DATASET_DRAM_HEX   = $(DATASET_DIR)/dram.hex
+DATASET_IROM_BIN   = $(DATASET_DIR)/irom.bin
+DATASET_DRAM_BIN   = $(DATASET_DIR)/dram.bin
+DATASET_ELF        = $(DATASET_DIR)/irom.elf
+DATASET_PREPARE    = $(DATASET_DIR)/prepare.py
 
 DATASET_MAX_CYCLES ?= 5000000000
 DATASET_PROGRESS_INTERVAL ?= 10000000
