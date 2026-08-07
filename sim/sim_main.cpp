@@ -959,7 +959,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     if (!no_difftest) {
         cfg_t cfg;
-        cfg.isa = "rv32im_zicsr_zifencei_zbb_zbc_zbkx";
+        cfg.isa = "rv32im_zicsr";
         cfg.priv = "MSU";
         cfg.start_pc.set_global(0x80000000);
         cfg.mem_layout.push_back(mem_cfg_t(0x80000000, 256ull << 20));

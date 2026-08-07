@@ -79,6 +79,21 @@ LEGACY_DATASET_REPORT_DIR = $(DATASET_DIR)/reports
 DATASET_REPORT_KEEP ?= 2
 DATASET_REPORT_PRUNE = $(SIM_DIR)/prune_dataset_reports.py
 
+# --- RT-Thread Nano（带操作系统）差分数据集配置 ---
+# 由 mycpu_rtthread_nano 工程构建，经 tools/import_rtthread_dataset.py 导入。
+RTOS_DATA_DIR       = coe/rtthread_dataset
+RTOS_IMPORT_SCRIPT  = tools/import_rtthread_dataset.py
+RTOS_ELF            = $(RTOS_DATA_DIR)/nanokernel.elf
+RTOS_IROM_HEX       = $(RTOS_DATA_DIR)/nanokernel.irom.hex
+RTOS_DRAM_HEX       = $(RTOS_DATA_DIR)/nanokernel.dram.hex
+RTOS_IROM_COE       = $(RTOS_DATA_DIR)/nanokernel.coe
+RTOS_DRAM_COE       = $(RTOS_DATA_DIR)/nanokernel.dram.coe
+RTOS_MANIFEST       = $(RTOS_DATA_DIR)/manifest.txt
+RTOS_MAX_CYCLES ?= 3000000000
+RTOS_PROGRESS_INTERVAL ?= 10000000
+RTOS_REPORT_DIR ?= regression/reports/rtos
+RTOS_REPORT_KEEP ?= 3
+
 RTTHREAD_BSP_DIR      = rtthread-nano-3.1.5/rt-thread/bsp/mycpu
 RTTHREAD_ELF          = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.elf
 RTTHREAD_IROM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.irom.hex
@@ -91,6 +106,7 @@ RTTHREAD_COREMARK_ELF      = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.elf
 RTTHREAD_COREMARK_IROM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.irom.hex
 RTTHREAD_COREMARK_DRAM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.dram.hex
 RTTHREAD_COREMARK_ITERATIONS ?= 0
+RTTHREAD_OPT_FLAGS ?= -O2
 RTTHREAD_COREMARK_RUN_ITERATIONS ?= $(if $(filter 0,$(RTTHREAD_COREMARK_ITERATIONS)),10,$(RTTHREAD_COREMARK_ITERATIONS))
 RTTHREAD_COREMARK_MAX_CYCLES ?= 80000000
 RTTHREAD_COREMARK_REPORT_DIR ?= regression/reports/rtthread_coremark
@@ -146,6 +162,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 .PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean clean_reports prepare_tests import_rv32ui \
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
+        rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_coe rtthread_coremark_clean \
         test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
@@ -289,7 +306,7 @@ run: build $(SIM_EXEC)
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
 rtthread_nano_build:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) build
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) build
 
 rtthread_nano_run: sim rtthread_nano_build
 	@mkdir -p $(RTTHREAD_REPORT_DIR)
@@ -341,6 +358,7 @@ rtthread_nano_clean:
 
 rtthread_coremark_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
+		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
 		RTTHREAD_COREMARK_AUTORUN=0 \
 		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
@@ -349,6 +367,7 @@ rtthread_coremark_build:
 
 rtthread_coremark_run: sim
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
+		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
 		RTTHREAD_COREMARK_AUTORUN=1 \
 		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_RUN_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
@@ -426,6 +445,7 @@ rtthread_coremark_coe: rtthread_coremark_build
 		echo "cpu_freq_hz=$(MYCPU_CPU_FREQ_HZ)"; \
 		echo "uart_baud=$(RTTHREAD_UART_BAUD)"; \
 		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
+		echo "compiler_optimization=$(RTTHREAD_OPT_FLAGS)"; \
 		echo "coremark_autorun=0"; \
 		echo "irom_words=$$IROM_WORDS/16384"; \
 		echo "dram_words=$$DRAM_WORDS/65536"; \
@@ -700,3 +720,127 @@ run_v2_core_diff: run_core_diff
 run_v2_board_trace: run_dataset
 
 clean_v2: clean_dataset
+
+# ==============================================================================
+# RT-Thread Nano（带操作系统）Spike 差分 / 板级 MMIO 测试
+#   make rtos_import       导入 mycpu_rtthread_nano 构建产物到 coe/rtthread_dataset
+#   make rtos_core_diff    对 RT-Thread OS 镜像做指令级差分（含 flat-shadow IROM）
+#   make rtos_board_trace  RT-Thread OS 真实板级 MMIO trace（仅 RTL，无 Spike）
+#   make rtos_clean        清理导入的数据集和 reports
+# 注意：RT-Thread 含定时器/软件中断，逐指令 Spike 差分在中断边界存在时序差异，
+#       判定以板级 MMIO trace（banner / LED / SEG / timer tick）为准。
+# ==============================================================================
+rtos_import:
+	@echo "=> [RT-OS] Importing RT-Thread Nano images into $(RTOS_DATA_DIR) ..."
+	python3 $(RTOS_IMPORT_SCRIPT)
+
+rtos_core_diff: sim rtos_import
+	@mkdir -p $(RTOS_REPORT_DIR)
+	@python3 tools/prune_rtos_reports.py $(RTOS_REPORT_DIR) --keep $(RTOS_REPORT_KEEP) 2>/dev/null || true
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(RTOS_REPORT_DIR)/rtos_core_diff_$${TS}.log"; \
+	REPORT="$(RTOS_REPORT_DIR)/rtos_core_diff_$${TS}.summary.txt"; \
+	echo "-------------------------------------------------------"; \
+	echo "=> [RT-OS CORE DIFF] RT-Thread OS core difftest..."; \
+	echo "-------------------------------------------------------"; \
+	echo "MODE              = rtos_core_diff"; \
+	echo "SPIKE_DIFF        = enabled"; \
+	echo "OS                = rt-thread-nano (nanokernel)"; \
+	echo "MAX_CYCLES        = $(RTOS_MAX_CYCLES)"; \
+	echo "-------------------------------------------------------"; \
+	set -o pipefail; \
+	./$(SIM_EXEC) $(RTOS_ELF) \
+		+hex_file=$(RTOS_IROM_HEX) \
+		+dram_file=$(RTOS_DRAM_HEX) \
+		+rtos_mode \
+		+dataset_flat_mmio \
+		+quiet_commit \
+		+no_wave \
+		+max_cycles=$(RTOS_MAX_CYCLES) \
+		+progress_interval=$(RTOS_PROGRESS_INTERVAL) \
+		2>&1 | tee "$$LOG"; \
+	RUN_RESULT=$$?; \
+	{ \
+		echo "===================================================="; \
+		echo " RT-Thread OS Core Difftest Report"; \
+		echo "===================================================="; \
+		echo "Date              : $$(date)"; \
+		echo "Mode              : rtos_core_diff"; \
+		echo "Spike difftest    : enabled"; \
+		echo "OS                : rt-thread-nano (nanokernel)"; \
+		echo "Exit code         : $$RUN_RESULT"; \
+		echo "Max cycles        : $(RTOS_MAX_CYCLES)"; \
+		echo "Log file          : $$LOG"; \
+		echo ""; \
+		echo "------------ Result (banner/tick/LED/SEG) ----------"; \
+		echo "Boot banner lines : $$(grep -c -e 'Thread Operating System' -e 'Copyright by rt-thread' "$$LOG" || true)"; \
+		echo "Timer MTIMECMP wr : $$(grep -c -e 'BRIDGE-WR' -e 'MTIMECMP' "$$LOG" || true)"; \
+		echo "Producer LED 0xa5 : $$(grep -c '0xa500000' "$$LOG" || true)"; \
+		echo "SEG writes        : $$(grep -c '0x80200020' "$$LOG" || true)"; \
+		echo "Bad markers       : $$(grep -c -e '0xbad0' -e '0xBAD0' "$$LOG" || true)"; \
+		echo "SPIKE mismatch    : $$(grep -c -e 'Difftest Error' -e 'mismatch' "$$LOG" || true)"; \
+		echo ""; \
+		echo "---------------- Final 60 Lines --------------------"; \
+		tail -60 "$$LOG" || true; \
+		echo "===================================================="; \
+	} > "$$REPORT"; \
+	echo "=> RT-OS core diff finished. Report: $$REPORT"; \
+	exit 0
+
+rtos_board_trace: sim rtos_import
+	@mkdir -p $(RTOS_REPORT_DIR)
+	@python3 tools/prune_rtos_reports.py $(RTOS_REPORT_DIR) --keep $(RTOS_REPORT_KEEP) 2>/dev/null || true
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(RTOS_REPORT_DIR)/rtos_board_trace_$${TS}.log"; \
+	REPORT="$(RTOS_REPORT_DIR)/rtos_board_trace_$${TS}.summary.txt"; \
+	echo "-------------------------------------------------------"; \
+	echo "=> [RT-OS BOARD TRACE] RT-Thread OS real-MMIO trace..."; \
+	echo "-------------------------------------------------------"; \
+	echo "MODE              = rtos_board_trace"; \
+	echo "SPIKE_DIFF        = disabled"; \
+	echo "REAL_MMIO         = enabled"; \
+	echo "OS                = rt-thread-nano (nanokernel)"; \
+	echo "MAX_CYCLES        = $(RTOS_MAX_CYCLES)"; \
+	echo "-------------------------------------------------------"; \
+	set -o pipefail; \
+	./$(SIM_EXEC) $(RTOS_ELF) \
+		+hex_file=$(RTOS_IROM_HEX) \
+		+dram_file=$(RTOS_DRAM_HEX) \
+		+rtos_mode \
+		+no_difftest \
+		+quiet_commit \
+		+no_wave \
+		+max_cycles=$(RTOS_MAX_CYCLES) \
+		+progress_interval=$(RTOS_PROGRESS_INTERVAL) \
+		2>&1 | tee "$$LOG"; \
+	RUN_RESULT=$$?; \
+	{ \
+		echo "===================================================="; \
+		echo " RT-Thread OS Board MMIO Trace Report"; \
+		echo "===================================================="; \
+		echo "Date              : $$(date)"; \
+		echo "Mode              : rtos_board_trace"; \
+		echo "Spike difftest    : disabled"; \
+		echo "Real MMIO         : enabled"; \
+		echo "Exit code         : $$RUN_RESULT"; \
+		echo "Max cycles        : $(RTOS_MAX_CYCLES)"; \
+		echo "Log file          : $$LOG"; \
+		echo ""; \
+		echo "-------------- Board-MMIO Results ----------------"; \
+		echo "UART banner bytes : $$(grep -c 'addr=0x80200060' "$$LOG" || true)"; \
+		echo "Producer LED 0xa5 : $$(grep -c '0xa500000' "$$LOG" || true)"; \
+		echo "SEG writes        : $$(grep -c 'addr=0x80200020' "$$LOG" || true)"; \
+		echo "HEAP marker       : $$(grep -c '0x48454150' "$$LOG" || true)"; \
+		echo "Bad markers       : $$(grep -c -e '0xbad0' -e '0xBAD0' "$$LOG" || true)"; \
+		echo ""; \
+		echo "---------------- Final 60 Lines --------------------"; \
+		tail -60 "$$LOG" || true; \
+		echo "===================================================="; \
+	} > "$$REPORT"; \
+	echo "=> RT-OS board trace finished. Report: $$REPORT"; \
+	exit 0
+
+rtos_clean:
+	@echo "=> Cleaning RT-Thread OS dataset artifacts and reports..."
+	rm -rf $(RTOS_DATA_DIR)
+	rm -rf $(RTOS_REPORT_DIR)

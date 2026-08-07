@@ -311,15 +311,7 @@ module mem_stage (
             // 这里记录的是请求与下一拍的返回值，不再通过停顿来等待。
             // ============================================================
             if (mmio_load_pending) begin
-                if (!suppress_uart_mmio_trace(mmio_load_addr)) begin
-                $display("[MMIO-RD] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h rdata=0x%08h",
-                        $time,
-                        mmio_load_pc,
-                        mmio_load_inst,
-                        mmio_load_raw_addr,
-                        mmio_load_addr,
-                        mmio_load_rdata);
-                end
+                
                 mmio_load_pending <= 1'b0;
             end
 

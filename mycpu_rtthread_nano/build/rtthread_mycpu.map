@@ -1,0 +1,1081 @@
+Archive member included to satisfy reference by file (symbol)
+
+/opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+                              components/finsh/msh.o (strncmp)
+/opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+                              components/finsh/shell.o (strncpy)
+/opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-memset.o)
+                              kernel/src/kservice.o (memset)
+/opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+                              components/finsh/msh.o (strlen)
+/opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+                              components/finsh/shell.o (strcpy)
+
+There are no discarded input sections
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+irom             0x80000000         0x00010000         xr
+dram             0x80100000         0x00040000         xrw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+LOAD app/main.o
+LOAD bsp/board.o
+LOAD bsp/tick.o
+LOAD bsp/uart_console.o
+LOAD arch/cpuport.o
+LOAD kernel/src/clock.o
+LOAD kernel/src/components.o
+LOAD kernel/src/cpu.o
+LOAD kernel/src/idle.o
+LOAD kernel/src/ipc.o
+LOAD kernel/src/irq.o
+LOAD kernel/src/kservice.o
+LOAD kernel/src/mem.o
+LOAD kernel/src/memheap.o
+LOAD kernel/src/mempool.o
+LOAD kernel/src/object.o
+LOAD kernel/src/scheduler.o
+LOAD kernel/src/slab.o
+LOAD kernel/src/thread.o
+LOAD kernel/src/timer.o
+LOAD components/finsh/cmd.o
+LOAD components/finsh/msh.o
+LOAD components/finsh/shell.o
+LOAD arch/context_gcc.o
+LOAD arch/startup.o
+LOAD arch/trap_entry.o
+LOAD /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/rv32im/ilp32/libgcc.a
+START GROUP
+LOAD /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a
+LOAD /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libgloss.a
+END GROUP
+LOAD /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/rv32im/ilp32/libgcc.a
+                0x00002000                        __STACKSIZE__ = 0x2000
+                0x80000000                        . = ORIGIN (irom)
+
+.text.init      0x80000000       0x78
+ *(.text.init)
+ .text.init     0x80000000       0x78 arch/startup.o
+                0x80000000                _start
+
+.text           0x80000078     0x65cc
+ *(.text.entry)
+ .text.entry    0x80000078       0xdc arch/trap_entry.o
+                0x80000078                trap_entry
+ *(.text)
+ .text          0x80000154       0xd0 app/main.o
+ .text          0x80000224       0xbc bsp/board.o
+                0x80000224                mycpu_led_write
+                0x80000230                mycpu_seg_write
+                0x8000023c                mycpu_sw_read
+                0x80000248                mycpu_board_fault
+                0x80000290                rt_hw_us_delay
+                0x800002b4                rt_hw_board_init
+ .text          0x800002e0      0x130 bsp/tick.o
+                0x800002e0                rt_hw_tick_init
+                0x80000348                rt_hw_tick_isr
+                0x80000384                handle_trap
+ .text          0x80000410       0x98 bsp/uart_console.o
+                0x80000410                rt_hw_console_output
+                0x80000480                rt_hw_console_getchar
+ .text          0x800004a8       0x8c arch/cpuport.o
+                0x800004a8                rt_hw_stack_init
+                0x800004ec                rt_hw_context_switch_interrupt
+                0x80000508                rt_hw_cpu_shutdown
+ .text          0x80000534       0x90 kernel/src/clock.o
+                0x80000534                rt_system_tick_init
+                0x80000538                rt_tick_get
+                0x80000540                rt_tick_set
+                0x80000568                rt_tick_increase
+                0x800005b4                rt_tick_from_millisecond
+ .text          0x800005c4      0x1f0 kernel/src/components.o
+                0x800005cc                main_thread_entry
+                0x8000062c                rt_components_board_init
+                0x80000674                rt_components_init
+                0x800006bc                entry
+                0x8000071c                rt_application_init
+                0x80000754                rtthread_startup
+ .text          0x800007b4        0x0 kernel/src/cpu.o
+ .text          0x800007b4       0xe4 kernel/src/idle.o
+                0x800007b4                rt_thread_idle_excute
+                0x80000840                rt_thread_idle_init
+                0x80000890                rt_thread_idle_gethandler
+ .text          0x80000898     0x1158 kernel/src/ipc.o
+                0x80000898                rt_sem_init
+                0x800008ec                rt_sem_detach
+                0x80000968                rt_sem_create
+                0x800009b4                rt_sem_delete
+                0x80000a30                rt_sem_take
+                0x80000b84                rt_sem_trytake
+                0x80000b8c                rt_sem_release
+                0x80000c0c                rt_sem_control
+                0x80000cbc                rt_mutex_init
+                0x80000d14                rt_mutex_detach
+                0x80000d90                rt_mutex_create
+                0x80000de0                rt_mutex_delete
+                0x80000e5c                rt_mutex_take
+                0x8000102c                rt_mutex_release
+                0x8000114c                rt_mutex_control
+                0x80001154                rt_mb_init
+                0x800011c8                rt_mb_detach
+                0x8000127c                rt_mb_create
+                0x80001324                rt_mb_delete
+                0x800013e0                rt_mb_send_wait
+                0x80001678                rt_mb_send
+                0x80001680                rt_mb_recv
+                0x80001910                rt_mb_control
+ .text          0x800019f0       0x78 kernel/src/irq.o
+                0x800019f0                rt_interrupt_enter
+                0x80001a14                rt_interrupt_leave
+                0x80001a38                rt_interrupt_get_nest
+ .text          0x80001a68     0x126c kernel/src/kservice.o
+                0x80001dec                rt_get_errno
+                0x80001e24                rt_set_errno
+                0x80001e6c                _rt_errno
+                0x80001ea4                rt_memset
+                0x80001f90                rt_memcpy
+                0x80002088                rt_memmove
+                0x800020dc                rt_memcmp
+                0x80002118                rt_strstr
+                0x800021ac                rt_strcasecmp
+                0x800021f8                rt_strncpy
+                0x80002258                rt_strncmp
+                0x8000229c                rt_strcmp
+                0x800022dc                rt_strnlen
+                0x80002314                rt_strlen
+                0x8000233c                rt_strdup
+                0x800023ac                rt_vsnprintf
+                0x80002a84                rt_snprintf
+                0x80002abc                rt_vsprintf
+                0x80002acc                rt_sprintf
+                0x80002b14                rt_kputs
+                0x80002b20                rt_kprintf
+                0x80002b80                rt_show_version
+                0x80002bd4                rt_malloc_align
+                0x80002c34                rt_free_align
+                0x80002c3c                __rt_ffs
+ .text          0x80002cd4      0x5ec kernel/src/mem.o
+                0x80002d50                list_mem
+                0x80002d90                rt_system_heap_init
+                0x80002e38                rt_malloc
+                0x80002fe8                rt_calloc
+                0x8000302c                rt_free
+                0x8000310c                rt_realloc
+                0x80003298                rt_memory_info
+ .text          0x800032c0        0x0 kernel/src/memheap.o
+ .text          0x800032c0        0x0 kernel/src/mempool.o
+ .text          0x800032c0      0x4d8 kernel/src/object.o
+                0x800032c0                rt_system_object_init
+                0x800032c4                rt_object_get_information
+                0x80003300                rt_object_get_length
+                0x80003390                rt_object_get_pointers
+                0x80003448                rt_object_init
+                0x80003530                rt_object_detach
+                0x80003574                rt_object_allocate
+                0x80003660                rt_object_delete
+                0x800036ac                rt_object_is_systemobject
+                0x800036b8                rt_object_get_type
+                0x800036c4                rt_object_find
+ .text          0x80003798      0x26c kernel/src/scheduler.o
+                0x80003798                rt_system_scheduler_init
+                0x800037d4                rt_system_scheduler_start
+                0x8000380c                rt_schedule
+                0x80003898                rt_schedule_insert_thread
+                0x80003904                rt_schedule_remove_thread
+                0x80003980                rt_enter_critical
+                0x800039a4                rt_exit_critical
+                0x800039fc                rt_critical_level
+ .text          0x80003a04        0x0 kernel/src/slab.o
+ .text          0x80003a04      0x990 kernel/src/thread.o
+                0x80003a04                rt_thread_timeout
+                0x80003a40                rt_thread_exit
+                0x80003af0                rt_thread_init
+                0x80003bec                rt_thread_self
+                0x80003bf4                rt_thread_startup
+                0x80003c84                rt_thread_detach
+                0x80003d58                rt_thread_create
+                0x80003e78                rt_thread_delete
+                0x80003f1c                rt_thread_yield
+                0x80003fb4                rt_thread_sleep
+                0x80004078                rt_thread_delay
+                0x8000407c                rt_thread_delay_until
+                0x80004194                rt_thread_mdelay
+                0x800041ac                rt_thread_control
+                0x80004298                rt_thread_suspend
+                0x8000430c                rt_thread_resume
+                0x8000438c                rt_thread_find
+ .text          0x80004394      0x570 kernel/src/timer.o
+                0x80004394                rt_timer_init
+                0x80004404                rt_timer_detach
+                0x80004460                rt_timer_create
+                0x800044cc                rt_timer_delete
+                0x80004528                rt_timer_start
+                0x80004610                rt_timer_stop
+                0x80004678                rt_timer_control
+                0x80004764                rt_timer_check
+                0x80004898                rt_timer_next_timeout_tick
+                0x800048f0                rt_system_timer_init
+                0x80004900                rt_system_timer_thread_init
+ .text          0x80004904      0xad8 components/finsh/cmd.o
+                0x80004904                hello
+                0x80004928                version
+                0x80004a24                list_thread
+                0x80004c5c                list_mutex
+                0x80004dc8                list_mailbox
+                0x80004fbc                list_timer
+                0x80005154                list
+                0x800051ec                list_sem
+ .text          0x800053dc      0x5c4 components/finsh/msh.o
+                0x800053dc                msh_help
+                0x80005488                cmd_ps
+                0x800054a4                cmd_free
+                0x800054c0                msh_is_used
+                0x800054c8                msh_exec
+                0x80005824                msh_auto_complete
+ .text          0x800059a0      0x65c components/finsh/shell.o
+                0x800059a0                finsh_system_init
+                0x80005a7c                finsh_set_prompt
+                0x80005ae0                finsh_get_prompt
+                0x80005b9c                finsh_thread_entry
+                0x80005f84                finsh_get_prompt_mode
+                0x80005f98                finsh_set_prompt_mode
+                0x80005fb8                finsh_set_echo
+                0x80005fd4                finsh_get_echo
+                0x80005fe4                finsh_system_function_init
+                0x80005ff0                finsh_system_var_init
+ .text          0x80005ffc      0x154 arch/context_gcc.o
+                0x80005ffc                rt_hw_interrupt_disable
+                0x80006004                rt_hw_interrupt_enable
+                0x8000600c                rt_hw_context_switch_to
+                0x8000601c                rt_hw_context_switch
+                0x800060b8                rt_hw_context_switch_exit
+ .text          0x80006150        0x0 arch/startup.o
+ .text          0x80006150        0x0 arch/trap_entry.o
+ .text          0x80006150        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+ .text          0x80006150        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+ .text          0x80006150       0xdc /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-memset.o)
+                0x80006150                memset
+ .text          0x8000622c        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+ .text          0x8000622c        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+ *(.text.*)
+ .text.startup  0x8000622c      0x19c app/main.o
+                0x8000622c                main
+ .text.strncmp  0x800063c8       0xa4 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+                0x800063c8                strncmp
+ .text.strncpy  0x8000646c       0xa8 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+                0x8000646c                strncpy
+ .text.strlen   0x80006514       0x8c /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+                0x80006514                strlen
+ .text.strcpy   0x800065a0       0xa4 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+                0x800065a0                strcpy
+
+.rodata         0x80006644      0xc50
+                0x80006644                        . = ALIGN (0x4)
+ *(.rodata)
+ .rodata        0x80006644      0x274 kernel/src/kservice.o
+                0x800067b8                __lowest_bit_bitmap
+ .rodata        0x800068b8       0x14 kernel/src/timer.o
+ .rodata        0x800068cc       0x14 components/finsh/cmd.o
+ .rodata        0x800068e0       0x38 components/finsh/shell.o
+ *(.rodata.*)
+ .rodata.str1.4
+                0x80006918      0x5c8 app/main.o
+                                 0x15 (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 bsp/board.o
+                                 0x57 (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 arch/cpuport.o
+                                  0xd (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 kernel/src/components.o
+                                  0x5 (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 kernel/src/idle.o
+                                  0x6 (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 kernel/src/kservice.o
+                                 0x8e (size before relaxing)
+ .rodata.str1.4
+                0x80006ee0        0x0 kernel/src/mem.o
+                                 0xd8 (size before relaxing)
+ .rodata.name   0x80006ee0       0x29 kernel/src/mem.o
+                0x80006ee0                __fsym_list_mem_desc
+                0x80006f00                __fsym_list_mem_name
+ .rodata.str1.4
+                0x80006f09        0x0 components/finsh/cmd.o
+                                0x320 (size before relaxing)
+ *fill*         0x80006f09        0x3 
+ .rodata.name   0x80006f0c      0x21a components/finsh/cmd.o
+                0x80006f0c                __fsym_list_desc
+                0x80006f28                __fsym_list_name
+                0x80006f30                __fsym___cmd_list_timer_desc
+                0x80006f48                __fsym___cmd_list_timer_name
+                0x80006f5c                __fsym_list_timer_desc
+                0x80006f74                __fsym_list_timer_name
+                0x80006f80                __fsym___cmd_list_mailbox_desc
+                0x80006f98                __fsym___cmd_list_mailbox_name
+                0x80006fac                __fsym_list_mailbox_desc
+                0x80006fc4                __fsym_list_mailbox_name
+                0x80006fd4                __fsym___cmd_list_mutex_desc
+                0x80006fec                __fsym___cmd_list_mutex_name
+                0x80007000                __fsym_list_mutex_desc
+                0x80007018                __fsym_list_mutex_name
+                0x80007024                __fsym___cmd_list_sem_desc
+                0x80007040                __fsym___cmd_list_sem_name
+                0x80007050                __fsym_list_sem_desc
+                0x8000706c                __fsym_list_sem_name
+                0x80007078                __fsym___cmd_list_thread_desc
+                0x80007084                __fsym___cmd_list_thread_name
+                0x80007098                __fsym_list_thread_desc
+                0x800070a4                __fsym_list_thread_name
+                0x800070b0                __fsym___cmd_version_desc
+                0x800070d4                __fsym___cmd_version_name
+                0x800070e4                __fsym_version_desc
+                0x80007108                __fsym_version_name
+                0x80007110                __fsym_hello_desc
+                0x80007120                __fsym_hello_name
+ .rodata.str1.4
+                0x80007126        0x0 components/finsh/msh.o
+                                 0x74 (size before relaxing)
+ *fill*         0x80007126        0x2 
+ .rodata.name   0x80007128       0x7f components/finsh/msh.o
+                0x80007128                __fsym___cmd_free_desc
+                0x80007150                __fsym___cmd_free_name
+                0x8000715c                __fsym___cmd_ps_desc
+                0x80007178                __fsym___cmd_ps_name
+                0x80007184                __fsym___cmd_help_desc
+                0x8000719c                __fsym___cmd_help_name
+ .rodata.str1.4
+                0x800071a7        0x0 components/finsh/shell.o
+                                 0x4b (size before relaxing)
+ *(.srodata)
+ *(.srodata.*)
+                0x800071a8                        . = ALIGN (0x4)
+ *fill*         0x800071a7        0x1 
+                0x800071a8                        __fsymtab_start = .
+ *(FSymTab)
+ FSymTab        0x800071a8        0xc kernel/src/mem.o
+                0x800071a8                __fsym_list_mem
+ FSymTab        0x800071b4       0xa8 components/finsh/cmd.o
+                0x800071b4                __fsym_list
+                0x800071c0                __fsym___cmd_list_timer
+                0x800071cc                __fsym_list_timer
+                0x800071d8                __fsym___cmd_list_mailbox
+                0x800071e4                __fsym_list_mailbox
+                0x800071f0                __fsym___cmd_list_mutex
+                0x800071fc                __fsym_list_mutex
+                0x80007208                __fsym___cmd_list_sem
+                0x80007214                __fsym_list_sem
+                0x80007220                __fsym___cmd_list_thread
+                0x8000722c                __fsym_list_thread
+                0x80007238                __fsym___cmd_version
+                0x80007244                __fsym_version
+                0x80007250                __fsym_hello
+ FSymTab        0x8000725c       0x24 components/finsh/msh.o
+                0x8000725c                __fsym___cmd_free
+                0x80007268                __fsym___cmd_ps
+                0x80007274                __fsym___cmd_help
+                0x80007280                        __fsymtab_end = .
+                0x80007280                        . = ALIGN (0x4)
+                0x80007280                        __vsymtab_start = .
+ *(VSymTab)
+                0x80007280                        __vsymtab_end = .
+                0x80007280                        . = ALIGN (0x4)
+                0x80007280                        __rt_init_start = .
+ *(SORT_BY_NAME(.rti_fn*))
+ .rti_fn.0      0x80007280        0x4 kernel/src/components.o
+                0x80007280                __rt_init_rti_start
+ .rti_fn.0.end  0x80007284        0x4 kernel/src/components.o
+                0x80007284                __rt_init_rti_board_start
+ .rti_fn.1.end  0x80007288        0x4 kernel/src/components.o
+                0x80007288                __rt_init_rti_board_end
+ .rti_fn.6      0x8000728c        0x4 components/finsh/shell.o
+                0x8000728c                __rt_init_finsh_system_init
+ .rti_fn.6.end  0x80007290        0x4 kernel/src/components.o
+                0x80007290                __rt_init_rti_end
+                0x80007294                        __rt_init_end = .
+                0x80007294                        . = ALIGN (0x4)
+
+.rela.dyn       0x80007294        0x0
+ .rela.text     0x80007294        0x0 app/main.o
+ .rela.text.init
+                0x80007294        0x0 app/main.o
+ .rela.text.entry
+                0x80007294        0x0 app/main.o
+
+.data           0x80100000       0x50 load address 0x80007294
+                0x80100000                        . = ALIGN (0x4)
+                0x80100000                        __data_start__ = .
+ *(.data)
+ .data          0x80100000        0x0 app/main.o
+ .data          0x80100000        0x0 bsp/board.o
+ .data          0x80100000        0x0 bsp/tick.o
+ .data          0x80100000        0x0 bsp/uart_console.o
+ .data          0x80100000        0x0 arch/cpuport.o
+ .data          0x80100000        0x0 kernel/src/clock.o
+ .data          0x80100000        0x0 kernel/src/components.o
+ .data          0x80100000        0x0 kernel/src/cpu.o
+ .data          0x80100000        0x0 kernel/src/idle.o
+ .data          0x80100000        0x0 kernel/src/ipc.o
+ .data          0x80100000        0x0 kernel/src/irq.o
+ .data          0x80100000        0x0 kernel/src/kservice.o
+ .data          0x80100000        0x0 kernel/src/mem.o
+ .data          0x80100000        0x0 kernel/src/memheap.o
+ .data          0x80100000        0x0 kernel/src/mempool.o
+ .data          0x80100000       0x50 kernel/src/object.o
+ .data          0x80100050        0x0 kernel/src/scheduler.o
+ .data          0x80100050        0x0 kernel/src/slab.o
+ .data          0x80100050        0x0 kernel/src/thread.o
+ .data          0x80100050        0x0 kernel/src/timer.o
+ .data          0x80100050        0x0 components/finsh/cmd.o
+ .data          0x80100050        0x0 components/finsh/msh.o
+ .data          0x80100050        0x0 components/finsh/shell.o
+ .data          0x80100050        0x0 arch/context_gcc.o
+ .data          0x80100050        0x0 arch/startup.o
+ .data          0x80100050        0x0 arch/trap_entry.o
+ .data          0x80100050        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+ .data          0x80100050        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+ .data          0x80100050        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-memset.o)
+ .data          0x80100050        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+ .data          0x80100050        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+ *(.data.*)
+ *(.sdata)
+ *(.sdata.*)
+                0x80100050                        . = ALIGN (0x4)
+                0x80100050                        __data_end__ = .
+                0x80007294                        __data_load_start__ = LOADADDR (.data)
+                0x800072e4                        __data_load_end__ = (LOADADDR (.data) + SIZEOF (.data))
+                0x80100800                        PROVIDE (__global_pointer$ = (__data_start__ + 0x800))
+
+.bss            0x80100050      0x3e4 load address 0x800072e4
+                0x80100050                        . = ALIGN (0x4)
+                0x80100050                        __bss_start__ = .
+ *(.bss)
+ .bss           0x80100050       0x80 app/main.o
+                0x801000a0                rtthread_smoke_signature
+ .bss           0x801000d0        0x0 bsp/board.o
+ .bss           0x801000d0       0x10 bsp/tick.o
+                0x801000d0                rtthread_trap_signature
+ .bss           0x801000e0        0x0 bsp/uart_console.o
+ .bss           0x801000e0        0x0 arch/cpuport.o
+ .bss           0x801000e0        0x0 kernel/src/clock.o
+ .bss           0x801000e0        0x0 kernel/src/components.o
+ .bss           0x801000e0        0x0 kernel/src/cpu.o
+ .bss           0x801000e0      0x178 kernel/src/idle.o
+ .bss           0x80100258        0x0 kernel/src/ipc.o
+ .bss           0x80100258        0x0 kernel/src/irq.o
+ .bss           0x80100258       0x80 kernel/src/kservice.o
+ .bss           0x801002d8       0x20 kernel/src/mem.o
+ .bss           0x801002f8        0x0 kernel/src/memheap.o
+ .bss           0x801002f8        0x0 kernel/src/mempool.o
+ .bss           0x801002f8        0x0 kernel/src/object.o
+ .bss           0x801002f8       0x40 kernel/src/scheduler.o
+                0x801002f8                rt_thread_priority_table
+ .bss           0x80100338        0x0 kernel/src/slab.o
+ .bss           0x80100338        0x0 kernel/src/thread.o
+ .bss           0x80100338        0x0 kernel/src/timer.o
+ .bss           0x80100338        0x0 components/finsh/cmd.o
+ .bss           0x80100338        0x0 components/finsh/msh.o
+ .bss           0x80100338       0x81 components/finsh/shell.o
+ .bss           0x801003b9        0x0 arch/context_gcc.o
+ .bss           0x801003b9        0x0 arch/startup.o
+ .bss           0x801003b9        0x0 arch/trap_entry.o
+ .bss           0x801003b9        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+ .bss           0x801003b9        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+ .bss           0x801003b9        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-memset.o)
+ .bss           0x801003b9        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+ .bss           0x801003b9        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+ *(.bss.*)
+ *(.sbss)
+ *fill*         0x801003b9        0x7 
+ .sbss          0x801003c0        0x8 bsp/tick.o
+ .sbss          0x801003c8        0xc arch/cpuport.o
+                0x801003c8                rt_thread_switch_interrupt_flag
+                0x801003cc                rt_interrupt_to_thread
+                0x801003d0                rt_interrupt_from_thread
+ .sbss          0x801003d4        0x4 kernel/src/clock.o
+ .sbss          0x801003d8        0x1 kernel/src/irq.o
+                0x801003d8                rt_interrupt_nest
+ *fill*         0x801003d9        0x3 
+ .sbss          0x801003dc        0x4 kernel/src/kservice.o
+ .sbss          0x801003e0       0x18 kernel/src/mem.o
+ .sbss          0x801003f8       0x18 kernel/src/scheduler.o
+                0x801003f8                rt_thread_defunct
+                0x80100400                rt_current_priority
+                0x80100404                rt_current_thread
+                0x8010040c                rt_thread_ready_priority_group
+ .sbss          0x80100410        0xc kernel/src/timer.o
+ .sbss          0x8010041c       0x18 components/finsh/shell.o
+                0x80100420                shell
+                0x80100424                _sysvar_table_end
+                0x80100428                _sysvar_table_begin
+                0x8010042c                _syscall_table_end
+                0x80100430                _syscall_table_begin
+ *(.sbss.*)
+ *(COMMON)
+                0x80100434                        . = ALIGN (0x4)
+                0x80100434                        __bss_end__ = .
+                0x80100434                        __heap_start__ = __bss_end__
+                0x8013e000                        __heap_end__ = ((ORIGIN (dram) + LENGTH (dram)) - __STACKSIZE__)
+
+.stack          0x8013e000     0x2000
+                0x8013e000                        __stack_bottom__ = .
+                0x80140000                        . = (. + __STACKSIZE__)
+ *fill*         0x8013e000     0x2000 
+                0x80140000                        __stack_top__ = .
+                0x000003e4                        __bss_size__ = (__bss_end__ - __bss_start__)
+                0x80100434                        _end = __heap_start__
+                0x00000001                        ASSERT ((__heap_start__ <= __heap_end__), DRAM overflow before heap)
+                0x00000001                        ASSERT ((__data_load_end__ <= (ORIGIN (irom) + LENGTH (irom))), IROM overflow)
+OUTPUT(build/rtthread_mycpu.elf elf32-littleriscv)
+
+.debug_info     0x00000000     0xcc55
+ .debug_info    0x00000000      0x8cd app/main.o
+ .debug_info    0x000008cd      0x267 bsp/board.o
+ .debug_info    0x00000b34      0x302 bsp/tick.o
+ .debug_info    0x00000e36      0x161 bsp/uart_console.o
+ .debug_info    0x00000f97      0x36b arch/cpuport.o
+ .debug_info    0x00001302      0x449 kernel/src/clock.o
+ .debug_info    0x0000174b      0x70f kernel/src/components.o
+ .debug_info    0x00001e5a       0x71 kernel/src/cpu.o
+ .debug_info    0x00001ecb      0x590 kernel/src/idle.o
+ .debug_info    0x0000245b     0x2182 kernel/src/ipc.o
+ .debug_info    0x000045dd      0x187 kernel/src/irq.o
+ .debug_info    0x00004764     0x13ec kernel/src/kservice.o
+ .debug_info    0x00005b50      0x94a kernel/src/mem.o
+ .debug_info    0x0000649a       0x71 kernel/src/memheap.o
+ .debug_info    0x0000650b       0x71 kernel/src/mempool.o
+ .debug_info    0x0000657c      0xa13 kernel/src/object.o
+ .debug_info    0x00006f8f      0x771 kernel/src/scheduler.o
+ .debug_info    0x00007700       0x71 kernel/src/slab.o
+ .debug_info    0x00007771     0x1630 kernel/src/thread.o
+ .debug_info    0x00008da1      0xd09 kernel/src/timer.o
+ .debug_info    0x00009aaa     0x1a2d components/finsh/cmd.o
+ .debug_info    0x0000b4d7      0x946 components/finsh/msh.o
+ .debug_info    0x0000be1d      0xdad components/finsh/shell.o
+ .debug_info    0x0000cbca       0x25 arch/context_gcc.o
+ .debug_info    0x0000cbef       0x33 arch/startup.o
+ .debug_info    0x0000cc22       0x33 arch/trap_entry.o
+
+.debug_abbrev   0x00000000     0x3723
+ .debug_abbrev  0x00000000      0x215 app/main.o
+ .debug_abbrev  0x00000215      0x1b2 bsp/board.o
+ .debug_abbrev  0x000003c7      0x22b bsp/tick.o
+ .debug_abbrev  0x000005f2      0x134 bsp/uart_console.o
+ .debug_abbrev  0x00000726      0x19c arch/cpuport.o
+ .debug_abbrev  0x000008c2      0x1c9 kernel/src/clock.o
+ .debug_abbrev  0x00000a8b      0x2c6 kernel/src/components.o
+ .debug_abbrev  0x00000d51       0x2c kernel/src/cpu.o
+ .debug_abbrev  0x00000d7d      0x26b kernel/src/idle.o
+ .debug_abbrev  0x00000fe8      0x3f6 kernel/src/ipc.o
+ .debug_abbrev  0x000013de      0x11c kernel/src/irq.o
+ .debug_abbrev  0x000014fa      0x442 kernel/src/kservice.o
+ .debug_abbrev  0x0000193c      0x2f8 kernel/src/mem.o
+ .debug_abbrev  0x00001c34       0x2c kernel/src/memheap.o
+ .debug_abbrev  0x00001c60       0x2c kernel/src/mempool.o
+ .debug_abbrev  0x00001c8c      0x348 kernel/src/object.o
+ .debug_abbrev  0x00001fd4      0x2ab kernel/src/scheduler.o
+ .debug_abbrev  0x0000227f       0x2c kernel/src/slab.o
+ .debug_abbrev  0x000022ab      0x415 kernel/src/thread.o
+ .debug_abbrev  0x000026c0      0x3fe kernel/src/timer.o
+ .debug_abbrev  0x00002abe      0x415 components/finsh/cmd.o
+ .debug_abbrev  0x00002ed3      0x38e components/finsh/msh.o
+ .debug_abbrev  0x00003261      0x45e components/finsh/shell.o
+ .debug_abbrev  0x000036bf       0x14 arch/context_gcc.o
+ .debug_abbrev  0x000036d3       0x28 arch/startup.o
+ .debug_abbrev  0x000036fb       0x28 arch/trap_entry.o
+
+.debug_loclists
+                0x00000000     0x68ef
+ .debug_loclists
+                0x00000000      0x11c app/main.o
+ .debug_loclists
+                0x0000011c       0x7b bsp/board.o
+ .debug_loclists
+                0x00000197      0x149 bsp/tick.o
+ .debug_loclists
+                0x000002e0       0x3c bsp/uart_console.o
+ .debug_loclists
+                0x0000031c       0x68 arch/cpuport.o
+ .debug_loclists
+                0x00000384       0xa0 kernel/src/clock.o
+ .debug_loclists
+                0x00000424       0xbd kernel/src/components.o
+ .debug_loclists
+                0x000004e1       0x5a kernel/src/idle.o
+ .debug_loclists
+                0x0000053b     0x125b kernel/src/ipc.o
+ .debug_loclists
+                0x00001796       0x38 kernel/src/irq.o
+ .debug_loclists
+                0x000017ce     0x1fc3 kernel/src/kservice.o
+ .debug_loclists
+                0x00003791      0x605 kernel/src/mem.o
+ .debug_loclists
+                0x00003d96      0x65c kernel/src/object.o
+ .debug_loclists
+                0x000043f2      0x1af kernel/src/scheduler.o
+ .debug_loclists
+                0x000045a1      0x8c9 kernel/src/thread.o
+ .debug_loclists
+                0x00004e6a      0x6d5 kernel/src/timer.o
+ .debug_loclists
+                0x0000553f      0xbbf components/finsh/cmd.o
+ .debug_loclists
+                0x000060fe      0x63c components/finsh/msh.o
+ .debug_loclists
+                0x0000673a      0x1b5 components/finsh/shell.o
+
+.debug_aranges  0x00000000      0x328
+ .debug_aranges
+                0x00000000       0x28 app/main.o
+ .debug_aranges
+                0x00000028       0x20 bsp/board.o
+ .debug_aranges
+                0x00000048       0x20 bsp/tick.o
+ .debug_aranges
+                0x00000068       0x20 bsp/uart_console.o
+ .debug_aranges
+                0x00000088       0x20 arch/cpuport.o
+ .debug_aranges
+                0x000000a8       0x20 kernel/src/clock.o
+ .debug_aranges
+                0x000000c8       0x20 kernel/src/components.o
+ .debug_aranges
+                0x000000e8       0x18 kernel/src/cpu.o
+ .debug_aranges
+                0x00000100       0x20 kernel/src/idle.o
+ .debug_aranges
+                0x00000120       0x20 kernel/src/ipc.o
+ .debug_aranges
+                0x00000140       0x20 kernel/src/irq.o
+ .debug_aranges
+                0x00000160       0x20 kernel/src/kservice.o
+ .debug_aranges
+                0x00000180       0x20 kernel/src/mem.o
+ .debug_aranges
+                0x000001a0       0x18 kernel/src/memheap.o
+ .debug_aranges
+                0x000001b8       0x18 kernel/src/mempool.o
+ .debug_aranges
+                0x000001d0       0x20 kernel/src/object.o
+ .debug_aranges
+                0x000001f0       0x20 kernel/src/scheduler.o
+ .debug_aranges
+                0x00000210       0x18 kernel/src/slab.o
+ .debug_aranges
+                0x00000228       0x20 kernel/src/thread.o
+ .debug_aranges
+                0x00000248       0x20 kernel/src/timer.o
+ .debug_aranges
+                0x00000268       0x20 components/finsh/cmd.o
+ .debug_aranges
+                0x00000288       0x20 components/finsh/msh.o
+ .debug_aranges
+                0x000002a8       0x20 components/finsh/shell.o
+ .debug_aranges
+                0x000002c8       0x20 arch/context_gcc.o
+ .debug_aranges
+                0x000002e8       0x20 arch/startup.o
+ .debug_aranges
+                0x00000308       0x20 arch/trap_entry.o
+
+.debug_rnglists
+                0x00000000      0x93f
+ .debug_rnglists
+                0x00000000       0x2a app/main.o
+ .debug_rnglists
+                0x0000002a       0x5c bsp/tick.o
+ .debug_rnglists
+                0x00000086       0x1d bsp/uart_console.o
+ .debug_rnglists
+                0x000000a3       0x21 kernel/src/components.o
+ .debug_rnglists
+                0x000000c4       0x29 kernel/src/idle.o
+ .debug_rnglists
+                0x000000ed      0x23f kernel/src/ipc.o
+ .debug_rnglists
+                0x0000032c       0x66 kernel/src/kservice.o
+ .debug_rnglists
+                0x00000392       0x30 kernel/src/mem.o
+ .debug_rnglists
+                0x000003c2       0x79 kernel/src/object.o
+ .debug_rnglists
+                0x0000043b       0x55 kernel/src/scheduler.o
+ .debug_rnglists
+                0x00000490       0x94 kernel/src/thread.o
+ .debug_rnglists
+                0x00000524      0x130 kernel/src/timer.o
+ .debug_rnglists
+                0x00000654      0x22f components/finsh/cmd.o
+ .debug_rnglists
+                0x00000883       0x56 components/finsh/msh.o
+ .debug_rnglists
+                0x000008d9       0x66 components/finsh/shell.o
+
+.debug_line     0x00000000     0xdb93
+ .debug_line    0x00000000      0x3c9 app/main.o
+ .debug_line    0x000003c9      0x1ca bsp/board.o
+ .debug_line    0x00000593      0x3b8 bsp/tick.o
+ .debug_line    0x0000094b      0x1a8 bsp/uart_console.o
+ .debug_line    0x00000af3      0x213 arch/cpuport.o
+ .debug_line    0x00000d06      0x198 kernel/src/clock.o
+ .debug_line    0x00000e9e      0x3f3 kernel/src/components.o
+ .debug_line    0x00001291       0x44 kernel/src/cpu.o
+ .debug_line    0x000012d5      0x21e kernel/src/idle.o
+ .debug_line    0x000014f3     0x2885 kernel/src/ipc.o
+ .debug_line    0x00003d78      0x16b kernel/src/irq.o
+ .debug_line    0x00003ee3     0x27b8 kernel/src/kservice.o
+ .debug_line    0x0000669b      0xc12 kernel/src/mem.o
+ .debug_line    0x000072ad       0x44 kernel/src/memheap.o
+ .debug_line    0x000072f1       0x44 kernel/src/mempool.o
+ .debug_line    0x00007335      0xc0e kernel/src/object.o
+ .debug_line    0x00007f43      0x6b5 kernel/src/scheduler.o
+ .debug_line    0x000085f8       0x44 kernel/src/slab.o
+ .debug_line    0x0000863c     0x1344 kernel/src/thread.o
+ .debug_line    0x00009980     0x1012 kernel/src/timer.o
+ .debug_line    0x0000a992     0x1730 components/finsh/cmd.o
+ .debug_line    0x0000c0c2      0xaa4 components/finsh/msh.o
+ .debug_line    0x0000cb66      0xb9f components/finsh/shell.o
+ .debug_line    0x0000d705      0x23c arch/context_gcc.o
+ .debug_line    0x0000d941       0xcc arch/startup.o
+ .debug_line    0x0000da0d      0x186 arch/trap_entry.o
+
+.debug_str      0x00000000     0x1d53
+ .debug_str     0x00000000     0x1d53 app/main.o
+                                0x41f (size before relaxing)
+ .debug_str     0x00001d53        0x0 bsp/board.o
+                                0x1ca (size before relaxing)
+ .debug_str     0x00001d53        0x0 bsp/tick.o
+                                0x1ed (size before relaxing)
+ .debug_str     0x00001d53        0x0 bsp/uart_console.o
+                                0x131 (size before relaxing)
+ .debug_str     0x00001d53        0x0 arch/cpuport.o
+                                0x20e (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/clock.o
+                                0x30f (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/components.o
+                                0x419 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/cpu.o
+                                 0xd9 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/idle.o
+                                0x35b (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/ipc.o
+                                0x79b (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/irq.o
+                                0x171 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/kservice.o
+                                0x55b (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/mem.o
+                                0x382 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/memheap.o
+                                 0xd9 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/mempool.o
+                                 0xd9 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/object.o
+                                0x54b (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/scheduler.o
+                                0x48f (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/slab.o
+                                 0xd9 (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/thread.o
+                                0x72c (size before relaxing)
+ .debug_str     0x00001d53        0x0 kernel/src/timer.o
+                                0x50c (size before relaxing)
+ .debug_str     0x00001d53        0x0 components/finsh/cmd.o
+                                0xa10 (size before relaxing)
+ .debug_str     0x00001d53        0x0 components/finsh/msh.o
+                                0x367 (size before relaxing)
+ .debug_str     0x00001d53        0x0 components/finsh/shell.o
+                                0x623 (size before relaxing)
+ .debug_str     0x00001d53        0x0 arch/context_gcc.o
+                                 0x50 (size before relaxing)
+ .debug_str     0x00001d53        0x0 arch/startup.o
+                                 0x53 (size before relaxing)
+ .debug_str     0x00001d53        0x0 arch/trap_entry.o
+                                 0x5a (size before relaxing)
+
+.debug_line_str
+                0x00000000      0x409
+ .debug_line_str
+                0x00000000      0x409 app/main.o
+                                 0x75 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 bsp/board.o
+                                 0x73 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 bsp/tick.o
+                                 0x71 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 bsp/uart_console.o
+                                 0x6e (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 arch/cpuport.o
+                                 0x78 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/clock.o
+                                 0x80 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/components.o
+                                 0x8a (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/cpu.o
+                                 0x53 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/idle.o
+                                 0x8a (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/ipc.o
+                                 0x88 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/irq.o
+                                 0x71 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/kservice.o
+                                 0x8a (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/mem.o
+                                 0x92 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/memheap.o
+                                 0x5b (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/mempool.o
+                                 0x5b (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/object.o
+                                 0x8e (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/scheduler.o
+                                 0x94 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/slab.o
+                                 0x55 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/thread.o
+                                 0x8e (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 kernel/src/timer.o
+                                 0x8c (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 components/finsh/cmd.o
+                                 0xf3 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 components/finsh/msh.o
+                                0x142 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 components/finsh/shell.o
+                                0x222 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 arch/context_gcc.o
+                                 0x44 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 arch/startup.o
+                                 0x40 (size before relaxing)
+ .debug_line_str
+                0x00000409        0x0 arch/trap_entry.o
+                                 0x43 (size before relaxing)
+
+.comment        0x00000000       0x2b
+ .comment       0x00000000       0x2b app/main.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 bsp/board.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 bsp/tick.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 bsp/uart_console.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 arch/cpuport.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/clock.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/components.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/cpu.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/idle.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/ipc.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/irq.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/kservice.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/mem.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/memheap.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/mempool.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/object.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/scheduler.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/slab.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/thread.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 kernel/src/timer.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 components/finsh/cmd.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 components/finsh/msh.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 components/finsh/shell.o
+                                 0x1a (size before relaxing)
+ .comment       0x0000002b        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+                                 0x13 (size before relaxing)
+ .comment       0x0000002b        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+                                 0x13 (size before relaxing)
+ .comment       0x0000002b        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+                                 0x13 (size before relaxing)
+ .comment       0x0000002b        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+                                 0x13 (size before relaxing)
+
+.note.GNU-stack
+                0x00000000        0x0
+ .note.GNU-stack
+                0x00000000        0x0 app/main.o
+ .note.GNU-stack
+                0x00000000        0x0 bsp/board.o
+ .note.GNU-stack
+                0x00000000        0x0 bsp/tick.o
+ .note.GNU-stack
+                0x00000000        0x0 bsp/uart_console.o
+ .note.GNU-stack
+                0x00000000        0x0 arch/cpuport.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/clock.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/components.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/cpu.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/idle.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/ipc.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/irq.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/kservice.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/mem.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/memheap.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/mempool.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/object.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/scheduler.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/slab.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/thread.o
+ .note.GNU-stack
+                0x00000000        0x0 kernel/src/timer.o
+ .note.GNU-stack
+                0x00000000        0x0 components/finsh/cmd.o
+ .note.GNU-stack
+                0x00000000        0x0 components/finsh/msh.o
+ .note.GNU-stack
+                0x00000000        0x0 components/finsh/shell.o
+ .note.GNU-stack
+                0x00000000        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+ .note.GNU-stack
+                0x00000000        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+ .note.GNU-stack
+                0x00000000        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+ .note.GNU-stack
+                0x00000000        0x0 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+
+.riscv.attributes
+                0x00000000       0x37
+ .riscv.attributes
+                0x00000000       0x33 app/main.o
+ .riscv.attributes
+                0x00000033       0x33 bsp/board.o
+ .riscv.attributes
+                0x00000066       0x37 bsp/tick.o
+ .riscv.attributes
+                0x0000009d       0x33 bsp/uart_console.o
+ .riscv.attributes
+                0x000000d0       0x33 arch/cpuport.o
+ .riscv.attributes
+                0x00000103       0x33 kernel/src/clock.o
+ .riscv.attributes
+                0x00000136       0x33 kernel/src/components.o
+ .riscv.attributes
+                0x00000169       0x33 kernel/src/cpu.o
+ .riscv.attributes
+                0x0000019c       0x33 kernel/src/idle.o
+ .riscv.attributes
+                0x000001cf       0x33 kernel/src/ipc.o
+ .riscv.attributes
+                0x00000202       0x33 kernel/src/irq.o
+ .riscv.attributes
+                0x00000235       0x33 kernel/src/kservice.o
+ .riscv.attributes
+                0x00000268       0x33 kernel/src/mem.o
+ .riscv.attributes
+                0x0000029b       0x33 kernel/src/memheap.o
+ .riscv.attributes
+                0x000002ce       0x33 kernel/src/mempool.o
+ .riscv.attributes
+                0x00000301       0x33 kernel/src/object.o
+ .riscv.attributes
+                0x00000334       0x33 kernel/src/scheduler.o
+ .riscv.attributes
+                0x00000367       0x33 kernel/src/slab.o
+ .riscv.attributes
+                0x0000039a       0x33 kernel/src/thread.o
+ .riscv.attributes
+                0x000003cd       0x33 kernel/src/timer.o
+ .riscv.attributes
+                0x00000400       0x33 components/finsh/cmd.o
+ .riscv.attributes
+                0x00000433       0x33 components/finsh/msh.o
+ .riscv.attributes
+                0x00000466       0x33 components/finsh/shell.o
+ .riscv.attributes
+                0x00000499       0x35 arch/context_gcc.o
+ .riscv.attributes
+                0x000004ce       0x35 arch/startup.o
+ .riscv.attributes
+                0x00000503       0x35 arch/trap_entry.o
+ .riscv.attributes
+                0x00000538       0x2a /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncmp.o)
+ .riscv.attributes
+                0x00000562       0x2a /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strncpy.o)
+ .riscv.attributes
+                0x0000058c       0x28 /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-memset.o)
+ .riscv.attributes
+                0x000005b4       0x2a /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strlen.o)
+ .riscv.attributes
+                0x000005de       0x2a /opt/homebrew/Cellar/riscv-gnu-toolchain/main/lib/gcc/riscv64-unknown-elf/15.1.0/../../../../riscv64-unknown-elf/lib/rv32im/ilp32/libc.a(libc_a-strcpy.o)
+
+.debug_frame    0x00000000     0x18c0
+ .debug_frame   0x00000000       0x7c app/main.o
+ .debug_frame   0x0000007c       0x88 bsp/board.o
+ .debug_frame   0x00000104       0x40 bsp/tick.o
+ .debug_frame   0x00000144       0x30 bsp/uart_console.o
+ .debug_frame   0x00000174       0x50 arch/cpuport.o
+ .debug_frame   0x000001c4       0x84 kernel/src/clock.o
+ .debug_frame   0x00000248      0x110 kernel/src/components.o
+ .debug_frame   0x00000358       0x84 kernel/src/idle.o
+ .debug_frame   0x000003dc      0x474 kernel/src/ipc.o
+ .debug_frame   0x00000850       0x68 kernel/src/irq.o
+ .debug_frame   0x000008b8      0x330 kernel/src/kservice.o
+ .debug_frame   0x00000be8      0x144 kernel/src/mem.o
+ .debug_frame   0x00000d2c      0x178 kernel/src/object.o
+ .debug_frame   0x00000ea4      0x10c kernel/src/scheduler.o
+ .debug_frame   0x00000fb0      0x2b0 kernel/src/thread.o
+ .debug_frame   0x00001260      0x1ac kernel/src/timer.o
+ .debug_frame   0x0000140c      0x214 components/finsh/cmd.o
+ .debug_frame   0x00001620      0x180 components/finsh/msh.o
+ .debug_frame   0x000017a0      0x120 components/finsh/shell.o

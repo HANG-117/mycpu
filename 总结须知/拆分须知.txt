@@ -1,1 +1,0 @@
-ID/EX -> ex1_stage -> EX1/EX2 -> ex2_stage -> EX/MEM

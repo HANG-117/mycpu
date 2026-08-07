@@ -38,6 +38,8 @@ RTTHREAD_UART_BAUD ?= 9600
 RTTHREAD_COREMARK_ITERATIONS ?= 0
 RTTHREAD_COREMARK_AUTORUN ?= 0
 RTTHREAD_COREMARK_TICKS_PER_SECOND ?= $(MYCPU_CPU_FREQ_HZ)
+OPT_FLAGS ?= -O2
+COREMARK_HOT_UNROLL ?= 1
 
 BSP_SRCS := startup.S trap_entry.S board.c tick.c
 LIBCPU_SRCS := \
@@ -71,10 +73,10 @@ APP_SRCS := \
 	libc_compat.c \
 	coremark_port_rtthread.c \
 	coremark_main_wrap.c \
-	$(COREMARK_DIR)/core_list_join.c \
-	$(COREMARK_DIR)/core_matrix.c \
-	$(COREMARK_DIR)/core_state.c \
-	$(COREMARK_DIR)/core_util.c \
+	coremark_list_join_wrap.c \
+	coremark_matrix_wrap.c \
+	coremark_state_wrap.c \
+	coremark_util_wrap.c \
 	$(RTTHREAD_ROOT)/components/finsh/shell.c \
 	$(RTTHREAD_ROOT)/components/finsh/msh.c
 APP_INCLUDES := -I$(COREMARK_DIR) -I$(RTTHREAD_ROOT)/components/finsh
@@ -82,6 +84,7 @@ APP_DEFS := \
 	-DRTTHREAD_APP_COREMARK=1 \
 	-DRTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 	-DRTTHREAD_COREMARK_AUTORUN=$(RTTHREAD_COREMARK_AUTORUN) \
+	-DCOREMARK_HOT_UNROLL=$(COREMARK_HOT_UNROLL) \
 	-DCOREMARK_TICKS_PER_SECOND=$(RTTHREAD_COREMARK_TICKS_PER_SECOND) \
 	-DMYCPU_UART_BAUD=$(RTTHREAD_UART_BAUD) \
 	-DTOTAL_DATA_SIZE=2000 \
@@ -106,7 +109,7 @@ COMMON_FLAGS := \
 	-fdata-sections \
 	-fno-builtin \
 	-fno-common \
-	-Os \
+	$(OPT_FLAGS) \
 	-Wall \
 	-Wextra \
 	-D__riscv_xlen=32 \
@@ -133,7 +136,7 @@ check_toolchain:
 
 build: check_toolchain $(TARGET) $(IROM_HEX) $(DRAM_HEX) $(DUMP)
 	@$(READELF) -S $(TARGET) | grep -E '(\.text|\.rodata|\.data|\.bss|\.heap)' || true
-	@echo "RT-Thread BSP app=$(RTTHREAD_APP) freq=$(MYCPU_CPU_FREQ_HZ)Hz target=$(TARGET)"
+	@echo "RT-Thread BSP app=$(RTTHREAD_APP) opt='$(OPT_FLAGS)' freq=$(MYCPU_CPU_FREQ_HZ)Hz target=$(TARGET)"
 	@if [ "$(RTTHREAD_APP)" = "coremark" ]; then \
 		echo "CoreMark iterations=$(RTTHREAD_COREMARK_ITERATIONS) autorun=$(RTTHREAD_COREMARK_AUTORUN) ticks_per_second=$(RTTHREAD_COREMARK_TICKS_PER_SECOND)"; \
 	fi

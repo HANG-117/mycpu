@@ -18,9 +18,9 @@ _start:
     la t0, trap_entry
     csrw mtvec, t0
 
-    /* The MyCPU flow preloads .data through dram.hex/dram.coe. */
-    j .Lclear_bss
-
+    /* Copy initialized data from its IROM load address to DRAM.  Keeping the
+       architectural startup path self-contained avoids depending on Vivado's
+       cached DRAM initialization products being refreshed with every image. */
     la a0, __data_load_start__
     la a1, __data_start__
     la a2, __data_end__

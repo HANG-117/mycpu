@@ -14,7 +14,7 @@ static rt_uint64_t tick_cycles;
 RT_USED volatile rt_uint32_t rtthread_trap_signature[4];
 
 static rt_uint64_t clint_mtime_read(void)
-{
+{ 
     return *((volatile rt_uint64_t *)MYCPU_CLINT_MTIME);
 }
 
