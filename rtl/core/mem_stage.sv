@@ -295,6 +295,9 @@ module mem_stage (
             // ============================================================
             if (perip_wen_o && perip_addr_o[31:12] == 20'h80200 &&
                 !suppress_uart_mmio_trace(perip_addr_o)) begin
+
+
+
                 // $display("[MMIO-WR] time=%0t pc=0x%08h inst=0x%08h raw_addr=0x%08h addr=0x%08h wdata=0x%08h be=%b",
                 //         $time,
                 //         data_i.pc,

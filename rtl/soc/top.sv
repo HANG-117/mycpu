@@ -21,7 +21,7 @@
 
 
 module top #(
-    parameter integer CPU_CLK_FREQ_HZ = 300_000_000,
+    parameter integer CPU_CLK_FREQ_HZ = 200_000_000,
     parameter integer UART_BAUD_RATE  = 9_600
 )(
     input  wire i_sys_clk_p         ,
