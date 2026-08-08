@@ -40,16 +40,23 @@ int rt_hw_tick_init(void)
     rt_uint32_t mie_mask = MIE_MTIE | MIE_MSIE;
 
     __asm__ volatile ("csrc mie, %0" :: "r"(mie_mask) : "memory");
+
+#if !MYCPU_SIM_DIFFTEST
     MYCPU_REG32(MYCPU_CLINT_MSIP) = 0;
+#endif
 
     tick_cycles = (rt_uint64_t)MYCPU_CPU_FREQ_HZ / RT_TICK_PER_SECOND;
     if (tick_cycles == 0)
         tick_cycles = 1;
 
+#if MYCPU_SIM_DIFFTEST
+    return 0;
+#else
     clint_mtimecmp_write(clint_mtime_read() + tick_cycles);
     enable_machine_timer_irq();
 
     return 0;
+#endif
 }
 
 void rt_hw_tick_isr(void)

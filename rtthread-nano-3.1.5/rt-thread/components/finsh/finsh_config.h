@@ -22,7 +22,7 @@
 //  <i>the priority of finsh thread
 //  <i>Default: 21
 #ifndef FINSH_THREAD_PRIORITY
-#define FINSH_THREAD_PRIORITY       21
+#define FINSH_THREAD_PRIORITY       5
 #endif
 // <o>the stack of finsh thread <1-4096>
 //  <i>the stack of finsh thread

@@ -26,6 +26,10 @@
 #define MYCPU_CPU_FREQ_HZ     200000000u
 #endif
 
+#ifndef MYCPU_SIM_DIFFTEST
+#define MYCPU_SIM_DIFFTEST    0
+#endif
+
 #define MYCPU_REG32(addr)     (*(volatile rt_uint32_t *)(addr))
 
 void mycpu_led_write(rt_uint32_t value);

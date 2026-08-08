@@ -40,12 +40,20 @@ void rt_hw_us_delay(rt_uint32_t us)
         cycles_per_us = 1;
     }
 
+#if MYCPU_SIM_DIFFTEST
+    __asm__ volatile ("csrr %0, mcycle" : "=r"(start));
+#else
     start = *((volatile rt_uint32_t *)MYCPU_CLINT_MTIME);
+#endif
     wait_cycles = cycles_per_us * us;
 
     do
     {
+#if MYCPU_SIM_DIFFTEST
+        __asm__ volatile ("csrr %0, mcycle" : "=r"(now));
+#else
         now = *((volatile rt_uint32_t *)MYCPU_CLINT_MTIME);
+#endif
     } while ((now - start) < wait_cycles);
 }
 

@@ -11,6 +11,14 @@
 #include <sstream>
 #include <regex>
 
+#ifndef _WIN32
+#include <csignal>
+#include <unistd.h>
+#include <fcntl.h>
+#include <termios.h>
+#include <sys/select.h>
+#endif
+
 #include "Vstudent_top.h"
 #include "verilated.h"
 #include "verilated_vcd_c.h"
@@ -45,6 +53,7 @@ static bool dataset_mode = false;
 static bool no_wave = false;
 static bool wave_requested = false;
 static bool vcd_enabled = false;
+static bool uart_stdin = false;
 
 // Detailed per-commit PC/instruction output is opt-in.  Long bare-metal
 // programs otherwise generate logs large enough to obscure their result.
@@ -81,6 +90,100 @@ static uint64_t next_progress_cycle = 10000000ull;
 static size_t history_size = 200;
 
 static VerilatedVcdC* tfp = nullptr;
+
+#ifndef _WIN32
+class StdinModeGuard {
+public:
+    bool enable()
+    {
+        if (!isatty(STDIN_FILENO)) {
+            return false;
+        }
+
+        if (tcgetattr(STDIN_FILENO, &original_termios_) != 0) {
+            return false;
+        }
+
+        int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
+        if (flags < 0) {
+            return false;
+        }
+
+        original_flags_ = flags;
+
+        termios raw = original_termios_;
+        raw.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
+        raw.c_cc[VMIN] = 0;
+        raw.c_cc[VTIME] = 0;
+
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) {
+            return false;
+        }
+
+        active_ = true;
+
+        if (fcntl(STDIN_FILENO, F_SETFL, original_flags_ | O_NONBLOCK) != 0) {
+            restore();
+            return false;
+        }
+
+        return true;
+    }
+
+    void restore()
+    {
+        if (!active_) {
+            return;
+        }
+
+        tcsetattr(STDIN_FILENO, TCSANOW, &original_termios_);
+        fcntl(STDIN_FILENO, F_SETFL, original_flags_);
+        active_ = false;
+    }
+
+    ~StdinModeGuard()
+    {
+        restore();
+    }
+
+private:
+    bool active_ = false;
+    int original_flags_ = 0;
+    termios original_termios_{};
+};
+
+static StdinModeGuard* active_stdin_mode_guard = nullptr;
+
+static void restore_stdin_and_exit(int signum)
+{
+    if (active_stdin_mode_guard) {
+        active_stdin_mode_guard->restore();
+    }
+    std::_Exit(128 + signum);
+}
+
+static bool poll_stdin_byte(uint8_t& byte)
+{
+    fd_set readfds;
+    FD_ZERO(&readfds);
+    FD_SET(STDIN_FILENO, &readfds);
+
+    timeval timeout{};
+    int ready = select(STDIN_FILENO + 1, &readfds, nullptr, nullptr, &timeout);
+    if (ready <= 0 || !FD_ISSET(STDIN_FILENO, &readfds)) {
+        return false;
+    }
+
+    unsigned char ch = 0;
+    ssize_t count = read(STDIN_FILENO, &ch, 1);
+    if (count == 1) {
+        byte = static_cast<uint8_t>(ch);
+        return true;
+    }
+
+    return false;
+}
+#endif
 
 // 静态变量用于记录最后一次写入特定寄存器的值
 static uint32_t last_gp = 0;  // x3
@@ -841,6 +944,8 @@ int main(int argc, char** argv)
             wave_requested = true;
         } else if (arg == "+trace") {
             detailed_commit_trace = true;
+        } else if (arg == "+uart_stdin" || arg == "+uart_interactive") {
+            uart_stdin = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
             std::string value = arg.substr(std::string("+max_cycles=").size());
             max_cycles = std::strtoull(value.c_str(), nullptr, 0);
@@ -875,7 +980,7 @@ int main(int argc, char** argv)
                   << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N] "
-                  << "[+uart_command=command]\n";
+                  << "[+uart_command=command] [+uart_stdin]\n";
         return 1;
     }
 
@@ -933,10 +1038,37 @@ int main(int argc, char** argv)
         uart_inject_stream.push_back('\n');
     }
 
+    std::deque<uint8_t> uart_rx_queue;
+    for (char ch : uart_inject_stream) {
+        uart_rx_queue.push_back(static_cast<uint8_t>(ch));
+    }
+
     if (!uart_inject_stream.empty()) {
         std::cout << "[UART-INJECT] command='" << uart_command
                   << "' bytes=" << uart_inject_stream.size() << "\n";
     }
+
+#ifndef _WIN32
+    StdinModeGuard stdin_mode;
+    if (uart_stdin) {
+        if (stdin_mode.enable()) {
+            active_stdin_mode_guard = &stdin_mode;
+            std::signal(SIGINT, restore_stdin_and_exit);
+            std::signal(SIGTERM, restore_stdin_and_exit);
+            std::cout << "[UART-STDIN] Interactive stdin bridge enabled. "
+                      << "Type into this WSL terminal; Ctrl+C stops the simulation.\n";
+        } else {
+            std::cerr << "[UART-STDIN] stdin is not an interactive terminal; "
+                      << "falling back to any +uart_command data only.\n";
+            uart_stdin = false;
+        }
+    }
+#else
+    if (uart_stdin) {
+        std::cerr << "[UART-STDIN] +uart_stdin is supported in WSL/Linux builds only.\n";
+        uart_stdin = false;
+    }
+#endif
 
     // ------------------------------------------------------------
     // 创建 RTL 顶层与 VCD 波形
@@ -1023,18 +1155,28 @@ int main(int argc, char** argv)
     // 时钟循环
     // ------------------------------------------------------------
     uint64_t ticks = 0;
-    size_t uart_inject_index = 0;
     bool uart_waiting_consume = false;
     bool uart_drive_pulse = false;
+    const bool unlimited_cycles = (max_cycles == 0);
 
-    while (!Verilated::gotFinish() && !dataset_finish_requested && ticks < max_cycles) {
+    while (!Verilated::gotFinish() && !dataset_finish_requested &&
+           (unlimited_cycles || ticks < max_cycles)) {
         current_cycle = ticks;
 
-        if (!uart_inject_stream.empty() &&
-            !uart_waiting_consume &&
-            uart_inject_index < uart_inject_stream.size()) {
+#ifndef _WIN32
+        if (uart_stdin) {
+            uint8_t stdin_byte = 0;
+            int drained = 0;
+            while (drained < 64 && poll_stdin_byte(stdin_byte)) {
+                uart_rx_queue.push_back(stdin_byte);
+                drained++;
+            }
+        }
+#endif
+
+        if (!uart_waiting_consume && !uart_rx_queue.empty()) {
             top->cpu_uart_rx_data =
-                static_cast<uint8_t>(uart_inject_stream[uart_inject_index]);
+                static_cast<uint8_t>(uart_rx_queue.front());
             top->cpu_uart_rx_valid = 1;
             uart_waiting_consume = true;
             uart_drive_pulse = true;
@@ -1056,7 +1198,9 @@ int main(int argc, char** argv)
         }
 
         if (uart_waiting_consume && top->cpu_uart_rx_consume) {
-            uart_inject_index++;
+            if (!uart_rx_queue.empty()) {
+                uart_rx_queue.pop_front();
+            }
             uart_waiting_consume = false;
         }
 
@@ -1072,7 +1216,7 @@ int main(int argc, char** argv)
         std::cout << "[SIM] Stopped because official dataset final idle loop was reached.\n";
     }
 
-    if (ticks >= max_cycles) {
+    if (!unlimited_cycles && ticks >= max_cycles) {
         std::cerr << "[SIM] Reached max_cycles without explicit PASS/FAIL.\n";
         if (dataset_mode) {
             print_history();

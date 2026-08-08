@@ -34,6 +34,7 @@ ARCH_FLAGS := $(ARCH_FLAGS_RV32IM)
 endif
 
 MYCPU_CPU_FREQ_HZ ?= 200000000
+MYCPU_SIM_DIFFTEST ?= 0
 RTTHREAD_COREMARK_ITERATIONS ?= 0
 RTTHREAD_COREMARK_AUTORUN ?= 0
 RTTHREAD_COREMARK_TICKS_PER_SECOND ?= $(MYCPU_CPU_FREQ_HZ)
@@ -109,6 +110,7 @@ COMMON_FLAGS := \
 	-Wextra \
 	-D__riscv_xlen=32 \
 	-DMYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
+	-DMYCPU_SIM_DIFFTEST=$(MYCPU_SIM_DIFFTEST) \
 	$(APP_DEFS) \
 	-I. \
 	-I$(RTTHREAD_ROOT)/include \
@@ -135,6 +137,7 @@ build: check_toolchain $(TARGET) $(IROM_HEX) $(DRAM_HEX) $(DUMP)
 	@if [ "$(RTTHREAD_APP)" = "coremark" ]; then \
 		echo "CoreMark iterations=$(RTTHREAD_COREMARK_ITERATIONS) autorun=$(RTTHREAD_COREMARK_AUTORUN) ticks_per_second=$(RTTHREAD_COREMARK_TICKS_PER_SECOND)"; \
 	fi
+	@echo "MyCPU sim difftest guard=$(MYCPU_SIM_DIFFTEST)"
 
 $(OUT_DIR)/.dir:
 	@mkdir -p $(OUT_DIR)
