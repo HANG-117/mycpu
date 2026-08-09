@@ -19,6 +19,19 @@ module branch_predictor #(
     output logic [PHT_AW-1:0] if_global_pht_idx_o,
     output logic [PHT_AW-1:0] if_chooser_idx_o,
 
+    // Combinational full-resolution prediction for the request currently
+    // presented on if_pc_i.  The registered l1_* outputs below are retained
+    // for the legacy resident IF/ID correction path; the synchronous BRAM
+    // frontend captures these signals together with its request metadata.
+    output logic        if_full_pred_taken_o,
+    output logic [31:0] if_full_pred_target_o,
+    output logic [1:0]  if_full_local_pht_state_o,
+    output logic [1:0]  if_full_global_pht_state_o,
+    output logic [1:0]  if_full_chooser_state_o,
+    output logic [PHT_AW-1:0] if_full_local_pht_idx_o,
+    output logic [PHT_AW-1:0] if_full_global_pht_idx_o,
+    output logic [PHT_AW-1:0] if_full_chooser_idx_o,
+
     // ================= registered L1 correction for prior IF =================
     output logic        l1_valid_o,
     output logic [31:0] l1_pc_o,
@@ -148,6 +161,15 @@ module branch_predictor #(
         choose_taken(if_local_state, if_global_state, if_chooser_state);
     wire if_l1_pred_taken =
         if_btb_hit && (btb_is_jump[if_btb_idx] || if_l1_dir_taken);
+
+    assign if_full_pred_taken_o       = if_l1_pred_taken;
+    assign if_full_pred_target_o      = if_btb_hit ? btb_target[if_btb_idx] : 32'h0;
+    assign if_full_local_pht_state_o  = if_local_state;
+    assign if_full_global_pht_state_o = if_global_state;
+    assign if_full_chooser_state_o    = if_chooser_state;
+    assign if_full_local_pht_idx_o    = if_local_idx;
+    assign if_full_global_pht_idx_o   = if_global_idx;
+    assign if_full_chooser_idx_o      = if_chooser_idx;
 
     // These are L0 placeholders.  The registered L1 result overrides them
     // while the instruction is in IF/ID.

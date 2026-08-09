@@ -4,6 +4,9 @@ module miniSoc(
 );
     logic [31:0] pc;
     logic [31:0] instr;
+    logic        instr_valid;
+    logic        if_req_valid;
+    logic [31:0] if_req_addr;
     logic [31:0] perip_addr;
     logic [31:0] perip_wdata;
     logic [31:0] perip_rdata;
@@ -27,6 +30,9 @@ module miniSoc(
         .cpu_rst     (safe_cpu_rst),
         .pc          (pc),
         .inst        (instr),
+        .inst_valid  (instr_valid),
+        .if_req_valid_o (if_req_valid),
+        .if_req_addr_o  (if_req_addr),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
@@ -81,9 +87,12 @@ module miniSoc(
 
     assign perip_rdata = clint_hit ? clint_rdata : 32'd0;
 
-    IROM IROM_inst (
-        .a   (pc[15:2]),
-        .spo (instr)
+    IROM_BRAM IROM_inst (
+        .clk   (cpu_clk),
+        .en    (if_req_valid),
+        .addr  (if_req_addr[15:2]),
+        .valid (instr_valid),
+        .data  (instr)
     );
 
 endmodule
