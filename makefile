@@ -166,7 +166,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
-        test_sim_config test_retire_protocol test_board_uart_probe test_twin_controller test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
+        test_sim_config test_retire_protocol test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_cdc_bridge test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -203,6 +203,18 @@ test_twin_controller:
 		--top-module tb_twin_controller --Mdir /tmp/mycpu_twin_controller_obj \
 		$(RTL_DIR)/soc/twin_controller.sv tests/tb_twin_controller.sv
 	/tmp/mycpu_twin_controller_obj/Vtb_twin_controller
+
+test_twin_uart_link:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_twin_uart_link --Mdir /tmp/mycpu_twin_uart_link_obj \
+		$(RTL_DIR)/soc/uart.sv $(RTL_DIR)/soc/twin_controller.sv tests/tb_twin_uart_link.sv
+	/tmp/mycpu_twin_uart_link_obj/Vtb_twin_uart_link
+
+test_uart_cdc_bridge:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_uart_cdc_bridge --Mdir /tmp/mycpu_uart_cdc_bridge_obj \
+		$(RTL_DIR)/soc/uart.sv $(RTL_DIR)/soc/uart_cdc_bridge.sv tests/tb_uart_cdc_bridge.sv
+	/tmp/mycpu_uart_cdc_bridge_obj/Vtb_uart_cdc_bridge
 
 test_rob:
 	@test -f tests/tb_rob.sv || (echo "tb_rob.sv not present on this branch; skipping test_rob" && exit 0)
