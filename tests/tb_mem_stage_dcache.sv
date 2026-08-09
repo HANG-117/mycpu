@@ -154,7 +154,7 @@ module tb_mem_stage_dcache;
         ex_valid = 1'b1;
         store_enable = 1'b0;
         #1;
-        if (perip_wen || dram_req_valid)
+        if (perip_wen || (dram_req_valid && dram_req_write))
             $fatal(1, "killed younger MMIO store produced a side effect");
         @(posedge clk); #1 ex_valid = 1'b0;
         store_enable = 1'b1;

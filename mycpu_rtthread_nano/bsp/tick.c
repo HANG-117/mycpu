@@ -3,6 +3,10 @@
 
 #include "board.h"
 
+#ifndef MYCPU_SIM_DIFFTEST
+#define MYCPU_SIM_DIFFTEST 0
+#endif
+
 #define MIE_MSIE           (1u << 3)
 #define MIE_MTIE           (1u << 7)
 #define MCAUSE_INTERRUPT   0x80000000u
@@ -42,6 +46,12 @@ int rt_hw_tick_init(void)
     __asm__ volatile ("csrc mie, %0" :: "r"(mie_mask) : "memory");
     MYCPU_REG32(MYCPU_CLINT_MSIP) = 0;
 
+#if MYCPU_SIM_DIFFTEST
+    /* Spike and RTL do not observe asynchronous timer edges on the same commit. */
+    tick_cycles = 0;
+    return 0;
+#else
+
     tick_cycles = (rt_uint64_t)MYCPU_CPU_FREQ_HZ / RT_TICK_PER_SECOND;
     if (tick_cycles == 0)
         tick_cycles = 1;
@@ -50,6 +60,7 @@ int rt_hw_tick_init(void)
     enable_machine_timer_irq();
 
     return 0;
+#endif
 }
 
 void rt_hw_tick_isr(void)

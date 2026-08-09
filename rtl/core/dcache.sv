@@ -39,7 +39,13 @@ module dcache (
     output logic        stat_load_miss_o,
     output logic        stat_store_hit_o,
     output logic        stat_store_miss_o,
-    output logic        stat_refill_wait_o
+    output logic        stat_refill_wait_o,
+
+    output logic [3:0]  diag_c_valid_o,
+    output logic [31:0] diag_c0_o,
+    output logic [31:0] diag_c1_o,
+    output logic [31:0] diag_c2_o,
+    output logic [31:0] diag_c3_o
 );
     localparam logic [31:0] DRAM_BASE = 32'h8010_0000;
 
@@ -490,6 +496,38 @@ module dcache (
                     default: state_q <= S_IDLE;
                 endcase
             end
+        end
+    end
+
+    // Capture the first refill of the initial .data cache line.  Indexing by
+    // response_count_q shows exactly which cache word receives each response.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            diag_c_valid_o <= 4'd0;
+            diag_c0_o      <= 32'd0;
+            diag_c1_o      <= 32'd0;
+            diag_c2_o      <= 32'd0;
+            diag_c3_o      <= 32'd0;
+        end else if ((state_q == S_REFILL) && mem_rsp_valid_i &&
+                     (miss_addr_q[31:4] == 28'h8010_000)) begin
+            case (response_count_q[1:0])
+                2'd0: if (!diag_c_valid_o[0]) begin
+                    diag_c0_o <= mem_rsp_rdata_i;
+                    diag_c_valid_o[0] <= 1'b1;
+                end
+                2'd1: if (!diag_c_valid_o[1]) begin
+                    diag_c1_o <= mem_rsp_rdata_i;
+                    diag_c_valid_o[1] <= 1'b1;
+                end
+                2'd2: if (!diag_c_valid_o[2]) begin
+                    diag_c2_o <= mem_rsp_rdata_i;
+                    diag_c_valid_o[2] <= 1'b1;
+                end
+                2'd3: if (!diag_c_valid_o[3]) begin
+                    diag_c3_o <= mem_rsp_rdata_i;
+                    diag_c_valid_o[3] <= 1'b1;
+                end
+            endcase
         end
     end
 

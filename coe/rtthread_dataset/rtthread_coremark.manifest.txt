@@ -1,0 +1,13 @@
+image=rtthread_coremark_msh
+elf=coe/rtthread_dataset/rtthread_coremark.elf
+irom_hex=coe/rtthread_dataset/rtthread_coremark.irom.hex
+dram_hex=coe/rtthread_dataset/rtthread_coremark.dram.hex
+irom_coe=coe/rtthread_dataset/rtthread_coremark.irom.coe
+dram_coe=coe/rtthread_dataset/rtthread_coremark.dram.coe
+irom_words=7966/16384
+dram_words=24/65536
+cpu_freq_hz=150000000
+coremark_iterations=0
+coremark_autorun=0
+shell_command=coremark
+reset_pc=0x80000000

@@ -50,6 +50,80 @@ static bool vcd_enabled = false;
 // programs otherwise generate logs large enough to obscure their result.
 static bool detailed_commit_trace = false;
 
+// Interactive RT-Thread console.  Input is requested only after the MSH
+// prompt is observed, then delivered through the existing byte-level UART
+// handshake exposed by student_top.
+static bool uart_console_enabled = false;
+static bool uart_console_input_closed = false;
+static std::string uart_console_command;
+static bool uart_rx_pulse_high = false;
+static bool uart_rx_inflight = false;
+static bool uart_prompt_pending = false;
+static std::deque<uint8_t> uart_rx_queue;
+static std::string uart_tx_tail;
+
+static void uart_console_drive(Vstudent_top* top)
+{
+    top->cpu_uart_rx_valid = 0;
+
+    if (!uart_console_enabled) return;
+
+    if (uart_rx_pulse_high) {
+        uart_rx_pulse_high = false;
+        return;
+    }
+
+    if (!uart_rx_inflight && !uart_rx_queue.empty()) {
+        top->cpu_uart_rx_data = uart_rx_queue.front();
+        uart_rx_queue.pop_front();
+        top->cpu_uart_rx_valid = 1;
+        uart_rx_pulse_high = true;
+        uart_rx_inflight = true;
+    }
+}
+
+static void uart_console_observe(Vstudent_top* top)
+{
+    static const std::string prompt = "msh >";
+
+    if (!uart_console_enabled) return;
+
+    if (top->cpu_uart_rx_consume) {
+        uart_rx_inflight = false;
+    }
+
+    if (top->cpu_uart_tx_valid) {
+        uart_tx_tail.push_back(static_cast<char>(top->cpu_uart_tx_data));
+        if (uart_tx_tail.size() > prompt.size()) {
+            uart_tx_tail.erase(0, uart_tx_tail.size() - prompt.size());
+        }
+        if (uart_tx_tail == prompt) {
+            uart_prompt_pending = true;
+        }
+    }
+
+    if (uart_prompt_pending && !uart_rx_inflight && uart_rx_queue.empty()) {
+        std::string line;
+
+        if (!uart_console_command.empty()) {
+            line = uart_console_command;
+            uart_console_command.clear();
+            std::cout << line << std::endl;
+        } else if (!std::getline(std::cin, line)) {
+            std::cerr << "[UART] No interactive stdin. Run from a WSL terminal or "
+                      << "use +uart_command=coremark.\n";
+            uart_console_input_closed = true;
+            return;
+        }
+
+        for (char ch : line) {
+            uart_rx_queue.push_back(static_cast<uint8_t>(ch));
+        }
+        uart_rx_queue.push_back(static_cast<uint8_t>('\r'));
+        uart_prompt_pending = false;
+    }
+}
+
 // +dataset_flat_mmio 在这里仅用于日志/报告记录。
 // 桥接 RTL 模块会检查同名 plusarg 来决定是否启用影子 MMIO。
 static bool dataset_flat_mmio = false;
@@ -840,6 +914,11 @@ int main(int argc, char** argv)
             wave_requested = true;
         } else if (arg == "+trace") {
             detailed_commit_trace = true;
+        } else if (arg == "+uart_console") {
+            uart_console_enabled = true;
+        } else if (arg.rfind("+uart_command=", 0) == 0) {
+            uart_console_command = arg.substr(std::string("+uart_command=").size());
+            uart_console_enabled = true;
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
             std::string value = arg.substr(std::string("+max_cycles=").size());
             max_cycles = std::strtoull(value.c_str(), nullptr, 0);
@@ -870,7 +949,7 @@ int main(int argc, char** argv)
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
                   << "[+no_difftest] [+ecall_exit] [+ignore_x31_fail] [+difftest_context=N] "
                   << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
-                  << "[+vcd|+wave] [+no_wave] [+trace] "
+                  << "[+vcd|+wave] [+no_wave] [+trace] [+uart_console] [+uart_command=CMD] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;
     }
@@ -920,6 +999,13 @@ int main(int argc, char** argv)
 
     if (detailed_commit_trace) {
         std::cout << "[TRACE] Detailed per-commit PC/instruction trace enabled (+trace)\n";
+    }
+    if (uart_console_enabled) {
+        std::cout << "[UART] Interactive console enabled; waiting for the MSH prompt.\n";
+        if (!uart_console_command.empty()) {
+            std::cout << "[UART] Command will be injected after the prompt: "
+                      << uart_console_command << "\n";
+        }
     }
 
     // ------------------------------------------------------------
@@ -1008,8 +1094,13 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------
     uint64_t ticks = 0;
 
-    while (!Verilated::gotFinish() && !dataset_finish_requested && ticks < max_cycles) {
+    while (!Verilated::gotFinish() &&
+           !dataset_finish_requested &&
+           !uart_console_input_closed &&
+           ticks < max_cycles) {
         current_cycle = ticks;
+
+        uart_console_drive(top);
 
         top->w_cpu_clk = 0;
         top->w_clk_50Mhz = 0;
@@ -1019,6 +1110,7 @@ int main(int argc, char** argv)
         top->w_cpu_clk = 1;
         top->w_clk_50Mhz = 1;
         top->eval();
+        uart_console_observe(top);
         if (tfp) tfp->dump(ticks * 10 + 5);
 
         ticks++;
@@ -1031,6 +1123,10 @@ int main(int argc, char** argv)
 
     if (dataset_finish_requested) {
         std::cout << "[SIM] Stopped because official dataset final idle loop was reached.\n";
+    }
+
+    if (uart_console_input_closed) {
+        std::cout << "[UART] Standard input closed; stopping interactive simulation.\n";
     }
 
     if (ticks >= max_cycles) {

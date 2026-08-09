@@ -27,7 +27,9 @@ module student_top#(
     output                                      cpu_uart_rx_consume,
     output                                      cpu_uart_tx_valid,
     output [7:0]                                cpu_uart_tx_data,
-    input                                       cpu_uart_tx_busy
+    input                                       cpu_uart_tx_busy,
+
+    output [7:0]                                board_diag_status
 );
 
     // ============================================================
@@ -51,6 +53,7 @@ module student_top#(
     logic        irq_timer;
     logic        irq_ext;
     logic [31:0] bridge_virtual_led;
+    logic [7:0]  board_diag_status_q;
     (* ASYNC_REG = "TRUE" *) logic [63:0] virtual_sw_cpu_d1;
     (* ASYNC_REG = "TRUE" *) logic [63:0] virtual_sw_cpu_d2;
     (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d1;
@@ -100,6 +103,37 @@ module student_top#(
             virtual_key_cpu_d2 <= virtual_key_cpu_d1;
         end
     end
+
+    always_ff @(posedge w_cpu_clk) begin
+        if (safe_cpu_rst) begin
+            board_diag_status_q <= 8'd0;
+        end else begin
+            board_diag_status_q[0] <= 1'b1;
+            if (pc_curr != 32'h8000_0000) begin
+                board_diag_status_q[1] <= 1'b1;
+            end
+            if (dram_req_valid) begin
+                board_diag_status_q[2] <= 1'b1;
+            end
+            if (dram_req_valid && dram_req_ready) begin
+                board_diag_status_q[3] <= 1'b1;
+            end
+            if (dram_rsp_valid) begin
+                board_diag_status_q[4] <= 1'b1;
+            end
+            if (perip_wen) begin
+                board_diag_status_q[5] <= 1'b1;
+            end
+            if (perip_wen && perip_addr[31:12] == 20'h80200) begin
+                board_diag_status_q[6] <= 1'b1;
+            end
+            if (cpu_uart_tx_valid) begin
+                board_diag_status_q[7] <= 1'b1;
+            end
+        end
+    end
+
+    assign board_diag_status = board_diag_status_q;
 
     // ============================================================
     // 模块例化

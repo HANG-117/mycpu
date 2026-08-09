@@ -24,13 +24,15 @@
 #   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
 #   make clean_dataset                清理官方数据集生成物和 reports
 #
-#   make rtthread_nano_build          交叉编译 RT-Thread Nano BSP，生成 ELF/IROM HEX/DRAM HEX
-#   make rtthread_nano_run            在 Verilator RTL 中加载 RT-Thread 镜像并执行 smoke
-#   make rtthread_nano_clean          清理 RT-Thread Nano BSP build 目录
-#   make rtthread_coremark_build      构建 RT-Thread + MSH + CoreMark 板上镜像，默认等待串口输入 coremark
-#   make rtthread_coremark_run        构建自动运行版并在 Verilator 中执行 CoreMark smoke
-#   make rtthread_coremark_coe        生成 RT-Thread CoreMark 的 IROM/DRAM COE 与 manifest
-#   make rtthread_coremark_clean      清理 RT-Thread BSP build 目录
+#   make rtthread_nano_build          编译 mycpu_rtthread_nano 的 smoke 镜像
+#   make rtthread_nano_run            在 Verilator 中运行 RT-Thread smoke 镜像
+#   make rtthread_coremark_build      编译 RT-Thread + MSH + CoreMark 镜像（不自动跑）
+#   make rtthread_coremark_coe        一键生成板上 CoreMark COE 到 coe/rtthread_dataset
+#   make rtthread_coremark_run        启动 RT-Thread 仿真，在 MSH 中手动输入 coremark
+#   make rtthread_coremark_clean      清理 mycpu_rtthread_nano/build
+#   make rtos_import                  编译并导入 RT-Thread smoke 数据集
+#   make rtos_core_diff               使用 MYCPU_SIM_DIFFTEST=1 做 Spike 差分
+#   make rtos_board_trace             使用真实 timer/MMIO 做板级 RTL trace
 #   RTTHREAD_MAX_CYCLES=<N>           设置 RT-Thread smoke 最大仿真周期
 #   RTTHREAD_COREMARK_ITERATIONS=<N>  设置 CoreMark 迭代次数，0 表示官方自动标定
 #   RTTHREAD_REPORT_DIR=<path>        设置 RT-Thread 日志和 summary 输出目录
@@ -94,23 +96,22 @@ RTOS_PROGRESS_INTERVAL ?= 10000000
 RTOS_REPORT_DIR ?= regression/reports/rtos
 RTOS_REPORT_KEEP ?= 3
 
-RTTHREAD_BSP_DIR      = rtthread-nano-3.1.5/rt-thread/bsp/mycpu
+RTTHREAD_BSP_DIR      = mycpu_rtthread_nano
 RTTHREAD_ELF          = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.elf
 RTTHREAD_IROM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.irom.hex
 RTTHREAD_DRAM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.dram.hex
-MYCPU_CPU_FREQ_HZ ?= 300000000
-RTTHREAD_UART_BAUD ?= 9600
+MYCPU_CPU_FREQ_HZ ?= 150000000
+MYCPU_SIM_DIFFTEST ?= 0
 RTTHREAD_MAX_CYCLES ?= 12000000
 RTTHREAD_REPORT_DIR ?= regression/reports/rtthread
 RTTHREAD_COREMARK_ELF      = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.elf
 RTTHREAD_COREMARK_IROM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.irom.hex
 RTTHREAD_COREMARK_DRAM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.dram.hex
 RTTHREAD_COREMARK_ITERATIONS ?= 0
+RTTHREAD_COREMARK_MAX_CYCLES ?= 5000000000
+RTTHREAD_COREMARK_COMMAND ?=
 RTTHREAD_OPT_FLAGS ?= -O2
-RTTHREAD_COREMARK_RUN_ITERATIONS ?= $(if $(filter 0,$(RTTHREAD_COREMARK_ITERATIONS)),10,$(RTTHREAD_COREMARK_ITERATIONS))
-RTTHREAD_COREMARK_MAX_CYCLES ?= 80000000
-RTTHREAD_COREMARK_REPORT_DIR ?= regression/reports/rtthread_coremark
-RTTHREAD_COREMARK_IMAGE_DIR ?= $(RTTHREAD_BSP_DIR)/build/fpga
+RTTHREAD_COREMARK_IMAGE_DIR = coe/rtthread_dataset
 RTTHREAD_COREMARK_IROM_COE = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.coe
 RTTHREAD_COREMARK_DRAM_COE = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.coe
 RTTHREAD_COREMARK_MANIFEST = $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.manifest.txt
@@ -164,7 +165,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
         rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_coe rtthread_coremark_clean \
+        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
         test_sim_config test_retire_protocol test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
@@ -274,7 +275,8 @@ test_dcache:
 	/tmp/mycpu_dcache_obj/Vtb_dcache
 	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
 		--top-module tb_mem_stage_dcache --Mdir /tmp/mycpu_mem_dcache_obj \
-		$(RTL_DIR)/package/cpu_ex_pkg.sv $(RTL_DIR)/package/cpu_mem_pkg.sv \
+		$(RTL_DIR)/package/cpu_csr_pkg.sv $(RTL_DIR)/package/cpu_ex_pkg.sv \
+		$(RTL_DIR)/package/cpu_mem_pkg.sv \
 		$(RTL_DIR)/core/dcache.sv $(RTL_DIR)/core/mem_stage.sv \
 		$(RTL_DIR)/ram/BRAM.sv $(RTL_DIR)/soc/dram_backend.sv \
 		tests/tb_mem_stage_dcache.sv
@@ -306,7 +308,11 @@ run: build $(SIM_EXEC)
 	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
 
 rtthread_nano_build:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) build
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke \
+		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
+		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
+		MYCPU_SIM_DIFFTEST=$(MYCPU_SIM_DIFFTEST) \
+		build
 
 rtthread_nano_run: sim rtthread_nano_build
 	@mkdir -p $(RTTHREAD_REPORT_DIR)
@@ -359,103 +365,42 @@ rtthread_nano_clean:
 rtthread_coremark_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		RTTHREAD_COREMARK_AUTORUN=0 \
 		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
-		RTTHREAD_UART_BAUD=$(RTTHREAD_UART_BAUD) \
+		MYCPU_SIM_DIFFTEST=0 \
 		build
 
-rtthread_coremark_run: sim
+rtthread_coremark_coe:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		RTTHREAD_COREMARK_AUTORUN=1 \
-		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_RUN_ITERATIONS) \
+		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
-		RTTHREAD_UART_BAUD=$(RTTHREAD_UART_BAUD) \
-		build
-	@mkdir -p $(RTTHREAD_COREMARK_REPORT_DIR)
+		MYCPU_SIM_DIFFTEST=0 \
+		coremark_coe
+	@echo "Use the WSL command above to build. After programming the FPGA,"
+	@echo "open a serial terminal with the baud rate selected by your top module and type: coremark"
+
+rtthread_coremark_run: sim rtthread_coremark_coe
 	@echo "-------------------------------------------------------"
-	@echo "=> [RT-Thread CoreMark] Running autorun smoke image..."
+	@echo "=> [RT-Thread CoreMark] Interactive MSH simulation"
+	@echo "=> When 'msh >' appears, type: coremark"
+	@echo "=> Use Ctrl-C to stop the simulation."
 	@echo "-------------------------------------------------------"
-	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_$${TS}.log"; \
-	REPORT="$(RTTHREAD_COREMARK_REPORT_DIR)/rtthread_coremark_$${TS}.summary.txt"; \
-	set -o pipefail; \
 	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \
 		+hex_file=$(RTTHREAD_COREMARK_IROM_HEX) \
 		+dram_file=$(RTTHREAD_COREMARK_DRAM_HEX) \
 		+no_difftest \
+		+uart_console \
+		$(if $(strip $(RTTHREAD_COREMARK_COMMAND)),'+uart_command=$(RTTHREAD_COREMARK_COMMAND)',) \
+		+rtthread_coremark_exit \
 		+quiet_commit \
 		+quiet_uart_mmio \
-		+ignore_x31_fail \
-		+rtthread_coremark_exit \
 		+no_wave \
-		+max_cycles=$(RTTHREAD_COREMARK_MAX_CYCLES) 2>&1 | tee "$$LOG"; \
-	RUN_RESULT=$$?; \
-	START_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xc0de0000" "$$LOG" || true); \
-	PASS_MARK=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xc0de0001" "$$LOG" || true); \
-	BAD_MARKS=$$(grep -c "BRIDGE-WR-LED-REAL.*wdata=0xbad0" "$$LOG" || true); \
-	VALID_TEXT=$$(grep -c "Correct operation validated" "$$LOG" || true); \
-	CRC_VALID=$$(grep -c "\[mycpu-coremark\].*crc_valid=1" "$$LOG" || true); \
-	CRC_ERROR=$$(grep -c "\[mycpu-coremark\].*crc_error=1" "$$LOG" || true); \
-	if [ "$$VALID_TEXT" -ge 1 ] || [ "$$PASS_MARK" -ge 1 ]; then VALID_OK=1; else VALID_OK=0; fi; \
-	if [ "$$CRC_VALID" -ge 1 ] && [ "$$CRC_ERROR" -eq 0 ]; then CRC_OK=1; else CRC_OK=0; fi; \
-	TRAP_FLUSH=$$(grep -Eo "trap_flush=[0-9]+" "$$LOG" | tail -1 | cut -d= -f2); \
-	TRAP_FLUSH=$${TRAP_FLUSH:-0}; \
-	{ \
-		echo "RT-Thread CoreMark summary"; \
-		echo "Log          : $$LOG"; \
-		echo "Exit code    : $$RUN_RESULT"; \
-		echo "Iterations   : $(RTTHREAD_COREMARK_RUN_ITERATIONS)"; \
-		echo "Start marker : $$START_MARK"; \
-		echo "Pass marker  : $$PASS_MARK"; \
-		echo "Bad markers  : $$BAD_MARKS"; \
-		echo "Validation   : $$VALID_TEXT"; \
-		echo "Validation OK: $$VALID_OK"; \
-		echo "CRC Valid    : $$CRC_VALID"; \
-		echo "CRC Error    : $$CRC_ERROR"; \
-		echo "CRC OK       : $$CRC_OK"; \
-		echo "Timer traps  : $$TRAP_FLUSH"; \
-		if [ "$$RUN_RESULT" -eq 0 ] && [ "$$START_MARK" -ge 1 ] && [ "$$PASS_MARK" -ge 1 ] && [ "$$BAD_MARKS" -eq 0 ] && [ "$$VALID_OK" -eq 1 ] && [ "$$CRC_OK" -eq 1 ] && [ "$$TRAP_FLUSH" -gt 0 ]; then \
-			echo "RESULT       : PASSED"; \
-		else \
-			echo "RESULT       : FAILED"; \
-		fi; \
-	} > "$$REPORT"; \
-	echo "-------------------------------------------------------"; \
-	echo "=> RT-Thread CoreMark report: $$REPORT"; \
-	echo "-------------------------------------------------------"; \
-	if grep -q "RESULT       : PASSED" "$$REPORT"; then exit 0; else exit 1; fi
+		+max_cycles=$(RTTHREAD_COREMARK_MAX_CYCLES)
 
-rtthread_coremark_coe: rtthread_coremark_build
-	@mkdir -p $(RTTHREAD_COREMARK_IMAGE_DIR)
-	@cp $(RTTHREAD_COREMARK_IROM_HEX) $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.hex
-	@cp $(RTTHREAD_COREMARK_DRAM_HEX) $(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.hex
-	python3 tools/hex_to_coe.py $(RTTHREAD_COREMARK_IROM_HEX) $(RTTHREAD_COREMARK_IROM_COE) --depth 16384
-	python3 tools/hex_to_coe.py $(RTTHREAD_COREMARK_DRAM_HEX) $(RTTHREAD_COREMARK_DRAM_COE) --depth 65536
-	@IROM_WORDS=$$(grep -cv '^[[:space:]]*$$' $(RTTHREAD_COREMARK_IROM_HEX)); \
-	DRAM_WORDS=$$(grep -cv '^[[:space:]]*$$' $(RTTHREAD_COREMARK_DRAM_HEX)); \
-	{ \
-		echo "image=rtthread_coremark"; \
-		echo "elf=$(RTTHREAD_COREMARK_ELF)"; \
-		echo "irom_hex=$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.irom.hex"; \
-		echo "dram_hex=$(RTTHREAD_COREMARK_IMAGE_DIR)/rtthread_coremark.dram.hex"; \
-		echo "irom_coe=$(RTTHREAD_COREMARK_IROM_COE)"; \
-		echo "dram_coe=$(RTTHREAD_COREMARK_DRAM_COE)"; \
-		echo "cpu_freq_hz=$(MYCPU_CPU_FREQ_HZ)"; \
-		echo "uart_baud=$(RTTHREAD_UART_BAUD)"; \
-		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
-		echo "compiler_optimization=$(RTTHREAD_OPT_FLAGS)"; \
-		echo "coremark_autorun=0"; \
-		echo "irom_words=$$IROM_WORDS/16384"; \
-		echo "dram_words=$$DRAM_WORDS/65536"; \
-		echo "fpga_top_mode=direct_cpu_uart"; \
-		echo "reset_pc=0x80000000"; \
-	} > $(RTTHREAD_COREMARK_MANIFEST)
-	@cat $(RTTHREAD_COREMARK_MANIFEST)
+rtthread_coremark_shell_run: rtthread_coremark_run
 
-rtthread_coremark_clean:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) clean
+rtthread_coremark_clean: rtthread_nano_clean
 
 run_all:
 	@python3 regression/scripts/run_regression.py --profile run_all
@@ -721,19 +666,11 @@ run_v2_board_trace: run_dataset
 
 clean_v2: clean_dataset
 
-# ==============================================================================
-# RT-Thread Nano（带操作系统）Spike 差分 / 板级 MMIO 测试
-#   make rtos_import       导入 mycpu_rtthread_nano 构建产物到 coe/rtthread_dataset
-#   make rtos_core_diff    对 RT-Thread OS 镜像做指令级差分（含 flat-shadow IROM）
-#   make rtos_board_trace  RT-Thread OS 真实板级 MMIO trace（仅 RTL，无 Spike）
-#   make rtos_clean        清理导入的数据集和 reports
-# 注意：RT-Thread 含定时器/软件中断，逐指令 Spike 差分在中断边界存在时序差异，
-#       判定以板级 MMIO trace（banner / LED / SEG / timer tick）为准。
-# ==============================================================================
-rtos_import:
+rtos_import: rtthread_nano_build
 	@echo "=> [RT-OS] Importing RT-Thread Nano images into $(RTOS_DATA_DIR) ..."
 	python3 $(RTOS_IMPORT_SCRIPT)
 
+rtos_core_diff: MYCPU_SIM_DIFFTEST=1
 rtos_core_diff: sim rtos_import
 	@mkdir -p $(RTOS_REPORT_DIR)
 	@python3 tools/prune_rtos_reports.py $(RTOS_REPORT_DIR) --keep $(RTOS_REPORT_KEEP) 2>/dev/null || true
@@ -787,6 +724,7 @@ rtos_core_diff: sim rtos_import
 	echo "=> RT-OS core diff finished. Report: $$REPORT"; \
 	exit 0
 
+rtos_board_trace: MYCPU_SIM_DIFFTEST=0
 rtos_board_trace: sim rtos_import
 	@mkdir -p $(RTOS_REPORT_DIR)
 	@python3 tools/prune_rtos_reports.py $(RTOS_REPORT_DIR) --keep $(RTOS_REPORT_KEEP) 2>/dev/null || true

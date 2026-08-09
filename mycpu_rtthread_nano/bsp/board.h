@@ -7,7 +7,9 @@
 #define MYCPU_REG32(addr)  (*(volatile rt_uint32_t *)(addr))
 
 // 2. CPU 主频
-#define MYCPU_CPU_FREQ_HZ         200000000UL     // 200 MHz
+#ifndef MYCPU_CPU_FREQ_HZ
+#define MYCPU_CPU_FREQ_HZ         150000000UL
+#endif
 
 // 3. 板级外设 MMIO 地址 (与 perip_bridge.sv 对齐)
 #define MYCPU_MMIO_SW0            0x80200000UL
@@ -20,6 +22,22 @@
 #define MYCPU_MMIO_UART_TXDATA    0x80200060UL
 #define MYCPU_MMIO_UART_RXDATA    0x80200064UL
 #define MYCPU_MMIO_UART_STATUS    0x80200068UL
+
+#define MYCPU_MMIO_DIAG_VALID     0x80200070UL
+#define MYCPU_MMIO_DIAG_W0        0x80200074UL
+#define MYCPU_MMIO_DIAG_W1        0x80200078UL
+#define MYCPU_MMIO_DIAG_W2        0x8020007CUL
+#define MYCPU_MMIO_DIAG_W3        0x80200080UL
+#define MYCPU_MMIO_DIAG_B0        0x80200084UL
+#define MYCPU_MMIO_DIAG_B1        0x80200088UL
+#define MYCPU_MMIO_DIAG_B2        0x8020008CUL
+#define MYCPU_MMIO_DIAG_B3        0x80200090UL
+#define MYCPU_MMIO_DIAG_C0        0x80200094UL
+#define MYCPU_MMIO_DIAG_C1        0x80200098UL
+#define MYCPU_MMIO_DIAG_C2        0x8020009CUL
+#define MYCPU_MMIO_DIAG_C3        0x802000A0UL
+#define MYCPU_MMIO_DIAG_R0        0x802000A4UL
+#define MYCPU_MMIO_DIAG_R4        0x802000A8UL
 
 // 4. CLINT 定时器地址 (与 rtl/soc/clint_timer.sv 默认参数对齐)
 #define MYCPU_CLINT_MSIP          0x02000000UL

@@ -59,6 +59,7 @@ module perip_bridge(
     localparam UART_TXDATA_ADDR = 32'h8020_0060;
     localparam UART_RXDATA_ADDR = 32'h8020_0064;
     localparam UART_STATUS_ADDR = 32'h8020_0068;
+    localparam DIAG_VALID_ADDR  = 32'h8020_0070;
 
     // 数据集核心差分模式使用的平坦 MMIO 影子范围。
     localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
@@ -78,6 +79,15 @@ module perip_bridge(
     logic        uart_rx_valid_q;
     logic        uart_rx_valid_d;
     logic [7:0]  uart_rx_data_q;
+    logic [7:0]  dram_diag_valid;
+    logic [31:0] dram_diag_w0;
+    logic [31:0] dram_diag_w1;
+    logic [31:0] dram_diag_w2;
+    logic [31:0] dram_diag_w3;
+    logic [31:0] dram_diag_b0;
+    logic [31:0] dram_diag_b1;
+    logic [31:0] dram_diag_b2;
+    logic [31:0] dram_diag_b3;
 
     assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
                       (perip_addr <  IROM_ADDR_END);
@@ -213,6 +223,15 @@ module perip_bridge(
             LED_ADDR:  mmio_rdata = LED;
             UART_RXDATA_ADDR: mmio_rdata = {24'd0, uart_rx_data_q};
             UART_STATUS_ADDR: mmio_rdata = {29'd0, !uart_tx_busy_i, uart_tx_busy_i, uart_rx_valid_q};
+            DIAG_VALID_ADDR:  mmio_rdata = {24'd0, dram_diag_valid};
+            32'h8020_0074:    mmio_rdata = dram_diag_w0;
+            32'h8020_0078:    mmio_rdata = dram_diag_w1;
+            32'h8020_007c:    mmio_rdata = dram_diag_w2;
+            32'h8020_0080:    mmio_rdata = dram_diag_w3;
+            32'h8020_0084:    mmio_rdata = dram_diag_b0;
+            32'h8020_0088:    mmio_rdata = dram_diag_b1;
+            32'h8020_008c:    mmio_rdata = dram_diag_b2;
+            32'h8020_0090:    mmio_rdata = dram_diag_b3;
             default:   mmio_rdata = 32'h0;
         endcase
     end
@@ -243,7 +262,16 @@ module perip_bridge(
         .req_be_i     (dram_req_be),
         .req_ready_o  (dram_req_ready),
         .rsp_valid_o  (dram_rsp_valid),
-        .rsp_rdata_o  (dram_rsp_rdata)
+        .rsp_rdata_o  (dram_rsp_rdata),
+        .diag_valid_o (dram_diag_valid),
+        .diag_w0_o    (dram_diag_w0),
+        .diag_w1_o    (dram_diag_w1),
+        .diag_w2_o    (dram_diag_w2),
+        .diag_w3_o    (dram_diag_w3),
+        .diag_b0_o    (dram_diag_b0),
+        .diag_b1_o    (dram_diag_b1),
+        .diag_b2_o    (dram_diag_b2),
+        .diag_b3_o    (dram_diag_b3)
     );
 
 

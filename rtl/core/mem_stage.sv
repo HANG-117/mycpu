@@ -70,6 +70,16 @@ module mem_stage (
     logic [31:0] load_raw_word;
     logic [31:0] load_result;
     logic [31:0] wb_value;
+    logic [31:0] uncached_rdata;
+    logic [3:0]  diag_c_valid;
+    logic [31:0] diag_c0;
+    logic [31:0] diag_c1;
+    logic [31:0] diag_c2;
+    logic [31:0] diag_c3;
+    logic        diag_r0_valid;
+    logic        diag_r4_valid;
+    logic [31:0] diag_r0;
+    logic [31:0] diag_r4;
 
     wire [1:0] addr_offset = data_i.addr_offset;
 
@@ -153,10 +163,27 @@ module mem_stage (
     // Cache/MMIO data is selected and formatted before MEM/WB.  DCache holds
     // its response stable until the stage advances, so this adds no new
     // architectural pipeline stage.
+    always_comb begin
+        uncached_rdata = perip_rdata_i;
+        case (perip_addr_o)
+            32'h8020_0070: uncached_rdata = perip_rdata_i |
+                                             {18'd0, diag_r4_valid,
+                                              diag_r0_valid, diag_c_valid, 8'd0};
+            32'h8020_0094: uncached_rdata = diag_c0;
+            32'h8020_0098: uncached_rdata = diag_c1;
+            32'h8020_009c: uncached_rdata = diag_c2;
+            32'h8020_00a0: uncached_rdata = diag_c3;
+            32'h8020_00a4: uncached_rdata = diag_r0;
+            32'h8020_00a8: uncached_rdata = diag_r4;
+            default: begin
+            end
+        endcase
+    end
+
     assign load_raw_word = dram_hit
                          ? (early_load_hit ? data_i.load_rdata_early
-                                           : dcache_rsp_rdata)
-                         : perip_rdata_i;
+                                            : dcache_rsp_rdata)
+                         : uncached_rdata;
     assign load_rdata_forward_o = early_load_hit ? data_i.load_rdata_early
                                                   : dcache_rsp_rdata;
     assign load_result = format_load(load_raw_word,
@@ -263,8 +290,33 @@ module mem_stage (
         .stat_load_miss_o   (dcache_load_miss_o),
         .stat_store_hit_o   (dcache_store_hit_o),
         .stat_store_miss_o  (dcache_store_miss_o),
-        .stat_refill_wait_o (dcache_refill_wait_o)
+        .stat_refill_wait_o (dcache_refill_wait_o),
+        .diag_c_valid_o     (diag_c_valid),
+        .diag_c0_o          (diag_c0),
+        .diag_c1_o          (diag_c1),
+        .diag_c2_o          (diag_c2),
+        .diag_c3_o          (diag_c3)
     );
+
+    // These are the formatted values that actually advance into MEM/WB.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            diag_r0_valid <= 1'b0;
+            diag_r4_valid <= 1'b0;
+            diag_r0       <= 32'd0;
+            diag_r4       <= 32'd0;
+        end else if (mem_result_fire && ctrl_i.load && dram_hit &&
+                     !ctrl_i.exc_valid) begin
+            if ((perip_addr_o == 32'h8010_0000) && !diag_r0_valid) begin
+                diag_r0       <= load_result;
+                diag_r0_valid <= 1'b1;
+            end
+            if ((perip_addr_o == 32'h8010_0010) && !diag_r4_valid) begin
+                diag_r4       <= load_result;
+                diag_r4_valid <= 1'b1;
+            end
+        end
+    end
 
     `ifdef VERILATOR
     logic        mmio_load_pending;

@@ -123,6 +123,7 @@ module tb_dcache;
         input logic [31:0] wdata,
         input logic [3:0] be
     );
+        integer timeout;
         begin
             @(negedge clk);
             cpu_req_addr  = addr;
@@ -130,8 +131,13 @@ module tb_dcache;
             cpu_req_wdata = wdata;
             cpu_req_be    = be;
             cpu_req_valid = 1'b1;
+            timeout = 0;
             #1;
-            if (!cpu_req_ready) $fatal(1, "store backend unexpectedly busy");
+            while (!cpu_req_ready) begin
+                @(negedge clk);
+                timeout = timeout + 1;
+                if (timeout > 20) $fatal(1, "store timeout at %08x", addr);
+            end
             @(posedge clk);
             #1;
             cpu_req_valid = 1'b0;

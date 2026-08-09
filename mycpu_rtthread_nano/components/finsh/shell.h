@@ -15,13 +15,13 @@
 #include "finsh.h"
 
 #ifndef FINSH_THREAD_PRIORITY
-#define FINSH_THREAD_PRIORITY 20
+#define FINSH_THREAD_PRIORITY 5
 #endif
 #ifndef FINSH_THREAD_STACK_SIZE
-#define FINSH_THREAD_STACK_SIZE 2048
+#define FINSH_THREAD_STACK_SIZE 8192
 #endif
 #ifndef FINSH_CMD_SIZE
-#define FINSH_CMD_SIZE      80
+#define FINSH_CMD_SIZE      96
 #endif
 
 #define FINSH_OPTION_ECHO   0x01

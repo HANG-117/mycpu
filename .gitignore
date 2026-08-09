@@ -40,3 +40,7 @@ regression/reports/
 # macOS Finder metadata
 .DS_Store
 coe/test_dataset/
+
+# RT-Thread Nano local build products
+mycpu_rtthread_nano/**/*.o
+mycpu_rtthread_nano/build/

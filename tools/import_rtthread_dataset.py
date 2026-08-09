@@ -5,7 +5,8 @@ import_rtthread_dataset.py — 将带操作系统（RT-Thread Nano）的 myCPU �
 
 源产物（由 mycpu_rtthread_nano 工程构建生成）：
     mycpu_rtthread_nano/build/rtthread_mycpu.elf   (完整 ELF，含正确 VMA/LMA)
-    mycpu_rtthread_nano/build/rtthread_mycpu.bin   (objcopy 扁平二进制：IROM code+rodata+data-init)
+    mycpu_rtthread_nano/build/rtthread_mycpu.irom.bin
+        (objcopy flat binary: IROM code + rodata + data initializer)
 
 关键说明：
   - RT-Thread 的 .text/.rodata 位于 0x8000_0000（IROM），.data 初值以
@@ -36,7 +37,7 @@ DRAM_DEPTH  = 65536   # 256KB words
 
 RT_SRC_DIR   = Path(__file__).resolve().parent.parent / "mycpu_rtthread_nano" / "build"
 RT_ELF       = RT_SRC_DIR / "rtthread_mycpu.elf"
-RT_BIN       = RT_SRC_DIR / "rtthread_mycpu.bin"
+RT_BIN       = RT_SRC_DIR / "rtthread_mycpu.irom.bin"
 
 OUT_DIR      = Path(__file__).resolve().parent.parent / "coe" / "rtthread_dataset"
 OUT_COE      = OUT_DIR / "nanokernel.coe"
@@ -85,8 +86,8 @@ def write_coe(path: Path, words, depth=None):
 def main():
     if not RT_ELF.exists() or not RT_BIN.exists():
         raise SystemExit(
-            f"[RT-OS] Missing RT-Thread build artifacts under {RT_SRC_DIR.get_parent()}\n"
-            "        Run: make -C mycpu_rtthread_nano\n"
+            f"[RT-OS] Missing RT-Thread build artifacts under {RT_SRC_DIR.parent}\n"
+            "        Run: make rtthread_nano_build\n"
         )
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
