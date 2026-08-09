@@ -47,6 +47,12 @@ module top #(
     wire cpu_uart_tx_valid;
     wire [7:0] cpu_uart_tx_data;
     wire cpu_uart_tx_busy;
+    wire phy_uart_rx_valid;
+    wire [7:0] phy_uart_rx_data;
+    wire phy_uart_tx_start;
+    wire [7:0] phy_uart_tx_data;
+    wire phy_uart_tx_busy;
+    wire [7:0] board_diag_status;
 
     pll pll_inst(
         .clk_in1_p(i_sys_clk_p),
@@ -71,12 +77,31 @@ module top #(
         .clk(cpu_clk),
         .rst_n(w_clk_rst),
         .rx(i_uart_rx),
-        .rx_data(cpu_uart_rx_data),
-        .rx_ready(cpu_uart_rx_valid),
+        .rx_data(phy_uart_rx_data),
+        .rx_ready(phy_uart_rx_valid),
         .tx(o_uart_tx),
-        .tx_data(cpu_uart_tx_data),
-        .tx_start(cpu_uart_tx_valid),
-        .tx_busy(cpu_uart_tx_busy)
+        .tx_data(phy_uart_tx_data),
+        .tx_start(phy_uart_tx_start),
+        .tx_busy(phy_uart_tx_busy)
+    );
+
+    board_uart_probe #(
+        .BOOT_DELAY_CYCLES(CPU_CLK_FREQ_HZ / 100)
+    ) board_uart_probe_inst (
+        .clk(cpu_clk),
+        .rst_n(w_clk_rst),
+        .uart_rx_valid_i(phy_uart_rx_valid),
+        .uart_rx_data_i(phy_uart_rx_data),
+        .cpu_rx_valid_o(cpu_uart_rx_valid),
+        .cpu_rx_data_o(cpu_uart_rx_data),
+        .cpu_tx_start_i(cpu_uart_tx_valid),
+        .cpu_tx_data_i(cpu_uart_tx_data),
+        .cpu_tx_busy_o(cpu_uart_tx_busy),
+        .phy_tx_busy_i(phy_uart_tx_busy),
+        .phy_tx_start_o(phy_uart_tx_start),
+        .phy_tx_data_o(phy_uart_tx_data),
+        .status_i(board_diag_status),
+        .probe_active_o()
     );
 
     student_top student_top_inst(
@@ -92,8 +117,8 @@ module top #(
         .cpu_uart_rx_consume(cpu_uart_rx_consume),
         .cpu_uart_tx_valid(cpu_uart_tx_valid),
         .cpu_uart_tx_data(cpu_uart_tx_data),
-        .cpu_uart_tx_busy(cpu_uart_tx_busy)
+        .cpu_uart_tx_busy(cpu_uart_tx_busy),
+        .board_diag_status(board_diag_status)
     );
 
 endmodule
-

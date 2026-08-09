@@ -1,0 +1,11 @@
+image=rtthread_nano_nanokernel
+elf=coe/rtthread_dataset/nanokernel.elf
+irom_hex=/Users/gaohang/Desktop/mycpu/coe/rtthread_dataset/nanokernel.irom.hex
+dram_hex=/Users/gaohang/Desktop/mycpu/coe/rtthread_dataset/nanokernel.dram.hex
+irom_coe=/Users/gaohang/Desktop/mycpu/coe/rtthread_dataset/nanokernel.coe
+dram_coe=/Users/gaohang/Desktop/mycpu/coe/rtthread_dataset/nanokernel.dram.coe
+irom_words=2518/16384
+dram_words=65536/65536
+reset_pc=0x80000000
+os=rt-thread-nano
+note=Spike difftest uses original rtthread_mycpu.elf (no re-link)
