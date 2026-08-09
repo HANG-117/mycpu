@@ -39,69 +39,50 @@ module top #(
     wire [7:0] virtual_key;
     wire [63:0] virtual_sw;
 
-    wire [31:0] cpu_virtual_led;
-    wire [39:0] cpu_virtual_seg;
-    wire cpu_uart_rx_valid;
-    wire [7:0] cpu_uart_rx_data;
-    wire cpu_uart_rx_consume;
-    wire cpu_uart_tx_valid;
-    wire [7:0] cpu_uart_tx_data;
-    wire cpu_uart_tx_busy;
-    wire phy_uart_rx_valid;
-    wire [7:0] phy_uart_rx_data;
-    wire phy_uart_tx_start;
-    wire [7:0] phy_uart_tx_data;
-    wire phy_uart_tx_busy;
-    wire [7:0] board_diag_status;
+    wire [7:0] rx_data;
+    wire       rx_ready;
+    wire       tx_start;
+    wire [7:0] tx_data;
+    wire       tx_busy;
 
     pll pll_inst(
         .clk_in1_p(i_sys_clk_p),
         .clk_in1_n(i_sys_clk_n),
         .clk_out1(w_clk_50Mhz),
         .clk_out2(cpu_clk),
+        .reset(1'b0),
         .locked(w_clk_rst)
     );
 
-    // RT-Thread board mode: the physical UART belongs to the CPU directly.
-    // The former digital-twin controller has intentionally been removed from
-    // this top level so no Verilog define is required to expose the MSH shell.
-    assign virtual_sw = 64'd0;
-    assign virtual_key = 8'd0;
-    assign virtual_led = cpu_virtual_led;
-    assign virtual_seg = cpu_virtual_seg;
-
+    // The remote digital-twin protocol owns the physical UART.  It runs from
+    // the dedicated 50 MHz peripheral clock, independently of the CPU clock.
     uart #(
-        .CLK_FREQ(CPU_CLK_FREQ_HZ),
+        .CLK_FREQ(50_000_000),
         .BAUD_RATE(UART_BAUD_RATE)
     ) uart_inst(
-        .clk(cpu_clk),
+        .clk(w_clk_50Mhz),
         .rst_n(w_clk_rst),
         .rx(i_uart_rx),
-        .rx_data(phy_uart_rx_data),
-        .rx_ready(phy_uart_rx_valid),
+        .rx_data(rx_data),
+        .rx_ready(rx_ready),
         .tx(o_uart_tx),
-        .tx_data(phy_uart_tx_data),
-        .tx_start(phy_uart_tx_start),
-        .tx_busy(phy_uart_tx_busy)
+        .tx_data(tx_data),
+        .tx_start(tx_start),
+        .tx_busy(tx_busy)
     );
 
-    board_uart_probe #(
-        .BOOT_DELAY_CYCLES(CPU_CLK_FREQ_HZ / 100)
-    ) board_uart_probe_inst (
-        .clk(cpu_clk),
+    twin_controller twin_controller_inst(
+        .clk(w_clk_50Mhz),
         .rst_n(w_clk_rst),
-        .uart_rx_valid_i(phy_uart_rx_valid),
-        .uart_rx_data_i(phy_uart_rx_data),
-        .cpu_rx_valid_o(cpu_uart_rx_valid),
-        .cpu_rx_data_o(cpu_uart_rx_data),
-        .cpu_tx_start_i(cpu_uart_tx_valid),
-        .cpu_tx_data_i(cpu_uart_tx_data),
-        .cpu_tx_busy_o(cpu_uart_tx_busy),
-        .phy_tx_busy_i(phy_uart_tx_busy),
-        .phy_tx_start_o(phy_uart_tx_start),
-        .phy_tx_data_o(phy_uart_tx_data),
-        .status_i(board_diag_status),
-        .probe_active_o()
+        .rx_ready(rx_ready),
+        .rx_data(rx_data),
+        .tx_start(tx_start),
+        .tx_data(tx_data),
+        .tx_busy(tx_busy),
+        .sw(virtual_sw),
+        .key(virtual_key),
+        .seg(virtual_seg),
+        .led(virtual_led)
     );
 
     student_top student_top_inst(
@@ -110,15 +91,18 @@ module top #(
         .w_clk_rst(~w_clk_rst),
         .virtual_key(virtual_key),
         .virtual_sw(virtual_sw),
-        .virtual_led(cpu_virtual_led),
-        .virtual_seg(cpu_virtual_seg),
-        .cpu_uart_rx_valid(cpu_uart_rx_valid),
-        .cpu_uart_rx_data(cpu_uart_rx_data),
-        .cpu_uart_rx_consume(cpu_uart_rx_consume),
-        .cpu_uart_tx_valid(cpu_uart_tx_valid),
-        .cpu_uart_tx_data(cpu_uart_tx_data),
-        .cpu_uart_tx_busy(cpu_uart_tx_busy),
-        .board_diag_status(board_diag_status)
+        .virtual_led(virtual_led),
+        .virtual_seg(virtual_seg),
+        // CPU UART MMIO is intentionally disconnected in digital-twin mode.
+        // Report TX ready so software writes cannot stall the CPU; bytes are
+        // discarded because the physical UART belongs to twin_controller.
+        .cpu_uart_rx_valid(1'b0),
+        .cpu_uart_rx_data(8'd0),
+        .cpu_uart_rx_consume(),
+        .cpu_uart_tx_valid(),
+        .cpu_uart_tx_data(),
+        .cpu_uart_tx_busy(1'b0),
+        .board_diag_status()
     );
 
 endmodule

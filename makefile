@@ -166,7 +166,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
-        test_sim_config test_retire_protocol test_board_uart_probe test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
+        test_sim_config test_retire_protocol test_board_uart_probe test_twin_controller test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
         prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
 
 test_report_prune:
@@ -197,6 +197,12 @@ test_board_uart_probe:
 		--top-module tb_board_uart_probe --Mdir /tmp/mycpu_board_uart_probe_obj \
 		$(RTL_DIR)/soc/board_uart_probe.sv tests/tb_board_uart_probe.sv
 	/tmp/mycpu_board_uart_probe_obj/Vtb_board_uart_probe
+
+test_twin_controller:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_twin_controller --Mdir /tmp/mycpu_twin_controller_obj \
+		$(RTL_DIR)/soc/twin_controller.sv tests/tb_twin_controller.sv
+	/tmp/mycpu_twin_controller_obj/Vtb_twin_controller
 
 test_rob:
 	@test -f tests/tb_rob.sv || (echo "tb_rob.sv not present on this branch; skipping test_rob" && exit 0)

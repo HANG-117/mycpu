@@ -1,87 +1,63 @@
-# FPGA 远程连接诊断
+# FPGA 远程数字孪生连接诊断
 
-`top` 现在包含一个不依赖 CPU、IROM、DRAM 和 RT-Thread 的 UART 探针。
-它和现有两颗板载 LED 一起，可以把“bitstream 没下载”“时钟没工作”“串口连接错了”
-和“CPU/程序没有运行”区分开。
+当前 `top` 面向官方远程数字孪生平台。物理 UART 由 `twin_controller` 独占，
+不再作为 CPU 文本控制台，也不会输出 `[MYCPU-FPGA-ONLINE]` 等 ASCII 信息。
 
-## 重新生成 bitstream 前
+## Vivado 配置
 
-远程板工程的综合顶层必须是 `top`，约束使用
-`fpga_build/constrs/digital_twin.xdc`。确认工程 Sources 中新增了：
-
-```text
-rtl/soc/board_uart_probe.sv
-```
-
-该顶层的 UART 约束和参数为：
-
+- 综合顶层：`top`
+- 约束：`fpga_build/constrs/digital_twin.xdc`
 - FPGA RX：D18 (`i_uart_rx`)
 - FPGA TX：D17 (`o_uart_tx`)
-- 串口：9600 baud、8 data bits、no parity、1 stop bit
+- 数字孪生 UART：50 MHz 时钟、9600 baud、8N1
 
-探针直接使用 `top.sv` 自己的 `CPU_CLK_FREQ_HZ` 和 `UART_BAUD_RATE` 参数，
-不会套用 `top_alientek_k7` 的板级配置。
-
-## 最直接的确认方法
-
-下载新 bitstream 后约 10 ms，FPGA 会主动发送一次：
+必须加入 Sources 的板级文件包括：
 
 ```text
-[MYCPU-FPGA-ONLINE]
+rtl/soc/top.sv
+rtl/soc/uart.sv
+rtl/soc/twin_controller.sv
+rtl/soc/student_top.sv
+rtl/soc/perip_bridge.sv
+rtl/soc/display_seg.sv
+rtl/soc/seg7.sv
+rtl/soc/counter.sv
+rtl/soc/clint_timer.sv
+rtl/soc/dram_backend.sv
 ```
 
-如果连接串口时已经错过上电消息，向串口发送一个 Ctrl-E（原始字节 `0x05`）。
-FPGA 应直接回复：
+此外还需要当前 CPU RTL、IROM/DRAM IP 和 PLL IP。不要用旧版 `student_top.sv`、
+`perip_bridge.sv` 或 `uart.sv` 覆盖当前版本，因为它们的 CPU/DRAM 接口和计数器宽度已经不同。
 
-```text
-[MYCPU-FPGA STATUS=XX]
-```
+## 数字孪生协议
 
-这是硬件 RTL 的应答，不需要 CPU 或软件工作。因此收到它就能确认：
+平台发送的单字节命令含义如下：
 
-1. 远程 TCP 端口确实转发到了目标 FPGA 的 UART；
-2. bitstream 中确实包含当前版本；
-3. 板上输入时钟和 PLL 正常；
-4. UART TX/RX 两个方向、引脚和 115200 波特率均正确。
+- `0x80`：查询当前状态；FPGA 返回18个二进制字节。
+- bit7 表示开关/按键值，bit6:0 为编号1~72：更新64个 SW 或8个 KEY。
 
-对原始 TCP-to-UART 远程端口，可直接运行：
+18字节状态帧顺序为：
 
-```bash
-python3 tools/fpga_uart_probe.py <host> <port>
-```
+1. SEG：5字节；
+2. KEY：1字节；
+3. SW：8字节；
+4. LED：4字节。
 
-## STATUS 位含义
+这些是二进制协议数据，不是可读字符串。普通串口终端可能显示为空白或乱码；应在官方
+数字孪生界面观察 SW/KEY 输入和 SEG/LED 输出。
 
-状态是粘滞位，事件发生后保持为 1，直到 FPGA 重新配置：
+## 快速定位
 
-| 位 | 含义 |
-|---:|---|
-| 7 | CPU 已写 UART |
-| 6 | CPU 已写 `0x8020_xxxx` MMIO |
-| 5 | CPU 已发起任意外设写 |
-| 4 | DRAM 返回过响应 |
-| 3 | DRAM 请求被接受过 |
-| 2 | CPU 发起过 DRAM 请求 |
-| 1 | PC 离开过 `0x80000000` |
-| 0 | CPU 复位已释放 |
-
-常见判断：
-
-- 完全收不到探针回复，但 TCP 能连接：优先检查远程端口选择、T22/T23 约束、
-  是否下载了新 bitstream，以及远端是否为 raw UART 而不是 JTAG console。
-- 能收到探针，状态长期只有 bit0：连接没有问题，故障在 CPU 取指/IROM 一侧。
-- bit1 已置位、bit2~4 未置位：CPU 已执行，但尚未成功走通 DRAM。
-- bit2=1、bit3=0：DRAM 请求握手卡住。
-- bit3=1、bit4=0：DRAM 后端没有返回响应。
-- bit4=1、bit7=0：CPU/DRAM 已活动，但程序还没有成功写 UART。
-
-如果该远程平台能观察 `virtual_led[31:28]`，现有 `BOARD_DIAG_LED` 编译开关还可以
-显示 CPU 心跳、复位释放、取指和 MMIO 写活动。串口探针本身不要求打开该编译开关。
+- 平台完全识别不到设备：检查是否下载了最新 bitstream、顶层是否为 `top`、PLL `locked`
+  是否拉高，以及 D17/D18 是否使用正确的 XDC。
+- 平台能下发 SW/KEY，但 LED/SEG 不更新：UART RX 已通，检查 CPU/MMIO 输出路径。
+- 平台能读 LED/SEG，但 SW/KEY 无效：UART 双向连接正常，检查软件读取的 MMIO 地址。
+- 普通终端收不到启动文字：这是数字孪生模式的正常行为，必须由平台先发送 `0x80` 查询。
 
 ## RTL 自测
 
 ```bash
-make test_board_uart_probe
+make test_twin_controller
 ```
 
-该测试覆盖上电签名、CPU UART 透传、Ctrl-E 被诊断模块截获，以及状态回复。
+该测试覆盖 SW/KEY 下发和官方18字节状态帧返回。
