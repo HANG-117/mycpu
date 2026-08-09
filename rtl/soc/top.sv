@@ -20,10 +20,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 
-module top #(
-    parameter integer CPU_CLK_FREQ_HZ = 200_000_000,
-    parameter integer UART_BAUD_RATE  = 9_600
-)(
+module top(
     input  wire i_sys_clk_p         ,
     input  wire i_sys_clk_n         ,
     input  wire i_uart_rx           ,
@@ -50,15 +47,14 @@ module top #(
         .clk_in1_n(i_sys_clk_n),
         .clk_out1(w_clk_50Mhz),
         .clk_out2(cpu_clk),
-        .reset(1'b0),
         .locked(w_clk_rst)
     );
 
     // The remote digital-twin protocol owns the physical UART.  It runs from
     // the dedicated 50 MHz peripheral clock, independently of the CPU clock.
     uart #(
-        .CLK_FREQ(50_000_000),
-        .BAUD_RATE(UART_BAUD_RATE)
+        .CLK_FREQ(50000000),
+        .BAUD_RATE(9600)
     ) uart_inst(
         .clk(w_clk_50Mhz),
         .rst_n(w_clk_rst),
