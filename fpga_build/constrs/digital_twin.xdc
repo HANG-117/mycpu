@@ -3,15 +3,17 @@ set_property IOSTANDARD LVCMOS33 [get_ports i_uart_rx]
 set_property PACKAGE_PIN D17 [get_ports o_uart_tx]
 set_property IOSTANDARD LVCMOS33 [get_ports o_uart_tx]
 
-# UART/twin-controller switch inputs are asynchronous to the CPU clock once
-# they enter student_top.  Cut only the first CPU-domain synchronizer stage.
-set_false_path -to [get_pins -hier -filter {NAME =~ "*student_top_inst/virtual_sw_cpu_d1_reg*/D"}]
-set_false_path -to [get_pins -hier -filter {NAME =~ "*student_top_inst/virtual_key_cpu_d1_reg*/D"}]
-
 set_property PACKAGE_PIN AD12 [get_ports { i_sys_clk_p }]
 set_property IOSTANDARD DIFF_HSTL_II_18 [get_ports { i_sys_clk_p }]
 set_property PACKAGE_PIN AD11 [get_ports { i_sys_clk_n }]
 set_property IOSTANDARD DIFF_HSTL_II_18 [get_ports { i_sys_clk_n }]
+
+# SYSCLK_P/N is the board's 200 MHz differential reference clock.  Clock
+# Wizard IP commonly supplies this primary constraint itself; create it here
+# only when the active PLL IP has not already done so.
+if {[llength [get_clocks -quiet -of_objects [get_ports i_sys_clk_p]]] == 0} {
+    create_clock -period 5.000 -name sys_clk_p [get_ports i_sys_clk_p]
+}
 set_property PACKAGE_PIN B27 [get_ports { virtual_led[31] }]
 set_property IOSTANDARD LVCMOS18 [get_ports { virtual_led[31] }]
 set_property PACKAGE_PIN A27 [get_ports { virtual_led[30] }]

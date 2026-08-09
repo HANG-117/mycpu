@@ -77,8 +77,8 @@ module perip_bridge(
     logic        irom_hit;
     logic [39:0] seg_output;
     logic        uart_rx_valid_q;
-    logic        uart_rx_valid_d;
     logic [7:0]  uart_rx_data_q;
+    logic        uart_rx_read_seen;
     logic [7:0]  dram_diag_valid;
     logic [31:0] dram_diag_w0;
     logic [31:0] dram_diag_w1;
@@ -160,24 +160,33 @@ module perip_bridge(
     // ============================================================
     logic cnt_enable_cpu;
 
-    assign uart_rx_consume_o = !rst &&
-                               !dataset_flat_mmio_hit &&
-                               !perip_wen &&
-                               (perip_addr == UART_RXDATA_ADDR) &&
+    wire uart_rx_read_level = !rst &&
+                              !dataset_flat_mmio_hit &&
+                              !perip_wen &&
+                              (perip_addr == UART_RXDATA_ADDR);
+
+    // The pipeline can hold one load address for several CPU clocks.  Pop
+    // exactly once when that RXDATA access first appears, not once per clock.
+    assign uart_rx_consume_o = uart_rx_read_level &&
+                               !uart_rx_read_seen &&
                                uart_rx_valid_q;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             uart_rx_valid_q <= 1'b0;
-            uart_rx_valid_d <= 1'b0;
             uart_rx_data_q <= 8'd0;
+            uart_rx_read_seen <= 1'b0;
             uart_tx_valid_o <= 1'b0;
             uart_tx_data_o <= 8'd0;
         end else begin
-            uart_rx_valid_d <= uart_rx_valid_i;
+            if (!uart_rx_read_level)
+                uart_rx_read_seen <= 1'b0;
+            else
+                uart_rx_read_seen <= 1'b1;
+
             uart_tx_valid_o <= 1'b0;
 
-            if (uart_rx_valid_i && !uart_rx_valid_d) begin
+            if (uart_rx_valid_i && !uart_rx_valid_q) begin
                 uart_rx_valid_q <= 1'b1;
                 uart_rx_data_q <= uart_rx_data_i;
             end else if (uart_rx_consume_o) begin
