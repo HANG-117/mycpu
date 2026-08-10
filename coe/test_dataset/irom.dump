@@ -1,5 +1,5 @@
 
-/mnt/c/Users/lenovo/mycpu/coe/test_dataset/irom.elf:     file format elf32-littleriscv
+/Users/gaohang/Desktop/mycpu/coe/test_dataset/irom.elf:     file format elf32-littleriscv
 
 
 Disassembly of section .text:
@@ -628,7 +628,7 @@ Disassembly of section .text:
 800009b0:	fe042223          	sw	zero,-28(s0)
 800009b4:	0800006f          	jal	zero,80000a34 <_start+0xa34>
 800009b8:	fec42703          	lw	a4,-20(s0)
-800009bc:	00070793          	addi	a5,a4,0 # 80000000 <_start>
+800009bc:	00070793          	addi	a5,a4,0 # 80000000 <_start+0x0>
 800009c0:	00279793          	slli	a5,a5,0x2
 800009c4:	00e787b3          	add	a5,a5,a4
 800009c8:	00679793          	slli	a5,a5,0x6
@@ -1040,7 +1040,7 @@ Disassembly of section .text:
 80001020:	01832083          	lw	ra,24(t1)
 80001024:	00008067          	jalr	zero,0(ra)
 80001028:	800002b7          	lui	t0,0x80000
-8000102c:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start-0x1>
+8000102c:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start+0xffffffff>
 80001030:	00100313          	addi	t1,zero,1
 80001034:	006283b3          	add	t2,t0,t1
 80001038:	80000e37          	lui	t3,0x80000
@@ -1097,9 +1097,9 @@ Disassembly of section .text:
 80001104:	0062a023          	sw	t1,0(t0)
 80001108:	00008067          	jalr	zero,0(ra)
 8000110c:	800002b7          	lui	t0,0x80000
-80001110:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start-0x1>
+80001110:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start+0xffffffff>
 80001114:	80000337          	lui	t1,0x80000
-80001118:	fff30313          	addi	t1,t1,-1 # 7fffffff <_start-0x1>
+80001118:	fff30313          	addi	t1,t1,-1 # 7fffffff <_start+0xffffffff>
 8000111c:	406283b3          	sub	t2,t0,t1
 80001120:	02039863          	bne	t2,zero,80001150 <_start+0x1150>
 80001124:	00000293          	addi	t0,zero,0
@@ -1221,7 +1221,7 @@ Disassembly of section .text:
 800012f4:	0062a3b3          	slt	t2,t0,t1
 800012f8:	02039863          	bne	t2,zero,80001328 <_start+0x1328>
 800012fc:	800002b7          	lui	t0,0x80000
-80001300:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start-0x1>
+80001300:	fff28293          	addi	t0,t0,-1 # 7fffffff <_start+0xffffffff>
 80001304:	fff00313          	addi	t1,zero,-1
 80001308:	0062a3b3          	slt	t2,t0,t1
 8000130c:	00039e63          	bne	t2,zero,80001328 <_start+0x1328>
@@ -2052,7 +2052,7 @@ Disassembly of section .text:
 80001ff0:	00200313          	addi	t1,zero,2
 80001ff4:	0262d3b3          	divu	t2,t0,t1
 80001ff8:	80000e37          	lui	t3,0x80000
-80001ffc:	fffe0e13          	addi	t3,t3,-1 # 7fffffff <_start-0x1>
+80001ffc:	fffe0e13          	addi	t3,t3,-1 # 7fffffff <_start+0xffffffff>
 80002000:	05c39463          	bne	t2,t3,80002048 <_start+0x2048>
 80002004:	800002b7          	lui	t0,0x80000
 80002008:	80000337          	lui	t1,0x80000
@@ -2228,7 +2228,7 @@ Disassembly of section .data:
 	...
 8010000c:	abcd                	c.j	801005fe <_start+0x1005fe>
 8010000e:	1234                	c.addi4spn	a3,sp,296
-80100010:	7788                	c.flw	fa0,40(a5)
+80100010:	7788                	c.ld	a0,40(a5)
 80100012:	5566                	c.lwsp	a0,120(sp)
 	...
 8010001c:	00ff ff00 0000 0000 	.insn	10, 0xff0000ff
