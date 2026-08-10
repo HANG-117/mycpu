@@ -11,8 +11,7 @@ module student_top#(
     parameter                           P_SW_CNT            = 64,
     parameter                           P_LED_CNT           = 32,
     parameter                           P_SEG_CNT           = 40,
-    parameter                           P_KEY_CNT           = 8,
-    parameter string                    P_IROM_INIT_FILE   = ""
+    parameter                           P_KEY_CNT           = 8
 ) (
     input                                       w_cpu_clk     , // CPU 时钟
     input                                       w_clk_50Mhz   , // 50MHz 外设时钟
@@ -58,9 +57,6 @@ module student_top#(
     (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d2;
     logic [31:0] pc_curr;
     logic [31:0] inst;
-    logic        inst_valid;
-    logic        if_req_valid;
-    logic [31:0] if_req_addr;
 
     // ============================================================
     // 上板诊断信号
@@ -121,9 +117,6 @@ module student_top#(
         .cpu_rst     (safe_cpu_rst),
         .pc          (pc_curr),
         .inst        (inst),
-        .inst_valid  (inst_valid),
-        .if_req_valid_o (if_req_valid),
-        .if_req_addr_o  (if_req_addr),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
         .perip_be    (perip_be),
@@ -175,12 +168,9 @@ module student_top#(
         .irq_ext_o          (irq_ext)
     );
 
-    IROM_BRAM #(.INIT_FILE(P_IROM_INIT_FILE)) u_irom(
-            .clk   (w_cpu_clk),
-            .en    (if_req_valid),
-            .addr  (if_req_addr[15:2]),
-            .valid (inst_valid),
-            .data  (inst)
+    IROM u_irom(
+            .a(pc_curr[15:2]),
+            .spo(inst)
         );
 `ifdef BOARD_DIAG_LED
     always_ff @(posedge w_cpu_clk) begin

@@ -1,9 +1,6 @@
-module if_id_reg #(
-    parameter bit USE_FETCH_VALID = 1'b0
-)(
+module if_id_reg import cpu_if_pkg::*;(
     input  logic        clk,
     input  logic        rst,
-    input  logic        fetch_valid_i,
     input  logic        stall_i,
     input  logic        consume_i,
     input  logic        flush_i,
@@ -19,15 +16,13 @@ module if_id_reg #(
     input  logic [7:0]  pred_override_global_idx_i,
     input  logic [7:0]  pred_override_chooser_idx_i,
 
-    input  cpu_if_pkg::if_id_data_t if_data_i,
+    input  if_id_data_t if_data_i,
     input  logic        if_pred_taken_i,
     output logic        fetch_ready_o,
     output logic        if_id_valid_o,
-    output cpu_if_pkg::if_id_data_t if_id_data_o,
+    output if_id_data_t if_id_data_o,
     output logic        if_pred_taken_o
 );
-
-    import cpu_if_pkg::*;
 
     // Two physical payload slots with logical read/write pointers.  Consuming
     // an entry only moves head_q; it never copies the wide skid payload into a
@@ -48,8 +43,7 @@ module if_id_reg #(
 
     assign head_valid      = (count_q != 2'd0);
     assign fetch_ready_o   = (count_q != 2'd2);
-    assign fetch_accept    = !stall_i && !flush_i && !front_flush_i &&
-                              (!USE_FETCH_VALID || fetch_valid_i);
+    assign fetch_accept    = !stall_i && !flush_i && !front_flush_i;
     // A redirect may overwrite an otherwise free physical slot because the
     // queue state is invalidated on the same edge.  Keeping that harmless
     // write enabled prevents late flush/front_flush signals from becoming

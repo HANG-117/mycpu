@@ -3,9 +3,6 @@ module myCPU(
     input  cpu_rst, 
     output [31:0] pc,
     input [31:0]  inst,
-    input         inst_valid,
-    output        if_req_valid_o,
-    output [31:0] if_req_addr_o,
     output [31:0] perip_addr,
     output        perip_wen,
     output [3:0]  perip_be,
@@ -35,25 +32,12 @@ module myCPU(
     import cpu_mem_pkg::*;
 
     assign pc = pc_curr;
-    assign if_req_valid_o = if_req_valid;
-    assign if_req_addr_o  = pc_curr;
     // ============================================================
     // 取指（IF）阶段
     // ============================================================
     if_id_data_t if_data;
     if_id_data_t if_id_data;
     logic [31:0] pc_curr;
-    logic        if_req_valid;
-    logic        fetch_outstanding_q;
-    logic [31:0] fetch_pc_q;
-    logic        fetch_pred_taken_q;
-    logic [31:0] fetch_pred_target_q;
-    logic [1:0]  fetch_local_pht_state_q;
-    logic [1:0]  fetch_global_pht_state_q;
-    logic [1:0]  fetch_chooser_state_q;
-    logic [7:0]  fetch_local_pht_idx_q;
-    logic [7:0]  fetch_global_pht_idx_q;
-    logic [7:0]  fetch_chooser_idx_q;
     logic        if_id_valid;
     logic  [1:0] if_local_pht_state;
     logic  [1:0] if_global_pht_state;
@@ -61,14 +45,6 @@ module myCPU(
     logic  [7:0] if_local_pht_idx;
     logic  [7:0] if_global_pht_idx;
     logic  [7:0] if_chooser_idx;
-    logic        if_full_pred_taken;
-    logic [31:0] if_full_pred_target;
-    logic [1:0]  if_full_local_pht_state;
-    logic [1:0]  if_full_global_pht_state;
-    logic [1:0]  if_full_chooser_state;
-    logic [7:0]  if_full_local_pht_idx;
-    logic [7:0]  if_full_global_pht_idx;
-    logic [7:0]  if_full_chooser_idx;
     
 
     // ============================================================
@@ -453,9 +429,6 @@ module myCPU(
         .redirect_valid_i  (pc_redirect_valid),
         .redirect_target_i (pc_redirect_target),
 
-        // PC generation uses the predictor result for the current request.
-        // The registered copy is metadata for the BRAM response one cycle
-        // later and must not feed this decision.
         .if_pred_taken_i   (if_pred_taken),
         .if_pred_target_i  (if_pred_target),
 
@@ -466,22 +439,21 @@ module myCPU(
     // 取指（IF）
     // ============================================================
     if_stage u_if_stage(
-        .pc_from_reg_i     (fetch_pc_q),
-        .if_pred_target_i  (fetch_pred_target_q),
+        .pc_from_reg_i     (pc_curr),
+        .if_pred_target_i  (if_pred_target),
         .if_irom_data_i    (inst), 
-        .if_local_pht_state_i (fetch_local_pht_state_q),
-        .if_global_pht_state_i(fetch_global_pht_state_q),
-        .if_chooser_state_i   (fetch_chooser_state_q),
-        .if_local_pht_idx_i   (fetch_local_pht_idx_q),
-        .if_global_pht_idx_i  (fetch_global_pht_idx_q),
-        .if_chooser_idx_i     (fetch_chooser_idx_q),
+        .if_local_pht_state_i (if_local_pht_state),
+        .if_global_pht_state_i(if_global_pht_state),
+        .if_chooser_state_i   (if_chooser_state),
+        .if_local_pht_idx_i   (if_local_pht_idx),
+        .if_global_pht_idx_i  (if_global_pht_idx),
+        .if_chooser_idx_i     (if_chooser_idx),
         .if_data_o         (if_data)
     );
     
     
 
-    if_id_reg #(.USE_FETCH_VALID(1'b1)) u_if_id_reg(
-        .fetch_valid_i (inst_valid),
+    if_id_reg u_if_id_reg(
         .clk          (cpu_clk),
         .rst          (cpu_rst),
         .stall_i      (if_id_hold),
@@ -498,7 +470,7 @@ module myCPU(
         .pred_override_global_idx_i(bp_l1_global_pht_idx),
         .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_data),
-        .if_pred_taken_i   (fetch_pred_taken_q),
+        .if_pred_taken_i   (if_pred_taken),
         .fetch_ready_o     (if_id_fetch_ready),
         .if_pred_taken_o   (if_id_pred_taken),
         .if_id_valid_o     (if_id_valid),
@@ -868,14 +840,6 @@ module myCPU(
         .if_local_pht_idx_o   (if_local_pht_idx),
         .if_global_pht_idx_o  (if_global_pht_idx),
         .if_chooser_idx_o     (if_chooser_idx),
-        .if_full_pred_taken_o       (if_full_pred_taken),
-        .if_full_pred_target_o      (if_full_pred_target),
-        .if_full_local_pht_state_o  (if_full_local_pht_state),
-        .if_full_global_pht_state_o (if_full_global_pht_state),
-        .if_full_chooser_state_o    (if_full_chooser_state),
-        .if_full_local_pht_idx_o    (if_full_local_pht_idx),
-        .if_full_global_pht_idx_o   (if_full_global_pht_idx),
-        .if_full_chooser_idx_o      (if_full_chooser_idx),
         .mem_old_local_pht_state_i (ex_mem_data.local_pht_state),
         .mem_old_global_pht_state_i(ex_mem_data.global_pht_state),
         .mem_old_chooser_state_i   (ex_mem_data.chooser_state),
@@ -888,78 +852,11 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    // A BRAM request is launched only when the IF/ID queue has credit and no
-    // higher-priority redirect is being applied.  The request metadata is
-    // captured below and consumed when inst_valid returns one cycle later.
-    assign if_req_valid = !cpu_rst && if_id_fetch_ready &&
-                          !fetch_outstanding_q &&
-                          !redirect_valid && !trap_flush;
-    // The PC must remain the address of the outstanding BRAM request until
-    // its one-cycle response has been accepted.  Otherwise pc_curr advances
-    // while the frontend is waiting and the next request can skip an word.
-    assign pc_hold      = (!if_id_fetch_ready || fetch_outstanding_q) &&
-                          !pc_redirect_valid;
-    // pc_hold may be asserted solely because an IROM response is pending;
-    // that must not block IF/ID from accepting the response itself.
-    assign if_id_hold   = !if_id_fetch_ready;
+    assign pc_hold      = !if_id_fetch_ready && !pc_redirect_valid;
+    assign if_id_hold   = pc_hold;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
-
-`ifdef VERILATOR
-    logic        if_debug_en;
-    logic [63:0] if_debug_cycle_q;
-    initial if_debug_en = $test$plusargs("if_debug");
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            if_debug_cycle_q <= 64'd0;
-        end else begin
-            if_debug_cycle_q <= if_debug_cycle_q + 64'd1;
-            if (if_debug_en && if_debug_cycle_q < 64'd32) begin
-                $display("[IFDBG] cycle=%0d rst=%0b pc=0x%08x req=%0b req_addr=0x%08x outstanding=%0b inst_valid=%0b inst=0x%08x fetch_pc=0x%08x ifid_valid=%0b ifid_pc=0x%08x ready=%0b hold=%0b flush=%0b",
-                         if_debug_cycle_q, cpu_rst, pc_curr, if_req_valid,
-                         if_req_addr_o, fetch_outstanding_q, inst_valid, inst,
-                         fetch_pc_q, if_id_valid, if_id_data.pc,
-                         if_id_fetch_ready, if_id_hold, if_id_flush);
-            end
-        end
-    end
-`endif
-
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            fetch_outstanding_q    <= 1'b0;
-            fetch_pc_q              <= 32'h8000_0000;
-            fetch_pred_taken_q      <= 1'b0;
-            fetch_pred_target_q     <= 32'd0;
-            fetch_local_pht_state_q <= 2'b01;
-            fetch_global_pht_state_q<= 2'b01;
-            fetch_chooser_state_q   <= 2'b10;
-            fetch_local_pht_idx_q   <= 8'd0;
-            fetch_global_pht_idx_q  <= 8'd0;
-            fetch_chooser_idx_q     <= 8'd0;
-        end else begin
-            // IROM_BRAM returns valid/data one clock after en/address.  Keep
-            // exactly one request in flight so the captured request metadata
-            // cannot be overwritten before that response enters IF/ID.
-            if (inst_valid)
-                fetch_outstanding_q <= 1'b0;
-            if (if_req_valid)
-                fetch_outstanding_q <= 1'b1;
-
-            if (if_req_valid) begin
-                fetch_pc_q               <= pc_curr;
-                fetch_pred_taken_q       <= if_full_pred_taken;
-                fetch_pred_target_q      <= if_full_pred_target;
-                fetch_local_pht_state_q  <= if_full_local_pht_state;
-                fetch_global_pht_state_q <= if_full_global_pht_state;
-                fetch_chooser_state_q    <= if_full_chooser_state;
-                fetch_local_pht_idx_q   <= if_full_local_pht_idx;
-                fetch_global_pht_idx_q  <= if_full_global_pht_idx;
-                fetch_chooser_idx_q     <= if_full_chooser_idx;
-            end
-        end
-    end
 
     `ifdef ENABLE_DIFFTEST
     wire [31:0]if_pc = pc_curr;
