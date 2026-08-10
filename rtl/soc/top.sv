@@ -24,7 +24,10 @@
 
 
 module top #(
-    parameter integer CPU_CLK_FREQ_HZ = 300_000_000,
+    // pll_inst drives cpu_clk at 200 MHz (see fpga_build/ip/pll/pll.xci).
+    // Keep the clock frequency configurable, but make the default match the
+    // generated clock so the UART divisor is correct on the board.
+    parameter integer CPU_CLK_FREQ_HZ = 200_000_000,
     parameter integer UART_BAUD_RATE  = 9_600
 )(
     input  wire i_sys_clk_p         ,
@@ -35,8 +38,6 @@ module top #(
     output wire [31:0] virtual_led  ,
     output wire [39:0] virtual_seg
 );
-
-    localparam int CPU_CLK_FREQ_HZ = 200000000;
 
     wire w_clk_50Mhz, cpu_clk;
     wire w_clk_rst;
@@ -101,4 +102,3 @@ module top #(
     );
 
 endmodule
-
