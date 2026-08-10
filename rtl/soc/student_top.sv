@@ -198,6 +198,7 @@ module student_top#(
     IROM u_irom(
             .clka (w_cpu_clk),
             .addra(pc_curr[15:2]),
+            .ena  (1'b1),
             .douta(inst)
         );
 `ifdef BOARD_DIAG_LED

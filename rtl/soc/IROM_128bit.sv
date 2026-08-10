@@ -1,5 +1,6 @@
 module IROM_128bit (
     input  logic        clka,
+    input  logic        ena,
     input  logic [11:0] a,    // 128-bit 块地址
     output logic [127:0] spo   // 拼接好的 128-bit 输出
 );
@@ -20,24 +21,28 @@ module IROM_128bit (
     IROM u_irom_word0 (
         .clka  (clka),
         .addra (word0_addr),
+        .ena   (ena),
         .douta (word0)
     );
 
     IROM u_irom_word1 (
         .clka  (clka),
         .addra (word1_addr),
+        .ena   (ena),
         .douta (word1)
     );
 
     IROM u_irom_word2 (
         .clka  (clka),
         .addra (word2_addr),
+        .ena   (ena),
         .douta (word2)
     );
 
     IROM u_irom_word3 (
         .clka  (clka),
         .addra (word3_addr),
+        .ena   (ena),
         .douta (word3)
     );
 

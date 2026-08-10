@@ -1,6 +1,7 @@
 module IROM (
     input  logic        clka,
     input  logic [13:0] addra,
+    input  logic        ena,
     output logic [31:0] douta
 );
     logic [31:0] mem [0:16383];
@@ -18,6 +19,8 @@ module IROM (
     // Match a Vivado Block Memory Generator without an extra output
     // register: address is sampled on clka, then douta changes after the edge.
     always_ff @(posedge clka) begin
-        douta <= mem[addra];
+        if (ena) begin
+            douta <= mem[addra];
+        end
     end
 endmodule
