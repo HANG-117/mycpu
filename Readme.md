@@ -1,8 +1,14 @@
 # MyCPU Project
-##使用说明
-  make run          默认运行floatemu
-  make run TEST=XXX 直接运行单个测试
-  make run_all      运行所有测试
+
+## 使用说明
+
+```bash
+make help
+make run TEST=pipeline
+make run_all
+make run_csr
+make rtthread_coremark_run
+```
 
 ## 项目结构
 

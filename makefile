@@ -1,43 +1,94 @@
 # ==============================================================================
-# MyCPU Verilator + Spike 差分测试构建脚本
+# MyCPU Makefile 使用说明
 # ==============================================================================
-#   make run                          运行单个测试，默认 TEST=pipeline，默认开启 Spike 差分
-#   make run TEST=branch              运行 tests/elf/branch 对应测试
-#   make run TEST=branch DIFFTEST=0   运行单测但关闭 Spike 差分
-#   make run_all                      运行清单中的 C + RV32UI 测试并生成统一报告
 #
-#   make import_rv32ui                编译/导入并运行当前启用的 40 个 rv32ui 测试点
-#   make run_rv32ui                   只运行已导入的 rv32ui-p-* 测试点
+# 1. 基础编译与单项仿真
+#   make help
+#       显示常用目标。
+#   make all
+#       等价于 make run，默认运行 pipeline 差分测试。
+#   make prepare_tests
+#       编译 tests/src 下的 C 测试，并生成 IROM/DRAM HEX。
+#   make build
+#       准备测试镜像并编译 Verilator 仿真器。
+#   make sim
+#       只编译 Verilator 仿真器，不重新生成普通测试镜像。
+#   make run [TEST=pipeline] [DIFFTEST=0|1]
+#       运行一个测试；DIFFTEST=1 使用 Spike，DIFFTEST=0 为 RTL-only。
+#       示例：make run TEST=branch
 #
-#   make run_csr                      运行 CSR 清单；签名出现即结束，失败才保留完整日志
-#   make clean_csr                    清理 csr_test 生成物和日志
-#   make test_rob                     运行自主 16 项双宽 ROB 模块定向测试
-#   make test_regfile_commit          运行双退休/中断桥接寄存器堆写口测试
-#   make test_csr_retire_counter      运行ROB双退休minstret计数测试
-#   make test_dual_fetch              运行双取指顺序、容量和slot1修正测试
-#   make test_pair_decode             运行双译码同包依赖与候选分类测试
-#   make test_dcache                  运行DCache与ROB-head store授权测试
-#   make ooo_smoke                    运行退休协议、ROB、寄存器堆、双取指和 pipeline 冒烟
+# 2. 指令与回归测试
+#   make run_all [REGRESSION_LIMIT=N]
+#       运行全部 C 测试和 RV32UI 测试，生成 regression/reports 报告。
+#   make run_rv32ui [REGRESSION_LIMIT=N]
+#       只运行已经导入的 rv32ui-p-* 测试。
+#   make import_rv32ui
+#       导入 RV32UI 镜像后运行 RV32UI 回归。
+#   make run_csr
+#       运行 csr_test 中的全部 CSR 定向测试。
+#   make regression [REGRESSION_LIMIT=N]
+#       运行 C、RV32UI 和 CSR 统一回归。
+# 3. 官方数据集
+#   make prepare_dataset
+#       把 coe/test_dataset 中的 COE 转成仿真镜像。
+#   make run_core_diff
+#       使用 Spike 和 shadow MMIO 运行当前官方数据集核心差分。
+#   make run_dataset
+#       使用真实板级 MMIO 运行官方数据集，不启用 Spike。
+#   make prune_dataset_reports
+#       保留最近的官方数据集报告。
 #
-#   make prepare_dataset              从 coe/test_dataset 生成仿真所需 hex/bin/elf
-#   make run_core_diff                官方数据集核心差分模式，启用 Spike 和 flat MMIO
-#   make run_dataset                  官方数据集真实板级 MMIO trace 模式，仅 RTL
-#   make clean_dataset                清理官方数据集生成物和 reports
+# 4. RT-Thread / CoreMark
+#   make rtthread_nano_build
+#       编译 RT-Thread Nano smoke 镜像。
+#   make rtthread_nano_run
+#       在 Verilator 中运行 RT-Thread Nano smoke 镜像。
+#   make rtthread_coremark_build
+#       编译 RT-Thread + MSH + CoreMark 镜像。
+#   make rtthread_coremark_coe
+#       生成 FPGA 使用的 RT-Thread CoreMark COE 文件。
+#   make rtthread_coremark_run
+#   make rtthread_coremark_shell_run
+#       在可交互终端启动 RT-Thread CoreMark MSH；输入命令后按回车。
+#       无交互终端可用：
+#       make rtthread_coremark_run RTTHREAD_COREMARK_COMMAND=coremark
+#       rtthread_coremark_shell_run 是兼容别名。
+#   make rtos_import
+#       把 RT-Thread smoke 镜像导入 coe/rtthread_dataset。
+#   make rtos_core_diff
+#       使用 Spike 差分运行 RT-Thread 数据集。
+#   make rtos_board_trace
+#       使用真实 timer/MMIO 运行 RT-Thread RTL trace。
 #
-#   make rtthread_nano_build          编译 mycpu_rtthread_nano 的 smoke 镜像
-#   make rtthread_nano_run            在 Verilator 中运行 RT-Thread smoke 镜像
-#   make rtthread_coremark_build      编译 RT-Thread + MSH + CoreMark 镜像（不自动跑）
-#   make rtthread_coremark_coe        一键生成板上 CoreMark COE 到 coe/rtthread_dataset
-#   make rtthread_coremark_run        启动 RT-Thread 仿真，在 MSH 中手动输入 coremark
-#   make rtthread_coremark_clean      清理 mycpu_rtthread_nano/build
-#   make rtos_import                  编译并导入 RT-Thread smoke 数据集
-#   make rtos_core_diff               使用 MYCPU_SIM_DIFFTEST=1 做 Spike 差分
-#   make rtos_board_trace             使用真实 timer/MMIO 做板级 RTL trace
-#   RTTHREAD_MAX_CYCLES=<N>           设置 RT-Thread smoke 最大仿真周期
-#   RTTHREAD_COREMARK_ITERATIONS=<N>  设置 CoreMark 迭代次数，0 表示官方自动标定
-#   RTTHREAD_REPORT_DIR=<path>        设置 RT-Thread 日志和 summary 输出目录
+# 5. RTL 模块测试
+#   make test_uart_fifo_wrapper     UART 异步 FIFO 收发测试。
+#   make test_dcache                DCache 与 MEM 级测试。
+#   make test_board_uart_probe      板级 UART 探测模块测试。
+#   make test_twin_controller       数字孪生控制器测试。
+#   make test_twin_uart_link        数字孪生 UART 链路测试。
 #
-#   make clean                        清理通用仿真生成物、普通测试 hex/log/vcd
+# 6. 综合检查
+#   make yosys_module [YOSYS_TOP=myCPU]
+#       使用 Yosys 综合指定模块。
+#
+# 7. 清理
+#   make clean                      清理普通仿真产物和回归报告。
+#   make clean_reports              只清理 regression/reports。
+#   make clean_csr                  清理 CSR 测试产物。
+#   make clean_dataset              清理官方数据集产物。
+#   make rtthread_nano_clean
+#   make rtthread_coremark_clean    清理 RT-Thread 构建产物。
+#   make rtos_clean                 清理导入的 RT-Thread 数据集与报告。
+#
+# 常用可覆盖参数：
+#   TEST=pipeline                    普通单测名称。
+#   DIFFTEST=0|1                     是否启用 Spike 差分。
+#   REGRESSION_LIMIT=N               每个普通回归测试组最多运行 N 项。
+#   MYCPU_CPU_FREQ_HZ=150000000      RT-Thread 使用的 CPU 频率。
+#   RTTHREAD_MAX_CYCLES=N            RT-Thread smoke 最大仿真周期。
+#   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 10000，0 表示自动标定。
+#   RTTHREAD_COREMARK_MAX_CYCLES=N    CoreMark 最大仿真周期。
+#   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
 # ==============================================================================
 
 SHELL := /bin/bash
@@ -107,7 +158,9 @@ RTTHREAD_REPORT_DIR ?= regression/reports/rtthread
 RTTHREAD_COREMARK_ELF      = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.elf
 RTTHREAD_COREMARK_IROM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.irom.hex
 RTTHREAD_COREMARK_DRAM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.dram.hex
-RTTHREAD_COREMARK_ITERATIONS ?= 0
+# 留空时使用 RT-Thread 子工程中的默认值；仅在命令行明确指定时向下传递。
+RTTHREAD_COREMARK_ITERATIONS ?=
+RTTHREAD_COREMARK_ITERATIONS_ARG = $(if $(strip $(RTTHREAD_COREMARK_ITERATIONS)),RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS),)
 RTTHREAD_COREMARK_MAX_CYCLES ?= 5000000000
 RTTHREAD_COREMARK_COMMAND ?=
 RTTHREAD_OPT_FLAGS ?= -O2
@@ -139,8 +192,7 @@ YOSYS_SV_SRCS = \
 	$(sort $(filter-out $(YOSYS_CORE_DEFS),$(wildcard $(RTL_DIR)/core/*.sv))) \
 	$(RTL_DIR)/core_top/myCPU.sv
 
-SIM_CONFIG_SRC = $(wildcard $(SIM_DIR)/sim_config.cpp)
-C_SRC = $(SIM_DIR)/sim_main.cpp $(SIM_CONFIG_SRC)
+C_SRC = $(SIM_DIR)/sim_main.cpp
 C_HEADERS = $(wildcard $(SIM_DIR)/*.hpp)
 
 # --- Spike 依赖路径 ---
@@ -160,37 +212,29 @@ VFLAGS += -DENABLE_DIFFTEST -DVIVADO_SIM_DEBUG
 CFLAGS  = -std=c++17 -I$(SPIKE_INC) -O2
 LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
 
-.PHONY: all build sim run run_all run_rv32ui run_csr clean_csr clean clean_reports prepare_tests import_rv32ui \
-        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression regression_coremark \
-        regression_coremark_difftest run_v2 run_v2_core_diff run_v2_board_trace clean_v2 \
+.PHONY: help all build sim run run_case run_all run_rv32ui run_csr clean_csr clean clean_reports prepare_tests import_rv32ui \
+        prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression \
         rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
-        test_sim_config test_retire_protocol test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper test_rob test_regfile_commit test_csr_retire_counter test_dual_fetch test_pair_decode test_dcache ooo_smoke \
-        prune_dataset_reports test_report_prune perf_baseline yosys_core yosys_module
+        test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper \
+        prune_dataset_reports yosys_module
 
-test_report_prune:
-	@test -f tests/test_prune_dataset_reports.py || (echo "test_prune_dataset_reports.py not present on this branch; skipping test_report_prune" && exit 0)
-	python3 -m unittest tests/test_prune_dataset_reports.py
+help:
+	@echo "Common simulation targets:"
+	@echo "  make run [TEST=pipeline] [DIFFTEST=0|1]"
+	@echo "  make run_all [REGRESSION_LIMIT=N]"
+	@echo "  make run_rv32ui [REGRESSION_LIMIT=N]"
+	@echo "  make run_csr"
+	@echo "  make regression [REGRESSION_LIMIT=N]"
+	@echo "Dataset targets: run_core_diff, run_dataset, clean_dataset"
+	@echo "RT-Thread targets: rtthread_nano_run, rtthread_coremark_run, rtthread_coremark_coe"
+	@echo "Hardware tests: test_uart_fifo_wrapper, test_dcache"
 
 prune_dataset_reports:
 	@mkdir -p $(DATASET_REPORT_DIR)
 	@python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) \
 		--keep $(DATASET_REPORT_KEEP)
-
-test_retire_protocol:
-	@test -f tests/retire_protocol_test.cpp || (echo "retire_protocol_test.cpp not present on this branch; skipping test_retire_protocol" && exit 0)
-	$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(SIM_DIR) \
-		tests/retire_protocol_test.cpp -o /tmp/mycpu_retire_protocol_test
-	/tmp/mycpu_retire_protocol_test
-
-test_sim_config:
-	@test -f $(SIM_DIR)/sim_config.cpp || (echo "sim_config.cpp not present on this branch; skipping test_sim_config" && exit 0)
-	@test -f tests/sim_config_test.cpp || (echo "sim_config_test.cpp not present on this branch; skipping test_sim_config" && exit 0)
-	$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(SIM_DIR) \
-		$(SIM_DIR)/sim_config.cpp tests/sim_config_test.cpp \
-		-o /tmp/mycpu_sim_config_test
-	/tmp/mycpu_sim_config_test
 
 test_board_uart_probe:
 	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
@@ -215,68 +259,6 @@ test_uart_fifo_wrapper:
 		--top-module tb_uart_fifo_wrapper --Mdir /tmp/mycpu_uart_fifo_wrapper_obj \
 		$(RTL_DIR)/soc/uart.sv $(RTL_DIR)/soc/uart_fifo_wrapper.sv tests/tb_uart_fifo_wrapper.sv
 	/tmp/mycpu_uart_fifo_wrapper_obj/Vtb_uart_fifo_wrapper
-
-test_rob:
-	@test -f tests/tb_rob.sv || (echo "tb_rob.sv not present on this branch; skipping test_rob" && exit 0)
-	@test -f $(RTL_DIR)/package/cpu_rob_pkg.sv || (echo "cpu_rob_pkg.sv not present on this branch; skipping test_rob" && exit 0)
-	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
-		--top-module tb_rob --Mdir /tmp/mycpu_rob_obj \
-		$(RTL_DIR)/package/cpu_retire_pkg.sv \
-		$(RTL_DIR)/package/cpu_rob_pkg.sv \
-		$(RTL_DIR)/core/rob.sv tests/tb_rob.sv
-	/tmp/mycpu_rob_obj/Vtb_rob
-
-test_regfile_commit:
-	@test -f tests/tb_regfile_commit.sv || (echo "tb_regfile_commit.sv not present on this branch; skipping test_regfile_commit" && exit 0)
-	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
-		--top-module tb_regfile_commit --Mdir /tmp/mycpu_regfile_commit_obj \
-		$(RTL_DIR)/core/riscv_regfile.sv \
-		$(RTL_DIR)/core/regfile.sv tests/tb_regfile_commit.sv
-	/tmp/mycpu_regfile_commit_obj/Vtb_regfile_commit
-
-test_csr_retire_counter:
-	@test -f tests/tb_csr_retire_counter.sv || (echo "tb_csr_retire_counter.sv not present on this branch; skipping test_csr_retire_counter" && exit 0)
-	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
-		--top-module tb_csr_retire_counter --Mdir /tmp/mycpu_csr_retire_counter_obj \
-		$(RTL_DIR)/package/cpu_csr_pkg.sv \
-		$(RTL_DIR)/core/csr_file.sv tests/tb_csr_retire_counter.sv
-	/tmp/mycpu_csr_retire_counter_obj/Vtb_csr_retire_counter
-
-test_dual_fetch:
-	@test -f tests/tb_dual_fetch_frontend.sv || (echo "tb_dual_fetch_frontend.sv not present on this branch; skipping test_dual_fetch" && exit 0)
-	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
-		--top-module tb_dual_fetch_frontend --Mdir /tmp/mycpu_dual_fetch_obj \
-		$(RTL_DIR)/package/cpu_if_pkg.sv \
-		$(RTL_DIR)/core/if_stage.sv $(RTL_DIR)/core/if_id_reg.sv \
-		tests/tb_dual_fetch_frontend.sv
-	/tmp/mycpu_dual_fetch_obj/Vtb_dual_fetch_frontend
-
-test_pair_decode:
-	@test -f tests/tb_pair_decode.sv || (echo "tb_pair_decode.sv not present on this branch; skipping test_pair_decode" && exit 0)
-	@test -f $(RTL_DIR)/package/cpu_rob_pkg.sv || (echo "cpu_rob_pkg.sv not present on this branch; skipping test_pair_decode" && exit 0)
-	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
-		--top-module tb_pair_decode --Mdir /tmp/mycpu_pair_decode_obj \
-		-I$(RTL_DIR)/core \
-		$(RTL_DIR)/package/cpu_rob_pkg.sv \
-		$(RTL_DIR)/package/cpu_csr_pkg.sv \
-		$(RTL_DIR)/package/cpu_if_pkg.sv \
-		$(RTL_DIR)/package/cpu_id_pkg.sv \
-		$(RTL_DIR)/core/decoder.sv $(RTL_DIR)/core/cpu_pair_decode.sv \
-		tests/tb_pair_decode.sv
-	/tmp/mycpu_pair_decode_obj/Vtb_pair_decode
-
-ooo_smoke:
-	@python3 regression/scripts/run_regression.py --profile smoke
-
-perf_baseline:
-	@python3 regression/scripts/run_regression.py --profile performance
-
-yosys_core:
-	@test -f fpga_build/yosys_core.ys || (echo "fpga_build/yosys_core.ys not present on this branch; skipping yosys_core" && exit 0)
-	@mkdir -p fpga_build/reports
-	sv2v --top=myCPU --write=fpga_build/reports/myCPU_sv2v.v -DSYNTHESIS \
-		-I$(RTL_DIR)/core $(YOSYS_SV_SRCS)
-	yosys -Q -q -q fpga_build/yosys_core.ys
 
 YOSYS_TOP ?= myCPU
 yosys_module:
@@ -306,7 +288,7 @@ test_dcache:
 		tests/tb_mem_stage_dcache.sv
 	/tmp/mycpu_mem_dcache_obj/Vtb_mem_stage_dcache
 
-all: build run
+all: run
 
 prepare_tests:
 	@echo "-------------------------------------------------------"
@@ -325,7 +307,12 @@ $(SIM_EXEC): $(V_RTL_DEPS) $(C_SRC) $(C_HEADERS)
 	@echo "-------------------------------------------------------"
 	verilator $(VFLAGS) $(V_PKG_FILES) $(V_TOP_FILE) $(V_EXTRA_FILES) $(C_SRC) -CFLAGS "$(CFLAGS)" -LDFLAGS "$(LDFLAGS)"
 
-run: build $(SIM_EXEC)
+run: build
+	@$(MAKE) --no-print-directory run_case TEST=$(TEST) DIFFTEST=$(DIFFTEST)
+
+# Internal single-case entry used by the regression runner. Images are prepared
+# once by the public batch target instead of being rebuilt for every case.
+run_case: sim
 	@echo "-------------------------------------------------------"
 	@echo "=> [2/2] Running difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
@@ -387,17 +374,15 @@ rtthread_nano_clean:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) clean
 
 rtthread_coremark_build:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 		MYCPU_SIM_DIFFTEST=0 \
 		build
 
 rtthread_coremark_coe:
-	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark \
+	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS) \
 		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 		MYCPU_SIM_DIFFTEST=0 \
 		coremark_coe
@@ -408,6 +393,7 @@ rtthread_coremark_run: sim rtthread_coremark_coe
 	@echo "-------------------------------------------------------"
 	@echo "=> [RT-Thread CoreMark] Interactive MSH simulation"
 	@echo "=> When 'msh >' appears, type: coremark"
+	@echo "=> Non-interactive console: add RTTHREAD_COREMARK_COMMAND=coremark"
 	@echo "=> Use Ctrl-C to stop the simulation."
 	@echo "-------------------------------------------------------"
 	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \
@@ -426,33 +412,25 @@ rtthread_coremark_shell_run: rtthread_coremark_run
 
 rtthread_coremark_clean: rtthread_nano_clean
 
-run_all:
-	@python3 regression/scripts/run_regression.py --profile run_all
+REGRESSION_LIMIT ?=
+REGRESSION_LIMIT_ARG = $(if $(strip $(REGRESSION_LIMIT)),--limit $(REGRESSION_LIMIT),)
 
-run_rv32ui:
-	@python3 regression/scripts/run_regression.py --profile rv32ui
+run_all: prepare_tests sim
+	@python3 regression/scripts/run_regression.py --suites c_tests,rv32ui $(REGRESSION_LIMIT_ARG)
+
+run_rv32ui: prepare_tests sim
+	@python3 regression/scripts/run_regression.py --suites rv32ui $(REGRESSION_LIMIT_ARG)
 
 import_rv32ui:
 	@python3 tests/import_rv32ui.py
 	@$(MAKE) run_rv32ui
 
-run_csr:
-	@python3 regression/scripts/run_regression.py --profile csr
+run_csr: sim
+	@$(MAKE) -C csr_test run_all
 
-# Canonical full profile; the other public targets are profile aliases above.
-regression:
-	@python3 regression/scripts/run_regression.py --profile full
-
-# CoreMark correctness adapter.  It is separately runnable and disabled in the
-# default regression configuration because its fixed-iteration run may be long.
-regression_coremark:
-	@python3 regression/scripts/run_coremark.py $(if $(filter 1,$(COREMARK_DIFFTEST)),--difftest,)
-
-# Debug-only CoreMark entry: enable Spike and stop at the first mismatch.
-# The normal regression_coremark target remains RTL-only unless explicitly
-# invoked with COREMARK_DIFFTEST=1.
-regression_coremark_difftest:
-	@python3 regression/scripts/run_coremark.py --difftest
+# Full maintained regression: C, RV32UI and CSR.
+regression: prepare_tests sim
+	@python3 regression/scripts/run_regression.py --suites c_tests,rv32ui,csr $(REGRESSION_LIMIT_ARG)
 
 clean_csr:
 	@$(MAKE) -C csr_test clean
@@ -492,8 +470,6 @@ run_core_diff: sim prepare_dataset
 		+dataset_mode \
 		+dataset_patch_jal \
 		+dataset_flat_mmio \
-		+v2_mode \
-		+v2_flat_mmio \
 		+quiet_commit \
 		+no_wave \
 		+max_cycles=$(DATASET_MAX_CYCLES) \
@@ -584,7 +560,6 @@ run_dataset: sim prepare_dataset
 		+dram_file=$(DATASET_DRAM_HEX) \
 		+dataset_mode \
 		+dataset_patch_jal \
-		+v2_mode \
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
@@ -679,16 +654,6 @@ clean_dataset:
 	rm -f $(DATASET_DIR)/v2_image.S $(DATASET_DIR)/v2_link.ld $(DATASET_DIR)/v2.dump $(DATASET_ELF)
 	rm -rf $(DATASET_REPORT_DIR)
 	rm -rf $(LEGACY_DATASET_REPORT_DIR)
-
-# Official-v2 compatibility names.  Keep the established dataset targets as
-# the implementation so existing scripts and reports continue to work.
-run_v2: run_v2_core_diff
-
-run_v2_core_diff: run_core_diff
-
-run_v2_board_trace: run_dataset
-
-clean_v2: clean_dataset
 
 rtos_import: rtthread_nano_build
 	@echo "=> [RT-OS] Importing RT-Thread Nano images into $(RTOS_DATA_DIR) ..."

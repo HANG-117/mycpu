@@ -56,7 +56,6 @@ static bool detailed_commit_trace = false;
 static bool uart_console_enabled = false;
 static bool uart_console_input_closed = false;
 static std::string uart_console_command;
-static bool uart_rx_pulse_high = false;
 static bool uart_rx_inflight = false;
 static bool uart_prompt_pending = false;
 static std::deque<uint8_t> uart_rx_queue;
@@ -68,16 +67,17 @@ static void uart_console_drive(Vstudent_top* top)
 
     if (!uart_console_enabled) return;
 
-    if (uart_rx_pulse_high) {
-        uart_rx_pulse_high = false;
+    // Match the hardware FIFO contract: valid and data remain stable until
+    // cpu_uart_rx_consume acknowledges the byte.
+    if (uart_rx_inflight) {
+        top->cpu_uart_rx_valid = 1;
         return;
     }
 
-    if (!uart_rx_inflight && !uart_rx_queue.empty()) {
+    if (!uart_rx_queue.empty()) {
         top->cpu_uart_rx_data = uart_rx_queue.front();
         uart_rx_queue.pop_front();
         top->cpu_uart_rx_valid = 1;
-        uart_rx_pulse_high = true;
         uart_rx_inflight = true;
     }
 }
@@ -904,9 +904,9 @@ int main(int argc, char** argv)
         } else if (arg.rfind("+difftest_context=", 0) == 0) {
             std::string value = arg.substr(std::string("+difftest_context=").size());
             difftest_context_count = static_cast<size_t>(std::strtoull(value.c_str(), nullptr, 0));
-        } else if (arg == "+dataset_mode" || arg == "+v2_mode") {
+        } else if (arg == "+dataset_mode") {
             dataset_mode = true;
-        } else if (arg == "+dataset_flat_mmio" || arg == "+v2_flat_mmio") {
+        } else if (arg == "+dataset_flat_mmio") {
             dataset_flat_mmio = true;
         } else if (arg == "+no_wave") {
             no_wave = true;
@@ -948,7 +948,7 @@ int main(int argc, char** argv)
         std::cerr << "Usage: " << argv[0]
                   << " elf_file +hex_file=hex_file +dram_file=dram_file "
                   << "[+no_difftest] [+ecall_exit] [+ignore_x31_fail] [+difftest_context=N] "
-                  << "[+dataset_mode|+v2_mode] [+dataset_flat_mmio|+v2_flat_mmio] "
+                  << "[+dataset_mode] [+dataset_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] [+uart_console] [+uart_command=CMD] "
                   << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
         return 1;

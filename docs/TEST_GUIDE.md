@@ -79,30 +79,16 @@ cpu_tests/02_riscv-arch-test
 
 ## 2.3 CoreMark
 
-路径：
-
-```text
-cpu_tests/03_coremark
-```
-
-测试目的：
-
-- 验证较长 C 程序在当前 CPU 上的指令级正确性。
-- 覆盖函数调用、栈、load/store、分支、乘法、链表、矩阵和状态机等综合路径。
-- 作为后续性能评估入口，但当前阶段主要用于正确性回归。
-
-difftest 机制：
-
-- Verilator 仿真中 RTL 每提交一条指令，与 Spike 执行结果进行 PC、instruction 和寄存器写回比较。
-- CoreMark 使用 `mcycle` / `minstret` 等计数器 CSR 进行计时。
-- 由于 RTL 与 Spike 的时间模型不同，counter CSR 读值不能按普通 GPR 写回直接比较。
-- 当前 `sim/sim_main.cpp` 对 counter CSR 读进行专门处理：Spike 仍执行该指令，但在命中 `mcycle`、`mcycleh`、`minstret`、`minstreth` 后，将 Spike 对应 GPR 同步为 RTL 写回值，避免后续 store/load 状态分叉。
-
-运行命令：
+原来的裸机 CoreMark 外部源码目录已经不存在，因此不再属于当前回归。
+现在只维护 RT-Thread + MSH 下的 CoreMark：
 
 ```sh
-make regression_coremark COREMARK_DIFFTEST=1
+make rtthread_coremark_run
+make rtthread_coremark_coe
 ```
+
+第一个命令用于 Verilator 串口/MSH 仿真；第二个命令生成 FPGA 使用的
+IROM/DRAM COE。系统启动进入 `msh` 后输入 `coremark` 运行测试。
 
 ## 2.4 Embench
 
@@ -166,4 +152,5 @@ sim/sim_main.cpp
 - difftest 不比较该条指令的 counter CSR 写回值。
 - 若该指令写回 `rd != x0`，则在 Spike 执行后用 RTL 写回值同步 Spike 对应 GPR。
 
-这样可以避免 CoreMark 中 `csrr a5,mcycle` 后续 `sw a5,...` 导致 RTL memory 与 Spike memory 分叉，同时不影响普通 CSR 和普通寄存器写回比较。
+这样可以避免计数器 CSR 读值继续传播后导致 RTL memory 与 Spike memory
+分叉，同时不影响普通 CSR 和普通寄存器写回比较。

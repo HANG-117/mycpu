@@ -112,10 +112,7 @@ module perip_bridge(
     integer dataset_init_i;
 
     initial begin
-        // v2_flat_mmio is the canonical switch.  dataset_flat_mmio remains an
-        // input-compatible alias for reports/scripts created on this branch.
-        dataset_flat_mmio_en = $test$plusargs("v2_flat_mmio") ||
-                               $test$plusargs("dataset_flat_mmio");
+        dataset_flat_mmio_en = $test$plusargs("dataset_flat_mmio");
 
         for (dataset_init_i = 0; dataset_init_i < 1024; dataset_init_i = dataset_init_i + 1) begin
             dataset_flat_mmio_mem[dataset_init_i] = 32'd0;
@@ -165,8 +162,9 @@ module perip_bridge(
                               !perip_wen &&
                               (perip_addr == UART_RXDATA_ADDR);
 
-    // The pipeline can hold one load address for several CPU clocks.  Pop
-    // exactly once when that RXDATA access first appears, not once per clock.
+    // The pipeline may hold one load address for several clocks.  Pop exactly
+    // once when RXDATA first appears.  uart_rx_data_q remains unchanged after
+    // the pop so the retiring load cannot see the following FIFO byte.
     assign uart_rx_consume_o = uart_rx_read_level &&
                                !uart_rx_read_seen &&
                                uart_rx_valid_q;

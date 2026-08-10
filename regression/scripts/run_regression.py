@@ -131,7 +131,8 @@ def discover_generated_tests(suite: dict[str, Any], limit: int) -> list[str]:
     tests = [
         path.name for path in elf_dir.iterdir()
         if path.is_file() and not path.name.startswith(".")
-        and path.name.startswith(include_prefix) and not path.name.startswith(exclude_prefix)
+        and path.name.startswith(include_prefix)
+        and (not exclude_prefix or not path.name.startswith(exclude_prefix))
     ]
     tests.sort()
     return tests[:limit] if limit else tests
@@ -191,28 +192,6 @@ def run_csr_suite(suite_name: str, suite: dict[str, Any], commit: str) -> list[d
     return rows
 
 
-def run_coremark_suite(suite_name: str, suite: dict[str, Any], commit: str) -> list[dict[str, str]]:
-    """Delegate CoreMark to its adapter and mirror its strict JSON verdict."""
-    exit_code, timed_out, elapsed, output = execute(suite["command"], int(suite["timeout_seconds"]))
-    log_path = write_log(suite_name, "run", output)
-    report_path = ROOT / suite["report"]
-    try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-        status = report["status"]
-        reason = report.get("reason", "CoreMark adapter result")
-    except (OSError, KeyError, json.JSONDecodeError):
-        verdict = classify_log(output, exit_code, timed_out, "test_pass_marker")
-    else:
-        if timed_out:
-            verdict = Verdict("TIMEOUT", "wall-clock timeout")
-        elif status not in {"PASS", "FAIL", "TIMEOUT", "INFRA_ERROR"}:
-            verdict = Verdict("INFRA_ERROR", "invalid CoreMark adapter report")
-        else:
-            verdict = Verdict(status, reason)
-    print(f"[{verdict.status:<13}] {suite_name}/coremark ({elapsed:.1f}s)")
-    return [result_row(suite_name, "coremark", verdict, elapsed, exit_code, log_path, commit)]
-
-
 def not_configured_row(suite_name: str, suite: dict[str, Any], config: dict[str, Any], commit: str) -> dict[str, str]:
     source = suite.get("source", "")
     source_path = config["third_party_sources"].get(source, {}).get("path", "unknown")
@@ -252,8 +231,6 @@ def main() -> int:
             rows.extend(run_generated_suite(suite_name, suite, commit, args.limit))
         elif suite["kind"] == "legacy_batch":
             rows.extend(run_csr_suite(suite_name, suite, commit))
-        elif suite["kind"] == "coremark":
-            rows.extend(run_coremark_suite(suite_name, suite, commit))
         else:
             rows.append(result_row(
                 suite_name, "__unsupported__", Verdict("INFRA_ERROR", "unknown enabled suite type"),
