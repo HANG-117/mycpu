@@ -20,7 +20,9 @@ module tb_if_id_fifo;
     logic [7:0]  pred_override_chooser_idx_i;
     if_id_data_t if_data_i;
     logic        if_pred_taken_i;
+    logic        fetch_valid_i;
     logic        fetch_ready_o;
+    logic        fetch_request_ready_o;
     logic        if_id_valid_o;
     if_id_data_t if_id_data_o;
     logic        if_pred_taken_o;
@@ -43,7 +45,9 @@ module tb_if_id_fifo;
         .pred_override_chooser_idx_i,
         .if_data_i,
         .if_pred_taken_i,
+        .fetch_valid_i,
         .fetch_ready_o,
+        .fetch_request_ready_o,
         .if_id_valid_o,
         .if_id_data_o,
         .if_pred_taken_o
@@ -112,6 +116,7 @@ module tb_if_id_fifo;
         pred_override_local_idx_i = '0;
         pred_override_global_idx_i = '0;
         pred_override_chooser_idx_i = '0;
+        fetch_valid_i = 1'b1;
         drive_fetch(32'h0, 32'h13, 1'b0);
 
         tick();

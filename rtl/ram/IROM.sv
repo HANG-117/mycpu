@@ -1,12 +1,12 @@
 module IROM (
-    input  logic [13:0] a,
-    output logic [31:0] spo
+    input  logic        clka,
+    input  logic [13:0] addra,
+    output logic [31:0] douta
 );
     logic [31:0] mem [0:16383];
-    string hex_file; // 声明一个字符串变量用来存路径
+    string hex_file;
 
     initial begin
-        // 去命令行里找 "+hex_file=xxxx" 这个参数
         if ($value$plusargs("hex_file=%s", hex_file)) begin
             $readmemh(hex_file, mem);
             $display("[RTL] IROM Loaded from: %s", hex_file);
@@ -14,5 +14,10 @@ module IROM (
             $display("[RTL] WARNING: No hex_file specified. Memory uninitialized!");
         end
     end
-    assign spo = mem[a];
+
+    // Match a Vivado Block Memory Generator without an extra output
+    // register: address is sampled on clka, then douta changes after the edge.
+    always_ff @(posedge clka) begin
+        douta <= mem[addra];
+    end
 endmodule

@@ -93,8 +93,9 @@ module perip_bridge(
                       (perip_addr <  IROM_ADDR_END);
 
     IROM u_irom_data_read (
-        .a   (perip_addr[15:2]),
-        .spo (irom_rdata)
+        .clka  (clk),
+        .addra (perip_addr[15:2]),
+        .douta (irom_rdata)
     );
 
     // ============================================================

@@ -196,8 +196,9 @@ module student_top#(
     );
 
     IROM u_irom(
-            .a(pc_curr[15:2]),
-            .spo(inst)
+            .clka (w_cpu_clk),
+            .addra(pc_curr[15:2]),
+            .douta(inst)
         );
 `ifdef BOARD_DIAG_LED
     always_ff @(posedge w_cpu_clk) begin

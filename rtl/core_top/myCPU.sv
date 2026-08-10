@@ -45,6 +45,18 @@ module myCPU(
     logic  [7:0] if_local_pht_idx;
     logic  [7:0] if_global_pht_idx;
     logic  [7:0] if_chooser_idx;
+    logic        if_irom_req_fire;
+    logic        if_irom_rsp_valid_q;
+    logic        if_id_request_ready;
+    logic [31:0] if_rsp_pc_q;
+    logic        if_rsp_pred_taken_q;
+    logic [31:0] if_rsp_pred_target_q;
+    logic  [1:0] if_rsp_local_pht_state_q;
+    logic  [1:0] if_rsp_global_pht_state_q;
+    logic  [1:0] if_rsp_chooser_state_q;
+    logic  [7:0] if_rsp_local_pht_idx_q;
+    logic  [7:0] if_rsp_global_pht_idx_q;
+    logic  [7:0] if_rsp_chooser_idx_q;
     
 
     // ============================================================
@@ -438,16 +450,38 @@ module myCPU(
     // ============================================================
     // 取指（IF）
     // ============================================================
+    // Vivado Block Memory Generator is a synchronous-read memory.  Capture
+    // every request's metadata on the same edge on which IROM samples pc_curr;
+    // during the following cycle it is aligned with inst/douta.
+    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
+        if (cpu_rst) begin
+            if_irom_rsp_valid_q <= 1'b0;
+        end else begin
+            if_irom_rsp_valid_q <= if_irom_req_fire;
+            if (if_irom_req_fire) begin
+                if_rsp_pc_q               <= pc_curr;
+                if_rsp_pred_taken_q       <= if_pred_taken;
+                if_rsp_pred_target_q      <= if_pred_target;
+                if_rsp_local_pht_state_q  <= if_local_pht_state;
+                if_rsp_global_pht_state_q <= if_global_pht_state;
+                if_rsp_chooser_state_q    <= if_chooser_state;
+                if_rsp_local_pht_idx_q    <= if_local_pht_idx;
+                if_rsp_global_pht_idx_q   <= if_global_pht_idx;
+                if_rsp_chooser_idx_q      <= if_chooser_idx;
+            end
+        end
+    end
+
     if_stage u_if_stage(
-        .pc_from_reg_i     (pc_curr),
-        .if_pred_target_i  (if_pred_target),
+        .pc_from_reg_i     (if_rsp_pc_q),
+        .if_pred_target_i  (if_rsp_pred_target_q),
         .if_irom_data_i    (inst), 
-        .if_local_pht_state_i (if_local_pht_state),
-        .if_global_pht_state_i(if_global_pht_state),
-        .if_chooser_state_i   (if_chooser_state),
-        .if_local_pht_idx_i   (if_local_pht_idx),
-        .if_global_pht_idx_i  (if_global_pht_idx),
-        .if_chooser_idx_i     (if_chooser_idx),
+        .if_local_pht_state_i (if_rsp_local_pht_state_q),
+        .if_global_pht_state_i(if_rsp_global_pht_state_q),
+        .if_chooser_state_i   (if_rsp_chooser_state_q),
+        .if_local_pht_idx_i   (if_rsp_local_pht_idx_q),
+        .if_global_pht_idx_i  (if_rsp_global_pht_idx_q),
+        .if_chooser_idx_i     (if_rsp_chooser_idx_q),
         .if_data_o         (if_data)
     );
     
@@ -470,8 +504,10 @@ module myCPU(
         .pred_override_global_idx_i(bp_l1_global_pht_idx),
         .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_data),
-        .if_pred_taken_i   (if_pred_taken),
+        .if_pred_taken_i   (if_rsp_pred_taken_q),
+        .fetch_valid_i     (if_irom_rsp_valid_q),
         .fetch_ready_o     (if_id_fetch_ready),
+        .fetch_request_ready_o(if_id_request_ready),
         .if_pred_taken_o   (if_id_pred_taken),
         .if_id_valid_o     (if_id_valid),
         .if_id_data_o      (if_id_data)
@@ -852,14 +888,16 @@ module myCPU(
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
     assign if_stall_w   = 1'b0;
-    assign pc_hold      = !if_id_fetch_ready && !pc_redirect_valid;
-    assign if_id_hold   = pc_hold;
+    assign if_irom_req_fire = if_id_request_ready &&
+                               !pc_redirect_valid && !cpu_rst;
+    assign pc_hold      = !if_irom_req_fire;
+    assign if_id_hold   = 1'b0;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地
     // update enable，并各自处理 redirect/trap 对 valid 标签的影响。
     assign if_id_flush   = redirect_valid || trap_flush;
 
     `ifdef ENABLE_DIFFTEST
-    wire [31:0]if_pc = pc_curr;
+    wire [31:0]if_pc = if_rsp_pc_q;
     wire [31:0]id_pc = id_data.pc;
     wire id_valid = if_id_valid;
     wire [31:0]ex1_pc = id_ex_data.pc;

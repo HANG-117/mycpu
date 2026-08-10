@@ -18,7 +18,9 @@ module if_id_reg import cpu_if_pkg::*;(
 
     input  if_id_data_t if_data_i,
     input  logic        if_pred_taken_i,
+    input  logic        fetch_valid_i,
     output logic        fetch_ready_o,
+    output logic        fetch_request_ready_o,
     output logic        if_id_valid_o,
     output if_id_data_t if_id_data_o,
     output logic        if_pred_taken_o
@@ -40,17 +42,33 @@ module if_id_reg import cpu_if_pkg::*;(
     logic        push;
     logic        pop;
     logic        head_valid;
+    logic [1:0]  count_after_transfer;
 
     assign head_valid      = (count_q != 2'd0);
     assign fetch_ready_o   = (count_q != 2'd2);
-    assign fetch_accept    = !stall_i && !flush_i && !front_flush_i;
+    assign fetch_accept    = fetch_valid_i && !stall_i &&
+                             !flush_i && !front_flush_i;
     // A redirect may overwrite an otherwise free physical slot because the
     // queue state is invalidated on the same edge.  Keeping that harmless
     // write enabled prevents late flush/front_flush signals from becoming
     // clock enables on the wide payload banks.
-    assign payload_write   = !stall_i && fetch_ready_o;
+    assign payload_write   = fetch_valid_i && !stall_i && fetch_ready_o;
     assign push            = fetch_accept && fetch_ready_o;
     assign pop             = consume_i && head_valid;
+
+    // Reserve a FIFO slot for the response of a synchronous IROM request.
+    // A request issued now returns after the edge, so the post-transfer FIFO
+    // occupancy must leave one free entry for that response.
+    always_comb begin
+        count_after_transfer = count_q;
+        unique case ({push, pop})
+            2'b10: count_after_transfer = count_q + 2'd1;
+            2'b01: count_after_transfer = count_q - 2'd1;
+            default: begin
+            end
+        endcase
+    end
+    assign fetch_request_ready_o = (count_after_transfer != 2'd2);
     assign if_id_valid_o   = head_valid;
     assign if_id_data_o    = head_q ? slot1_data_q : slot0_data_q;
     assign if_pred_taken_o = head_q ? slot1_pred_q : slot0_pred_q;

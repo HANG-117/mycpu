@@ -64,6 +64,8 @@ module mem_stage (
     logic cached_store;
     logic active_cached_load;
     logic active_cached_store;
+    logic active_uncached_irom_load;
+    logic irom_load_ready_q;
     logic memory_token_killed;
     logic mem_operation_complete;
     logic mem_result_fire;
@@ -126,6 +128,11 @@ module mem_stage (
                                 request_enable_i;
     assign active_cached_store = cached_store && !ctrl_i.exc_valid &&
                                  store_enable_i;
+    assign active_uncached_irom_load = ex_mem_valid_i && ctrl_i.load &&
+                                       request_enable_i &&
+                                       !ctrl_i.exc_valid && !dram_hit &&
+                                       (perip_addr_o >= 32'h8000_0000) &&
+                                       (perip_addr_o <  32'h8001_0000);
     assign memory_token_killed = (ctrl_i.load && !request_enable_i) ||
                                  (ctrl_i.store && !store_enable_i);
     assign dcache_req_valid = ex_mem_valid_i &&
@@ -140,6 +147,21 @@ module mem_stage (
             mem_operation_complete = dcache_rsp_valid;
         else if (active_cached_store)
             mem_operation_complete = dcache_req_ready;
+        else if (active_uncached_irom_load)
+            mem_operation_complete = irom_load_ready_q;
+    end
+
+    // The second IROM instance used for code/rodata loads has the same
+    // one-cycle synchronous-read behavior as the fetch IROM.  Hold EX/MEM for
+    // the address-sampling cycle, then consume douta on the following cycle.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            irom_load_ready_q <= 1'b0;
+        end else if (!active_uncached_irom_load || mem_result_fire) begin
+            irom_load_ready_q <= 1'b0;
+        end else begin
+            irom_load_ready_q <= 1'b1;
+        end
     end
 
     // A killed younger memory token must not become a WB result.  The
@@ -155,7 +177,8 @@ module mem_stage (
                              dcache_rsp_forwardable);
     assign mem_result_fire = result_valid_o && downstream_ready_i;
     assign mem_stall_o = ex_mem_valid_i && !memory_token_killed &&
-                         (active_cached_load || active_cached_store) &&
+                         (active_cached_load || active_cached_store ||
+                          active_uncached_irom_load) &&
                          !mem_operation_complete;
     assign allowin_o = !ex_mem_valid_i || memory_token_killed ||
                        mem_result_fire;
