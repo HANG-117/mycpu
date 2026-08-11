@@ -14,6 +14,7 @@ module perip_bridge(
     input  logic         clk                ,
     input  logic         cnt_clk            ,
     input  logic         rst                ,
+    input  logic [63:0]  time_counter_i     ,
 
     input  logic [31:0]  perip_addr         ,
     input  logic [31:0]  perip_wdata        ,
@@ -295,6 +296,7 @@ module perip_bridge(
     clint_timer clint_timer_inst (
         .clk          (clk),
         .rst          (rst),
+        .time_counter_i(time_counter_i),
         .bus_addr_i   (perip_addr),
         .bus_wdata_i  (perip_wdata),
         .bus_we_i     (perip_wen),

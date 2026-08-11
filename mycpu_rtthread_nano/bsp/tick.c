@@ -18,8 +18,20 @@ static rt_uint64_t tick_cycles;
 RT_USED volatile rt_uint32_t rtthread_trap_signature[4];
 
 static rt_uint64_t clint_mtime_read(void)
-{ 
-    return *((volatile rt_uint64_t *)MYCPU_CLINT_MTIME);
+{
+    volatile rt_uint32_t *mtime = (volatile rt_uint32_t *)MYCPU_CLINT_MTIME;
+    rt_uint32_t high_before;
+    rt_uint32_t high_after;
+    rt_uint32_t low;
+
+    do
+    {
+        high_before = mtime[1];
+        low = mtime[0];
+        high_after = mtime[1];
+    } while (high_before != high_after);
+
+    return ((rt_uint64_t)high_after << 32) | low;
 }
 
 static void clint_mtimecmp_write(rt_uint64_t value)
@@ -52,7 +64,7 @@ int rt_hw_tick_init(void)
     return 0;
 #else
 
-    tick_cycles = (rt_uint64_t)MYCPU_CPU_FREQ_HZ / RT_TICK_PER_SECOND;
+    tick_cycles = (rt_uint64_t)MYCPU_TIME_FREQ_HZ / RT_TICK_PER_SECOND;
     if (tick_cycles == 0)
         tick_cycles = 1;
 

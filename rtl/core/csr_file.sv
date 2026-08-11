@@ -29,6 +29,7 @@ module csr_file import cpu_csr_pkg::*; (
     input  logic        msip_i,
     input  logic        mtip_i,
     input  logic        meip_i,
+    input  logic [63:0] time_counter_i,
 
     output logic [31:0] mtvec_o,
     output logic [31:0] mepc_o,
@@ -155,6 +156,12 @@ module csr_file import cpu_csr_pkg::*; (
             CSR_MCYCLEH:   csr_rdata_o = mcycle[63:32];
             CSR_MINSTRET:  csr_rdata_o = minstret[31:0];
             CSR_MINSTRETH: csr_rdata_o = minstret[63:32];
+            CSR_CYCLE:     csr_rdata_o = mcycle[31:0];
+            CSR_CYCLEH:    csr_rdata_o = mcycle[63:32];
+            CSR_TIME:      csr_rdata_o = time_counter_i[31:0];
+            CSR_TIMEH:     csr_rdata_o = time_counter_i[63:32];
+            CSR_INSTRET:   csr_rdata_o = minstret[31:0];
+            CSR_INSTRETH:  csr_rdata_o = minstret[63:32];
             CSR_MHARTID:   csr_rdata_o = 32'b0;
 
             default: begin

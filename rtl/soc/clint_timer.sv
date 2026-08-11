@@ -8,7 +8,7 @@
 //   MTIME     0x0200_BFF8  64-bit, low word at +0, high word at +4
 //
 // Notes:
-// - mtime increments once per cpu clk in this simple implementation.
+// - mtime is derived from an external fixed-frequency platform time source.
 // - mtip_o stays high while mtime >= mtimecmp.
 // - Software clears timer interrupt by writing mtimecmp to a future value.
 // ============================================================
@@ -20,6 +20,7 @@ module clint_timer #(
 )(
     input  logic        clk,
     input  logic        rst,
+    input  logic [63:0] time_counter_i,
 
     input  logic [31:0] bus_addr_i,
     input  logic [31:0] bus_wdata_i,
@@ -33,13 +34,15 @@ module clint_timer #(
 );
 
     logic [63:0] mtime;
+    logic [63:0] mtime_offset;
     logic [63:0] mtimecmp;
     logic        msip;
     logic        mtip;
 
-    logic [63:0] mtime_next;
+    logic [63:0] mtime_offset_next;
     logic [63:0] mtimecmp_next;
     logic        msip_next;
+    logic [63:0] mtime_write_value;
 
     logic hit_msip;
     logic hit_mtimecmp_lo;
@@ -57,6 +60,7 @@ module clint_timer #(
 
     assign msip_o = msip;
     assign mtip_o = mtip;
+    assign mtime = time_counter_i + mtime_offset;
 
     function automatic [31:0] apply_wstrb32(
         input [31:0] old_value,
@@ -72,9 +76,10 @@ module clint_timer #(
     endfunction
 
     always_comb begin
-        mtime_next    = mtime + 64'd1;
+        mtime_offset_next = mtime_offset;
         mtimecmp_next = mtimecmp;
         msip_next     = msip;
+        mtime_write_value = mtime;
 
         if (bus_we_i && bus_hit_o) begin
             if (hit_msip) begin
@@ -84,21 +89,23 @@ module clint_timer #(
             end else if (hit_mtimecmp_hi) begin
                 mtimecmp_next[63:32] = apply_wstrb32(mtimecmp[63:32], bus_wdata_i, bus_be_i);
             end else if (hit_mtime_lo) begin
-                mtime_next[31:0] = apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
+                mtime_write_value[31:0] = apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
+                mtime_offset_next = mtime_write_value - time_counter_i;
             end else if (hit_mtime_hi) begin
-                mtime_next[63:32] = apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
+                mtime_write_value[63:32] = apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
+                mtime_offset_next = mtime_write_value - time_counter_i;
             end
         end
     end
 
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            mtime    <= 64'd0;
+            mtime_offset <= 64'd0;
             mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
             msip     <= 1'b0;
             mtip     <= 1'b0;
         end else begin
-            mtime    <= mtime_next;
+            mtime_offset <= mtime_offset_next;
             mtimecmp <= mtimecmp_next;
             msip     <= msip_next;
 
@@ -122,4 +129,3 @@ module clint_timer #(
     end
 
 endmodule
-

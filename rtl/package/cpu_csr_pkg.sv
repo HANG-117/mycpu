@@ -72,6 +72,14 @@ package cpu_csr_pkg;
     localparam logic [11:0] CSR_MCYCLEH   = 12'hB80;
     localparam logic [11:0] CSR_MINSTRETH = 12'hB82;
 
+    // Read-only counters visible through the standard unprivileged CSR map.
+    localparam logic [11:0] CSR_CYCLE     = 12'hC00;
+    localparam logic [11:0] CSR_TIME      = 12'hC01;
+    localparam logic [11:0] CSR_INSTRET   = 12'hC02;
+    localparam logic [11:0] CSR_CYCLEH    = 12'hC80;
+    localparam logic [11:0] CSR_TIMEH     = 12'hC81;
+    localparam logic [11:0] CSR_INSTRETH  = 12'hC82;
+
     localparam logic [11:0] CSR_MHARTID   = 12'hF14;
 
     // mstatus 位定义

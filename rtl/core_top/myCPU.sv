@@ -21,7 +21,8 @@ module myCPU(
     // 控制状态寄存器（CSR）：来自 SoC/CLINT/PLIC 的机器态中断输入
     input         irq_soft_i,   // MSIP：机器软件中断待处理
     input         irq_timer_i,  // MTIP：机器定时器中断待处理
-    input         irq_ext_i     // MEIP：机器外部中断待处理
+    input         irq_ext_i,    // MEIP：机器外部中断待处理
+    input  [63:0] time_counter_i // 固定 50 MHz 平台时间，供 time/timeh CSR 使用
 
 );
 
@@ -392,6 +393,7 @@ module myCPU(
         .msip_i         (irq_soft_i),
         .mtip_i         (irq_timer_i),
         .meip_i         (irq_ext_i),
+        .time_counter_i (time_counter_i),
 
         .mtvec_o        (mtvec),
         .mepc_o         (mepc),

@@ -6,10 +6,8 @@
 // 1. 寄存器读写辅助宏
 #define MYCPU_REG32(addr)  (*(volatile rt_uint32_t *)(addr))
 
-// 2. CPU 主频
-#ifndef MYCPU_CPU_FREQ_HZ
-#define MYCPU_CPU_FREQ_HZ         150000000UL
-#endif
+// 2. 固定平台时钟：time/timeh、CLINT mtime 都由 50 MHz 参考时钟驱动
+#define MYCPU_TIME_FREQ_HZ        50000000UL
 
 // 3. 板级外设 MMIO 地址 (与 perip_bridge.sv 对齐)
 #define MYCPU_MMIO_SW0            0x80200000UL

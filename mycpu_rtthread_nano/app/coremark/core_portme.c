@@ -4,7 +4,7 @@
 #include "coremark.h"
 
 #ifndef COREMARK_TICKS_PER_SECOND
-#define COREMARK_TICKS_PER_SECOND MYCPU_CPU_FREQ_HZ
+#define COREMARK_TICKS_PER_SECOND MYCPU_TIME_FREQ_HZ
 #endif
 
 volatile ee_s32 seed1_volatile = 0;
@@ -23,7 +23,7 @@ static volatile ee_u32 coremark_validated;
 static volatile ee_u32 coremark_error;
 static volatile ee_u32 coremark_short_run;
 
-static CORE_TICKS mycpu_read_mcycle(void)
+static CORE_TICKS mycpu_read_time(void)
 {
     ee_u32 high_before;
     ee_u32 high_after;
@@ -31,9 +31,9 @@ static CORE_TICKS mycpu_read_mcycle(void)
 
     do
     {
-        __asm__ volatile ("csrr %0, mcycleh" : "=r"(high_before));
-        __asm__ volatile ("csrr %0, mcycle" : "=r"(low));
-        __asm__ volatile ("csrr %0, mcycleh" : "=r"(high_after));
+        __asm__ volatile ("csrr %0, timeh" : "=r"(high_before));
+        __asm__ volatile ("csrr %0, time" : "=r"(low));
+        __asm__ volatile ("csrr %0, timeh" : "=r"(high_after));
     } while (high_before != high_after);
 
     return ((CORE_TICKS)high_after << 32) | low;
@@ -108,12 +108,12 @@ ee_u32 coremark_port_duration_too_short(void)
 
 void start_time(void)
 {
-    coremark_start_ticks = mycpu_read_mcycle();
+    coremark_start_ticks = mycpu_read_time();
 }
 
 void stop_time(void)
 {
-    coremark_stop_ticks = mycpu_read_mcycle();
+    coremark_stop_ticks = mycpu_read_time();
 }
 
 CORE_TICKS get_time(void)

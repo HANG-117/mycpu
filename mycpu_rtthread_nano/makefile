@@ -6,6 +6,9 @@
 #   make RTTHREAD_APP=coremark coremark_coe
 #                                      Build and package FPGA COE files.
 #   make clean                         Remove local build products.
+#
+# CoreMark reads the standard time/timeh CSRs driven by the board's fixed
+# 50 MHz reference clock.  Do not change its tick frequency when clk2 changes.
 
 RTTHREAD_APP ?= smoke
 
@@ -37,10 +40,9 @@ ARCH_FLAGS_ZICSR := -march=rv32im_zicsr -mabi=ilp32
 ARCH_FLAGS_LEGACY := -march=rv32im -mabi=ilp32
 ARCH_FLAGS ?= $(shell if printf '' | $(CC) $(ARCH_FLAGS_ZICSR) -x c - -S -o /dev/null >/dev/null 2>&1; then echo '$(ARCH_FLAGS_ZICSR)'; else echo '$(ARCH_FLAGS_LEGACY)'; fi)
 OPT_FLAGS ?= -O2
-MYCPU_CPU_FREQ_HZ ?= 150000000
 MYCPU_SIM_DIFFTEST ?= 0
 RTTHREAD_COREMARK_ITERATIONS ?= 10000
-RTTHREAD_COREMARK_TICKS_PER_SECOND ?= $(MYCPU_CPU_FREQ_HZ)
+RTTHREAD_COREMARK_TICKS_PER_SECOND := 50000000
 
 COREMARK_COE_DIR ?= ../coe/rtthread_dataset
 COREMARK_IROM_COE := $(COREMARK_COE_DIR)/rtthread_coremark.irom.coe
@@ -121,7 +123,6 @@ COMMON_FLAGS := \
 	-Wall \
 	-Wextra \
 	-D__riscv_xlen=32 \
-	-DMYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 	-DMYCPU_SIM_DIFFTEST=$(MYCPU_SIM_DIFFTEST) \
 	$(APP_DEFS) \
 	-I. \
@@ -149,7 +150,7 @@ check_toolchain:
 
 build: check_toolchain $(TARGET) $(IROM_HEX) $(DRAM_HEX) $(DUMP)
 	@$(READELF) -S $(TARGET) | grep -E '(\.text|\.rodata|\.data|\.bss)' || true
-	@echo "RT-Thread app=$(RTTHREAD_APP) opt='$(OPT_FLAGS)' freq=$(MYCPU_CPU_FREQ_HZ)Hz sim_difftest=$(MYCPU_SIM_DIFFTEST)"
+	@echo "RT-Thread app=$(RTTHREAD_APP) opt='$(OPT_FLAGS)' timebase=50000000Hz sim_difftest=$(MYCPU_SIM_DIFFTEST)"
 	@if [ "$(RTTHREAD_APP)" = "coremark" ]; then \
 		echo "CoreMark iterations=$(RTTHREAD_COREMARK_ITERATIONS), MSH autorun=disabled"; \
 	fi
@@ -198,7 +199,9 @@ coremark_coe: build
 		echo "dram_coe=coe/rtthread_dataset/rtthread_coremark.dram.coe"; \
 		echo "irom_words=$$IROM_WORDS/16384"; \
 		echo "dram_words=$$DRAM_WORDS/65536"; \
-		echo "cpu_freq_hz=$(MYCPU_CPU_FREQ_HZ)"; \
+		echo "timebase_hz=50000000"; \
+		echo "coremark_timer=csr_time_50mhz"; \
+		echo "coremark_ticks_per_second=$(RTTHREAD_COREMARK_TICKS_PER_SECOND)"; \
 		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
 		echo "coremark_autorun=0"; \
 		echo "shell_command=coremark"; \

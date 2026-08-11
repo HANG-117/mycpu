@@ -84,11 +84,11 @@
 #   TEST=pipeline                    普通单测名称。
 #   DIFFTEST=0|1                     是否启用 Spike 差分。
 #   REGRESSION_LIMIT=N               每个普通回归测试组最多运行 N 项。
-#   MYCPU_CPU_FREQ_HZ=150000000      RT-Thread 使用的 CPU 频率。
 #   RTTHREAD_MAX_CYCLES=N            RT-Thread smoke 最大仿真周期。
 #   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 10000，0 表示自动标定。
 #   RTTHREAD_COREMARK_MAX_CYCLES=N    CoreMark 最大仿真周期。
 #   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
+# CoreMark 计时固定读取 50 MHz time/timeh CSR；调整 clk2 时不要改计时编译宏。
 # ==============================================================================
 
 SHELL := /bin/bash
@@ -151,7 +151,6 @@ RTTHREAD_BSP_DIR      = mycpu_rtthread_nano
 RTTHREAD_ELF          = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.elf
 RTTHREAD_IROM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.irom.hex
 RTTHREAD_DRAM_HEX     = $(RTTHREAD_BSP_DIR)/build/rtthread_mycpu.dram.hex
-MYCPU_CPU_FREQ_HZ ?= 150000000
 MYCPU_SIM_DIFFTEST ?= 0
 RTTHREAD_MAX_CYCLES ?= 12000000
 RTTHREAD_REPORT_DIR ?= regression/reports/rtthread
@@ -321,7 +320,6 @@ run_case: sim
 rtthread_nano_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 		MYCPU_SIM_DIFFTEST=$(MYCPU_SIM_DIFFTEST) \
 		build
 
@@ -376,14 +374,12 @@ rtthread_nano_clean:
 rtthread_coremark_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 		MYCPU_SIM_DIFFTEST=0 \
 		build
 
 rtthread_coremark_coe:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
-		MYCPU_CPU_FREQ_HZ=$(MYCPU_CPU_FREQ_HZ) \
 		MYCPU_SIM_DIFFTEST=0 \
 		coremark_coe
 	@echo "Use the WSL command above to build. After programming the FPGA,"

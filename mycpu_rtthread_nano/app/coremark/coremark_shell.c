@@ -9,7 +9,7 @@
 #endif
 
 #ifndef COREMARK_TICKS_PER_SECOND
-#define COREMARK_TICKS_PER_SECOND MYCPU_CPU_FREQ_HZ
+#define COREMARK_TICKS_PER_SECOND MYCPU_TIME_FREQ_HZ
 #endif
 
 #define CM_MARK_READY 0xc0de0050u
@@ -106,7 +106,7 @@ static void cm_print_result(rt_uint32_t iterations,
     rt_uint32_t score_valid = 0;
 
     if (!smoke_mode && pass &&
-        cycles >= (CORE_TICKS)MYCPU_CPU_FREQ_HZ * 10u)
+        cycles >= (CORE_TICKS)COREMARK_TICKS_PER_SECOND * 10u)
     {
         score_valid = 1;
     }
@@ -176,6 +176,8 @@ int coremark(int argc, char **argv)
     mycpu_coremark_signature[0] = CM_MARK_START;
     rt_kprintf("[mycpu-coremark] start mode=%s iterations=%u\n",
                smoke_mode ? "smoke" : "score", requested_iterations);
+    rt_kprintf("[mycpu-coremark] timer=csr_time_50mhz ticks_per_second=%u\n",
+               (rt_uint32_t)COREMARK_TICKS_PER_SECOND);
 
     coremark_main();
 

@@ -60,6 +60,7 @@ module student_top#(
     (* ASYNC_REG = "TRUE" *) logic [7:0]  virtual_key_cpu_d2;
     logic [31:0] pc_curr;
     logic [31:0] inst;
+    logic [63:0] time_ticks_cpu;
 
     // ============================================================
     // 上板诊断信号
@@ -159,7 +160,15 @@ module student_top#(
         .dram_rsp_rdata (dram_rsp_rdata),
         .irq_soft_i  (irq_soft),
         .irq_timer_i (irq_timer),
-        .irq_ext_i   (1'b0)
+        .irq_ext_i   (1'b0),
+        .time_counter_i(time_ticks_cpu)
+    );
+
+    ref_time_counter u_ref_time_counter (
+        .ref_clk_i        (w_clk_50Mhz),
+        .cpu_clk_i        (w_cpu_clk),
+        .rst_i            (w_clk_rst),
+        .time_ticks_cpu_o (time_ticks_cpu)
     );
 
     // --- 外设桥接器 (perip_bridge) ---
@@ -167,6 +176,7 @@ module student_top#(
         .clk                (w_cpu_clk),
         .cnt_clk            (w_clk_50Mhz),
         .rst                (w_clk_rst),
+        .time_counter_i     (time_ticks_cpu),
         .perip_addr         (perip_addr),
         .perip_wdata        (perip_wdata),
         .perip_wen          (perip_wen),

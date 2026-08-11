@@ -259,7 +259,13 @@ static bool is_counter_csr_read(uint32_t inst)
     return csr_addr == 0xb00u ||  // mcycle
            csr_addr == 0xb80u ||  // mcycleh
            csr_addr == 0xb02u ||  // minstret
-           csr_addr == 0xb82u;    // minstreth
+           csr_addr == 0xb82u ||  // minstreth
+           csr_addr == 0xc00u ||  // cycle
+           csr_addr == 0xc80u ||  // cycleh
+           csr_addr == 0xc01u ||  // time
+           csr_addr == 0xc81u ||  // timeh
+           csr_addr == 0xc02u ||  // instret
+           csr_addr == 0xc82u;    // instreth
 }
 
 static void print_sim_stats(uint64_t cycle_count, uint64_t committed)

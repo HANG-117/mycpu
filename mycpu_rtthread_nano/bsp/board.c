@@ -73,7 +73,7 @@ void mycpu_board_fault(rt_uint32_t mcause, rt_uint32_t mepc)
 void rt_hw_us_delay(rt_uint32_t us)
 {
     rt_uint32_t start, now, delta;
-    rt_uint32_t ticks = us * (MYCPU_CPU_FREQ_HZ / 1000000UL);
+    rt_uint32_t ticks = us * (MYCPU_TIME_FREQ_HZ / 1000000UL);
 
     start = MYCPU_REG32(MYCPU_CLINT_MTIME);
     do
