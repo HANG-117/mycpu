@@ -84,6 +84,47 @@ static ee_u32 text_contains(const char *text, const char *needle)
     return 0;
 }
 
+#if HAS_FLOAT
+// RT-Thread Nano's compact rt_vsnprintf intentionally has no %f support.
+// CoreMark needs decimal reports, so format its software float values locally.
+// A typed interface avoids C varargs promoting float to double.  GCC emits
+// RV32IM single-precision libgcc helpers; no F instructions are required.
+static void coremark_format_soft_float(char *buffer,
+                                       ee_size_t buffer_size,
+                                       ee_f32 value)
+{
+    ee_u32 whole;
+    ee_u32 fraction;
+    ee_u32 negative = 0;
+
+    if (value < 0.0f)
+    {
+        negative = 1;
+        value = -value;
+    }
+
+    whole = (ee_u32)value;
+    fraction = (ee_u32)((value - (ee_f32)whole) * 1000000.0f + 0.5f);
+    if (fraction >= 1000000u)
+    {
+        whole++;
+        fraction -= 1000000u;
+    }
+
+    rt_snprintf(buffer, (rt_size_t)buffer_size, "%s%u.%06u",
+                negative ? "-" : "", whole, fraction);
+}
+
+void ee_printf_f32(const char *prefix, ee_f32 value, const char *suffix)
+{
+    char float_buffer[40];
+
+    coremark_format_soft_float(float_buffer, sizeof(float_buffer), value);
+    rt_kprintf("%s%s%s", prefix ? prefix : "", float_buffer,
+               suffix ? suffix : "");
+}
+#endif
+
 void coremark_port_reset(void)
 {
     coremark_start_ticks = 0;
@@ -152,7 +193,12 @@ secs_ret time_in_secs(CORE_TICKS ticks)
 {
     CORE_TICKS ticks_per_second = coremark_ticks_per_second;
 
+#if HAS_FLOAT
+    return (secs_ret)ticks /
+           (secs_ret)(ticks_per_second ? ticks_per_second : 1);
+#else
     return (secs_ret)(ticks / (ticks_per_second ? ticks_per_second : 1));
+#endif
 }
 
 void portable_init(core_portable *portable, int *argc, char *argv[])

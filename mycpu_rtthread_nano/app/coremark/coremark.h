@@ -49,10 +49,10 @@ void *iterate(void *pres);
 
 /* Typedef: secs_ret
         For machines that have floating point support, get number of seconds as
-   a double. Otherwise an unsigned int.
+   the port-selected floating type. Otherwise an unsigned int.
 */
 #if HAS_FLOAT
-typedef double secs_ret;
+typedef ee_f32 secs_ret;
 #else
 typedef ee_u32 secs_ret;
 #endif

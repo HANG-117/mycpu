@@ -101,7 +101,7 @@ APP_DEFS := \
 	-DMEM_METHOD=MEM_STATIC \
 	-DSEED_METHOD=SEED_VOLATILE \
 	-DMULTITHREAD=1 \
-	-DHAS_FLOAT=0 \
+	-DHAS_FLOAT=1 \
 	-DHAS_STDIO=0 \
 	-DHAS_PRINTF=0 \
 	-DMAIN_HAS_NOARGC=1 \
@@ -201,6 +201,7 @@ coremark_coe: build
 		echo "dram_words=$$DRAM_WORDS/65536"; \
 		echo "timebase_hz=50000000"; \
 		echo "coremark_timer=csr_time_50mhz"; \
+		echo "coremark_float=software_libgcc_f32"; \
 		echo "coremark_ticks_per_second=$(RTTHREAD_COREMARK_TICKS_PER_SECOND)"; \
 		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
 		echo "coremark_autorun=0"; \

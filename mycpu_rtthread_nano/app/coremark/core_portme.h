@@ -28,7 +28,7 @@
 #endif
 
 #ifndef COMPILER_FLAGS
-#define COMPILER_FLAGS "rv32im_zicsr/ilp32"
+#define COMPILER_FLAGS "rv32im_zicsr/ilp32 soft-float-f32"
 #endif
 #ifndef MEM_LOCATION
 #define MEM_LOCATION "RT-Thread static memory"
@@ -39,7 +39,7 @@ typedef unsigned short     ee_u16;
 typedef signed int         ee_s32;
 typedef unsigned int       ee_u32;
 typedef unsigned char      ee_u8;
-typedef double             ee_f32;
+typedef float              ee_f32;
 typedef unsigned long long ee_u64;
 typedef ee_u32             ee_ptr_int;
 typedef size_t             ee_size_t;
@@ -93,6 +93,7 @@ void portable_fini(core_portable *portable);
 #endif
 
 int ee_printf(const char *fmt, ...);
+void ee_printf_f32(const char *prefix, ee_f32 value, const char *suffix);
 
 void coremark_port_reset(void);
 void coremark_port_set_ticks_per_second(CORE_TICKS ticks_per_second);
