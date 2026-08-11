@@ -21,6 +21,7 @@ module tb_mem_stage_dcache;
     wire [31:0] perip_addr;
     wire [31:0] perip_wdata;
     wire perip_wen;
+    wire perip_ren;
     wire [3:0] perip_be;
     logic [31:0] perip_rdata;
 
@@ -54,6 +55,7 @@ module tb_mem_stage_dcache;
         .perip_addr_o(perip_addr),
         .perip_wdata_o(perip_wdata),
         .perip_wen_o(perip_wen),
+        .perip_ren_o(perip_ren),
         .perip_wea_o(perip_be),
         .perip_rdata_i(perip_rdata),
         .dram_req_valid_o(dram_req_valid),
@@ -175,12 +177,26 @@ module tb_mem_stage_dcache;
                    load_rdata_forward, data_o.wb_value);
         @(posedge clk); #1 ex_valid = 1'b0;
 
+        // Merely presenting RXDATA on the address bus is not an MMIO read and
+        // must never consume a UART FIFO byte.
         @(negedge clk);
-        start_load(32'h8020_0040);
+        data_i = '0;
+        ctrl_i = '0;
+        set_addr_sideband(32'h8020_0064);
+        ex_valid = 1'b1;
+        #1;
+        if (perip_ren)
+            $fatal(1, "UART RXDATA address without a load asserted perip_ren");
+        @(posedge clk); #1 ex_valid = 1'b0;
+
+        @(negedge clk);
+        start_load(32'h8020_0064);
         #1;
         if (mem_stall || dram_req_valid ||
             data_o.wb_value !== 32'h1357_2468)
             $fatal(1, "MMIO load entered DCache or stalled");
+        if (!perip_ren)
+            $fatal(1, "retiring UART RXDATA load did not assert perip_ren");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);

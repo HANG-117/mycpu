@@ -19,6 +19,7 @@ module perip_bridge(
     input  logic [31:0]  perip_addr         ,
     input  logic [31:0]  perip_wdata        ,
     input  logic         perip_wen          ,
+    input  logic         perip_ren          ,
     input  logic [3:0]   perip_be           ,
     output logic [31:0]  perip_rdata        ,
 
@@ -79,7 +80,6 @@ module perip_bridge(
     logic [39:0] seg_output;
     logic        uart_rx_valid_q;
     logic [7:0]  uart_rx_data_q;
-    logic        uart_rx_read_seen;
     logic        uart_host_seen_q;
     logic [7:0]  dram_diag_valid;
     logic [31:0] dram_diag_w0;
@@ -161,32 +161,23 @@ module perip_bridge(
     // ============================================================
     logic cnt_enable_cpu;
 
-    wire uart_rx_read_level = !rst &&
-                              !dataset_flat_mmio_hit &&
-                              !perip_wen &&
-                              (perip_addr == UART_RXDATA_ADDR);
-
-    // The pipeline may hold one load address for several clocks.  Pop exactly
-    // once when RXDATA first appears.  uart_rx_data_q remains unchanged after
-    // the pop so the retiring load cannot see the following FIFO byte.
-    assign uart_rx_consume_o = uart_rx_read_level &&
-                               !uart_rx_read_seen &&
+    // Pop exactly once when the RXDATA load really advances into MEM/WB.
+    // perip_addr alone is not a read transaction: the pipeline may retain or
+    // transiently present an address while no load is retiring.
+    assign uart_rx_consume_o = !rst &&
+                               !dataset_flat_mmio_hit &&
+                               perip_ren &&
+                               (perip_addr == UART_RXDATA_ADDR) &&
                                uart_rx_valid_q;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             uart_rx_valid_q <= 1'b0;
             uart_rx_data_q <= 8'd0;
-            uart_rx_read_seen <= 1'b0;
             uart_host_seen_q <= 1'b0;
             uart_tx_valid_o <= 1'b0;
             uart_tx_data_o <= 8'd0;
         end else begin
-            if (!uart_rx_read_level)
-                uart_rx_read_seen <= 1'b0;
-            else
-                uart_rx_read_seen <= 1'b1;
-
             uart_tx_valid_o <= 1'b0;
 
             // Latch physical host activity even if the shell consumes the

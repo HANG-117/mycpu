@@ -31,6 +31,7 @@ module mem_stage (
     output wire [31:0] perip_addr_o,
     output reg  [31:0] perip_wdata_o,
     output wire        perip_wen_o,
+    output wire        perip_ren_o,
     output logic [3:0] perip_wea_o,
     input  wire [31:0] perip_rdata_i,
 
@@ -232,6 +233,11 @@ module mem_stage (
                          store_enable_i &&
                          !ctrl_i.exc_valid && downstream_ready_i &&
                          !dram_hit;
+
+    // Pulse only when an uncached load actually advances into MEM/WB.  MMIO
+    // peripherals with read side effects (notably UART RXDATA) must use this
+    // transaction qualifier instead of guessing a read from the address bus.
+    assign perip_ren_o = mem_result_fire && ctrl_i.load && !dram_hit;
 
     always_comb begin
         perip_wea_o = 4'b0000;

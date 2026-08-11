@@ -5,6 +5,7 @@ module myCPU(
     input [31:0]  inst,
     output [31:0] perip_addr,
     output        perip_wen,
+    output        perip_ren,
     output [3:0]  perip_be,
     output [31:0] perip_wdata,
     input  [31:0] perip_rdata,
@@ -154,6 +155,7 @@ module myCPU(
     logic mem_stall_w;
     logic lsu_stall_w;
     logic mem_perip_wen;
+    logic mem_perip_ren;
     logic dcache_load_hit;
     logic dcache_load_miss;
     logic dcache_store_hit;
@@ -714,6 +716,7 @@ module myCPU(
         .perip_addr_o    (perip_addr),
         .perip_wdata_o   (perip_wdata),
         .perip_wen_o     (mem_perip_wen),
+        .perip_ren_o     (mem_perip_ren),
         .perip_wea_o     (perip_be),
         .perip_rdata_i   (perip_rdata),
         .dram_req_valid_o (dram_req_valid),
@@ -734,6 +737,7 @@ module myCPU(
     );
 
     assign perip_wen = mem_perip_wen;
+    assign perip_ren = mem_perip_ren;
 
     // A dedicated, physically local replica of the EX/MEM store payload feeds
     // the early load path.  Do not reuse ex_mem_data here: the old netlist did

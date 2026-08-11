@@ -38,7 +38,7 @@ module student_top#(
 
     // 外设 (Peripheral) 相关信号
     logic [31:0] perip_addr, perip_wdata, perip_rdata;
-    logic        perip_wen;
+    logic        perip_wen, perip_ren;
     logic [3:0]  perip_be;
     logic        dram_req_valid;
     logic [31:0] dram_req_addr;
@@ -147,6 +147,7 @@ module student_top#(
         .inst        (inst),
         .perip_addr  (perip_addr),
         .perip_wen   (perip_wen),
+        .perip_ren   (perip_ren),
         .perip_be    (perip_be),
         .perip_wdata (perip_wdata),
         .perip_rdata (perip_rdata),
@@ -180,6 +181,7 @@ module student_top#(
         .perip_addr         (perip_addr),
         .perip_wdata        (perip_wdata),
         .perip_wen          (perip_wen),
+        .perip_ren          (perip_ren),
         .perip_be           (perip_be),
         .perip_rdata        (perip_rdata),
         .dram_req_valid     (dram_req_valid),
