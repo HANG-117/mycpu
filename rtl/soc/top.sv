@@ -56,14 +56,15 @@ module top(
 
     // FIFO-buffered operating-system console.  The UART remains on the
     // competition's fixed 50 MHz/9600 configuration while the CPU may run at
-    // a different clock.  Boot output is held for two seconds so COM51 has
-    // time to connect after FPGA reset.
+    // a different clock.  RT-Thread periodically announces console readiness
+    // until the first RX byte, so transmit immediately instead of relying on a
+    // fragile fixed connection-delay window.
     uart_fifo_wrapper #(
         .UART_CLK_FREQ(50000000),
         .BAUD_RATE(9600),
         .TX_FIFO_ADDR_BITS(8),
         .RX_FIFO_ADDR_BITS(6),
-        .STARTUP_HOLD_CYCLES(100000000)
+        .STARTUP_HOLD_CYCLES(0)
     ) cpu_uart_wrapper_inst (
         .cpu_clk(cpu_clk),
         .uart_clk(w_clk_50Mhz),

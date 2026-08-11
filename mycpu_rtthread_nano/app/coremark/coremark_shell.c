@@ -83,44 +83,72 @@ static void cm_set_seeds(rt_uint32_t smoke_mode, rt_uint32_t iterations)
     default_num_contexts = 1;
 }
 
-static rt_uint32_t cm_score_x1000(rt_uint32_t iterations, CORE_TICKS cycles)
+static rt_uint32_t cm_per_second_x1000(rt_uint32_t iterations,
+                                       CORE_TICKS elapsed_ticks)
 {
     ee_u64 numerator;
 
-    if (!iterations || !cycles)
+    if (!iterations || !elapsed_ticks)
     {
         return 0;
     }
     numerator = (ee_u64)iterations * (ee_u64)COREMARK_TICKS_PER_SECOND * 1000u;
-    return (rt_uint32_t)(numerator / cycles);
+    return (rt_uint32_t)(numerator / elapsed_ticks);
+}
+
+static rt_uint32_t cm_per_mhz_x1000(rt_uint32_t iterations,
+                                    CORE_TICKS elapsed_cpu_cycles)
+{
+    ee_u64 numerator;
+
+    if (!iterations || !elapsed_cpu_cycles)
+    {
+        return 0;
+    }
+
+    // CoreMark/MHz = iterations * 1,000,000 / elapsed CPU cycles.
+    // Keep three decimal places without floating-point support.
+    numerator = (ee_u64)iterations * 1000000000ULL;
+    return (rt_uint32_t)(numerator / elapsed_cpu_cycles);
 }
 
 static void cm_print_result(rt_uint32_t iterations,
                             rt_uint32_t smoke_mode,
-                            CORE_TICKS cycles,
+                            CORE_TICKS elapsed_ticks,
+                            CORE_TICKS elapsed_cpu_cycles,
                             rt_uint32_t crc_valid,
                             rt_uint32_t crc_error,
                             rt_uint32_t pass)
 {
-    rt_uint32_t score_x1000 = cm_score_x1000(iterations, cycles);
+    rt_uint32_t score_x1000 = cm_per_second_x1000(iterations, elapsed_ticks);
+    rt_uint32_t cm_mhz_x1000 = cm_per_mhz_x1000(iterations,
+                                                elapsed_cpu_cycles);
     rt_uint32_t score_valid = 0;
 
     if (!smoke_mode && pass &&
-        cycles >= (CORE_TICKS)COREMARK_TICKS_PER_SECOND * 10u)
+        elapsed_ticks >= (CORE_TICKS)COREMARK_TICKS_PER_SECOND * 10u)
     {
         score_valid = 1;
     }
 
-    rt_kprintf("[mycpu-coremark] cycles_hi=0x%08x cycles_lo=0x%08x\n",
-               (rt_uint32_t)(cycles >> 32), (rt_uint32_t)cycles);
+    rt_kprintf("[mycpu-coremark] time_ticks_hi=0x%08x time_ticks_lo=0x%08x\n",
+               (rt_uint32_t)(elapsed_ticks >> 32),
+               (rt_uint32_t)elapsed_ticks);
+    rt_kprintf("[mycpu-coremark] cpu_cycles_hi=0x%08x cpu_cycles_lo=0x%08x\n",
+               (rt_uint32_t)(elapsed_cpu_cycles >> 32),
+               (rt_uint32_t)elapsed_cpu_cycles);
+    rt_kprintf("CoreMark/Sec     : %u.%03u\n",
+               score_x1000 / 1000u, score_x1000 % 1000u);
+    rt_kprintf("CoreMark/MHz     : %u.%03u\n",
+               cm_mhz_x1000 / 1000u, cm_mhz_x1000 % 1000u);
     rt_kprintf("[mycpu-coremark] crc_valid=%u crc_error=%u\n",
                crc_valid, crc_error);
-    rt_kprintf("[mycpu-coremark] iterations=%u score_x1000=%u score_valid=%u\n",
-               iterations, score_x1000, score_valid);
+    rt_kprintf("[mycpu-coremark] iterations=%u score_x1000=%u cm_mhz_x1000=%u score_valid=%u\n",
+               iterations, score_x1000, cm_mhz_x1000, score_valid);
 
     mycpu_coremark_signature[1] = iterations;
     mycpu_coremark_signature[2] = crc_valid;
-    mycpu_coremark_signature[3] = (rt_uint32_t)cycles;
+    mycpu_coremark_signature[3] = (rt_uint32_t)elapsed_ticks;
     mycpu_coremark_signature[4] = score_x1000;
     mycpu_coremark_signature[5] = score_valid;
     mycpu_coremark_signature[6] = crc_error;
@@ -132,7 +160,8 @@ int coremark(int argc, char **argv)
     rt_uint32_t requested_iterations = RTTHREAD_COREMARK_ITERATIONS;
     rt_uint32_t actual_iterations;
     rt_uint32_t smoke_mode = 0;
-    CORE_TICKS cycles;
+    CORE_TICKS elapsed_ticks;
+    CORE_TICKS elapsed_cpu_cycles;
     rt_uint32_t crc_valid;
     rt_uint32_t crc_error;
     rt_uint32_t pass;
@@ -181,7 +210,8 @@ int coremark(int argc, char **argv)
 
     coremark_main();
 
-    cycles = coremark_port_get_elapsed_ticks();
+    elapsed_ticks = coremark_port_get_elapsed_ticks();
+    elapsed_cpu_cycles = coremark_port_get_elapsed_cpu_cycles();
     actual_iterations = coremark_port_get_iterations();
     if (!actual_iterations)
     {
@@ -191,7 +221,8 @@ int coremark(int argc, char **argv)
     crc_error = coremark_port_has_error();
     pass = crc_valid && !crc_error;
 
-    cm_print_result(actual_iterations, smoke_mode, cycles,
+    cm_print_result(actual_iterations, smoke_mode, elapsed_ticks,
+                    elapsed_cpu_cycles,
                     crc_valid, crc_error, pass);
 
     if (pass)
@@ -218,6 +249,25 @@ int main(void)
 {
     mycpu_led_write(CM_MARK_READY);
     mycpu_seg_write(0);
+
+    // A two-wire UART cannot know when hub4com/COM51 has connected.  Repeat a
+    // short readiness line so a late remote terminal still receives feedback;
+    // stop permanently as soon as the first physical RX byte is observed.
     rt_kprintf("\nRT-Thread CoreMark shell ready. Type: coremark\n");
+
+    while (!(MYCPU_REG32(MYCPU_MMIO_UART_STATUS) &
+             MYCPU_UART_STATUS_HOST_SEEN))
+    {
+        rt_thread_mdelay(1000);
+        if (MYCPU_REG32(MYCPU_MMIO_UART_STATUS) &
+            MYCPU_UART_STATUS_HOST_SEEN)
+            break;
+
+        // Replay the recognizable RT-Thread startup banner for a terminal
+        // that connected after the original one-shot boot output was sent.
+        rt_show_version();
+        rt_kprintf("\nRT-Thread CoreMark shell ready. Type: coremark\n");
+    }
+
     return 0;
 }

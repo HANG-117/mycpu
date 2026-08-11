@@ -45,6 +45,7 @@
 #define MYCPU_UART_STATUS_RX_VALID (1u << 0)
 #define MYCPU_UART_STATUS_TX_BUSY  (1u << 1)
 #define MYCPU_UART_STATUS_TX_READY (1u << 2)
+#define MYCPU_UART_STATUS_HOST_SEEN (1u << 3)
 
 // 6. 函数原型声明
 void mycpu_led_write(rt_uint32_t val);

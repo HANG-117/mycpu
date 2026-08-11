@@ -119,7 +119,10 @@ static void uart_console_observe(Vstudent_top* top)
         for (char ch : line) {
             uart_rx_queue.push_back(static_cast<uint8_t>(ch));
         }
+        // Match Windows/com0com terminals, which normally submit one line as
+        // CRLF.  The RT-Thread console must collapse this to one MSH command.
         uart_rx_queue.push_back(static_cast<uint8_t>('\r'));
+        uart_rx_queue.push_back(static_cast<uint8_t>('\n'));
         uart_prompt_pending = false;
     }
 }

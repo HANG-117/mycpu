@@ -17,6 +17,8 @@ ee_u32 default_num_contexts = 1;
 
 static volatile CORE_TICKS coremark_start_ticks;
 static volatile CORE_TICKS coremark_stop_ticks;
+static volatile CORE_TICKS coremark_start_cpu_cycles;
+static volatile CORE_TICKS coremark_stop_cpu_cycles;
 static volatile CORE_TICKS coremark_ticks_per_second = COREMARK_TICKS_PER_SECOND;
 static volatile ee_u32 coremark_reported_iterations;
 static volatile ee_u32 coremark_validated;
@@ -34,6 +36,22 @@ static CORE_TICKS mycpu_read_time(void)
         __asm__ volatile ("csrr %0, timeh" : "=r"(high_before));
         __asm__ volatile ("csrr %0, time" : "=r"(low));
         __asm__ volatile ("csrr %0, timeh" : "=r"(high_after));
+    } while (high_before != high_after);
+
+    return ((CORE_TICKS)high_after << 32) | low;
+}
+
+static CORE_TICKS mycpu_read_mcycle(void)
+{
+    ee_u32 high_before;
+    ee_u32 high_after;
+    ee_u32 low;
+
+    do
+    {
+        __asm__ volatile ("csrr %0, mcycleh" : "=r"(high_before));
+        __asm__ volatile ("csrr %0, mcycle" : "=r"(low));
+        __asm__ volatile ("csrr %0, mcycleh" : "=r"(high_after));
     } while (high_before != high_after);
 
     return ((CORE_TICKS)high_after << 32) | low;
@@ -70,6 +88,8 @@ void coremark_port_reset(void)
 {
     coremark_start_ticks = 0;
     coremark_stop_ticks = 0;
+    coremark_start_cpu_cycles = 0;
+    coremark_stop_cpu_cycles = 0;
     coremark_reported_iterations = 0;
     coremark_validated = 0;
     coremark_error = 0;
@@ -84,6 +104,11 @@ void coremark_port_set_ticks_per_second(CORE_TICKS ticks_per_second)
 CORE_TICKS coremark_port_get_elapsed_ticks(void)
 {
     return coremark_stop_ticks - coremark_start_ticks;
+}
+
+CORE_TICKS coremark_port_get_elapsed_cpu_cycles(void)
+{
+    return coremark_stop_cpu_cycles - coremark_start_cpu_cycles;
 }
 
 ee_u32 coremark_port_get_iterations(void)
@@ -109,10 +134,12 @@ ee_u32 coremark_port_duration_too_short(void)
 void start_time(void)
 {
     coremark_start_ticks = mycpu_read_time();
+    coremark_start_cpu_cycles = mycpu_read_mcycle();
 }
 
 void stop_time(void)
 {
+    coremark_stop_cpu_cycles = mycpu_read_mcycle();
     coremark_stop_ticks = mycpu_read_time();
 }
 

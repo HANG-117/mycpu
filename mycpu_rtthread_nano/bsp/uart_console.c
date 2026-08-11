@@ -40,11 +40,9 @@ char rt_hw_console_getchar(void)
     // 检查 Bit 0 (RX_VALID) 是否有有效数据
     if (uart_status() & MYCPU_UART_STATUS_RX_VALID)
     {
-        // 读取 RXDATA 寄存器。
-        // perip_bridge 硬件会自动检测到对 0x80200064 的读操作，
-        // 并将 uart_rx_valid_q 拉低，无需软件额外清标志！
+        // 读取 RXDATA 寄存器，perip_bridge 会消费一个 FIFO 字节。
         ch = (int)(MYCPU_REG32(MYCPU_MMIO_UART_RXDATA) & 0xffu);
     }
 
-    return ch; // 如果无数据，必须返回 -1 给 MSH 线程
+    return ch;
 }

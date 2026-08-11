@@ -80,6 +80,7 @@ module perip_bridge(
     logic        uart_rx_valid_q;
     logic [7:0]  uart_rx_data_q;
     logic        uart_rx_read_seen;
+    logic        uart_host_seen_q;
     logic [7:0]  dram_diag_valid;
     logic [31:0] dram_diag_w0;
     logic [31:0] dram_diag_w1;
@@ -177,6 +178,7 @@ module perip_bridge(
             uart_rx_valid_q <= 1'b0;
             uart_rx_data_q <= 8'd0;
             uart_rx_read_seen <= 1'b0;
+            uart_host_seen_q <= 1'b0;
             uart_tx_valid_o <= 1'b0;
             uart_tx_data_o <= 8'd0;
         end else begin
@@ -186,6 +188,11 @@ module perip_bridge(
                 uart_rx_read_seen <= 1'b1;
 
             uart_tx_valid_o <= 1'b0;
+
+            // Latch physical host activity even if the shell consumes the
+            // byte before another RT-Thread task polls UART_STATUS.
+            if (uart_rx_valid_i)
+                uart_host_seen_q <= 1'b1;
 
             if (uart_rx_valid_i && !uart_rx_valid_q) begin
                 uart_rx_valid_q <= 1'b1;
@@ -232,7 +239,9 @@ module perip_bridge(
             SEG_ADDR:  mmio_rdata = seg_wdata;
             LED_ADDR:  mmio_rdata = LED;
             UART_RXDATA_ADDR: mmio_rdata = {24'd0, uart_rx_data_q};
-            UART_STATUS_ADDR: mmio_rdata = {29'd0, !uart_tx_busy_i, uart_tx_busy_i, uart_rx_valid_q};
+            UART_STATUS_ADDR: mmio_rdata = {28'd0, uart_host_seen_q,
+                                             !uart_tx_busy_i, uart_tx_busy_i,
+                                             uart_rx_valid_q};
             DIAG_VALID_ADDR:  mmio_rdata = {24'd0, dram_diag_valid};
             32'h8020_0074:    mmio_rdata = dram_diag_w0;
             32'h8020_0078:    mmio_rdata = dram_diag_w1;

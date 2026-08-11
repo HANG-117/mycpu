@@ -509,6 +509,7 @@ static void shell_push_history(struct finsh_shell *shell)
 void finsh_thread_entry(void *parameter)
 {
     int ch;
+    int previous_was_cr = 0;
 
     /* normal is echo mode */
 #ifndef FINSH_ECHO_DISABLE_DEFAULT
@@ -555,6 +556,16 @@ void finsh_thread_entry(void *parameter)
         {
             continue;
         }
+
+        // com0com/hub4com 和 Windows 串口终端通常用 CRLF 表示
+        // 一次回车。忽略紧跟 CR 的 LF，避免命令返回后再执行
+        // 一次空行并多打印一个 msh >。
+        if (previous_was_cr && ch == '\n')
+        {
+            previous_was_cr = 0;
+            continue;
+        }
+        previous_was_cr = (ch == '\r');
 
         /*
          * handle control key
@@ -903,4 +914,3 @@ int finsh_system_init(void)
 INIT_APP_EXPORT(finsh_system_init);
 
 #endif /* RT_USING_FINSH */
-
