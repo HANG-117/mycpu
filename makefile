@@ -80,6 +80,18 @@
 #   make rtthread_coremark_clean    清理 RT-Thread 构建产物。
 #   make rtos_clean                 清理导入的 RT-Thread 数据集与报告。
 #
+# 8. 统计数据汇总（输出到 data/ 目录）
+#   make stats                      从现有回归/日志聚合全部性能统计到 data/。
+#   make stats_run_all              先跑快速回归套件（c_tests+rv32ui+csr）再聚合到 data/。
+#   make clean_data                 清空 data/ 目录。
+#
+# 9. 裸机 CoreMark 基准测试
+#   make coremark_baremetal         构建并运行裸机 CoreMark（RTL-only），
+#                                   解析并报告 CoreMark/MHz 与 @100MHz 分数。
+#   make coremark_baremetal_build   只构建裸机 CoreMark 镜像。
+#   make coremark_baremetal_run     构建并运行（等价 coremark_baremetal）。
+#   make clean_coremark             清理 coremark-test/out。
+#
 # 常用可覆盖参数：
 #   TEST=pipeline                    普通单测名称。
 #   DIFFTEST=0|1                     是否启用 Spike 差分。
@@ -88,6 +100,8 @@
 #   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 10000，0 表示自动标定。
 #   RTTHREAD_COREMARK_MAX_CYCLES=N    CoreMark 最大仿真周期。
 #   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
+#   COREMARK_ITERATIONS=N            裸机 CoreMark 迭代次数（默认 10）。
+#   COREMARK_MAX_CYCLES=N            裸机 CoreMark 最大仿真周期。
 # CoreMark 计时固定读取 50 MHz time/timeh CSR；调整 clk2 时不要改计时编译宏。
 # ==============================================================================
 
@@ -131,6 +145,9 @@ DATASET_REPORT_DIR ?= regression/reports/dataset
 LEGACY_DATASET_REPORT_DIR = $(DATASET_DIR)/reports
 DATASET_REPORT_KEEP ?= 2
 DATASET_REPORT_PRUNE = $(SIM_DIR)/prune_dataset_reports.py
+COLLECT_STATS_SCRIPT = tools/collect_stats.py
+DATA_DIR ?= data
+STATS_CATEGORIES ?=
 
 # --- RT-Thread Nano（带操作系统）差分数据集配置 ---
 # 由 mycpu_rtthread_nano 工程构建，经 tools/import_rtthread_dataset.py 导入。
@@ -217,7 +234,8 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
         test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper \
-        prune_dataset_reports yosys_module
+        prune_dataset_reports yosys_module stats stats_run_all clean_data collect_stats \
+        coremark_baremetal_build coremark_baremetal_run coremark_baremetal clean_coremark
 
 help:
 	@echo "Common simulation targets:"
@@ -228,12 +246,43 @@ help:
 	@echo "  make regression [REGRESSION_LIMIT=N]"
 	@echo "Dataset targets: run_core_diff, run_dataset, clean_dataset"
 	@echo "RT-Thread targets: rtthread_nano_run, rtthread_coremark_run, rtthread_coremark_coe"
+	@echo "Bare-metal CoreMark: coremark_baremetal"
+	@echo "Stats aggregation: stats (see data/), stats_run_all"
 	@echo "Hardware tests: test_uart_fifo_wrapper, test_dcache"
 
 prune_dataset_reports:
 	@mkdir -p $(DATASET_REPORT_DIR)
 	@python3 $(DATASET_REPORT_PRUNE) $(DATASET_REPORT_DIR) \
 		--keep $(DATASET_REPORT_KEEP)
+
+# ==============================================================================
+# Statistics aggregation (data/ directory)
+#   make collect_stats             aggregate stats from existing logs into data/
+#   make stats                     alias of collect_stats (no rerun)
+#   make stats_run_all             run the fast regression suites, then aggregate
+#   make clean_data                remove data/
+# ==============================================================================
+STATS_CATEGORIES_ARG = $(if $(strip $(STATS_CATEGORIES)),--categories $(STATS_CATEGORIES),)
+
+collect_stats:
+	@echo "-------------------------------------------------------"
+	@echo "=> [STATS] Aggregating performance statistics into $(DATA_DIR)/ ..."
+	@echo "-------------------------------------------------------"
+	@mkdir -p $(DATA_DIR)
+	@python3 $(COLLECT_STATS_SCRIPT) --allow-missing-logs $(STATS_CATEGORIES_ARG)
+
+# Aggregate only from logs already produced by prior runs (fast).
+stats: collect_stats
+
+# Run the fast deterministic regression suites first, then aggregate.
+# Long-running suites (dataset / rtos / coremark) are intentionally NOT
+# re-run here; their existing logs under regression/reports are aggregated.
+stats_run_all: regression
+	@$(MAKE) --no-print-directory collect_stats
+
+clean_data:
+	@echo "=> Cleaning data/ statistics directory..."
+	rm -rf $(DATA_DIR)
 
 test_board_uart_probe:
 	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
@@ -407,6 +456,55 @@ rtthread_coremark_run: sim rtthread_coremark_coe
 rtthread_coremark_shell_run: rtthread_coremark_run
 
 rtthread_coremark_clean: rtthread_nano_clean
+
+# ==============================================================================
+# Bare-metal CoreMark (own RTL + sim, see coremark-test/)
+#   make coremark_baremetal_build        build the bare-metal CoreMark image
+#   make coremark_baremetal_run          build + run bare-metal CoreMark (RTL-only)
+#   make coremark_baremetal              alias of coremark_baremetal_run
+#   make clean_coremark                  remove coremark-test/out
+# Build/Run variables (see coremark-test/Makefile):
+#   COREMARK_ITERATIONS, COREMARK_MAX_CYCLES, COREMARK_DIFFTEST
+# ==============================================================================
+COREMARK_BM_DIR  := coremark-test
+COREMARK_BM_OUT  := $(COREMARK_BM_DIR)/out
+COREMARK_BM_LOG  := $(COREMARK_BM_OUT)/coremark_rtl.log
+COREMARK_BM_REPORT_DIR ?= regression/reports/coremark
+COREMARK_ITERATIONS ?= 10
+COREMARK_MAX_CYCLES ?= 20000000
+COREMARK_DIFFTEST_MAKE = $(if $(filter 1,$(COREMARK_DIFFTEST)),,run_rtl)
+
+coremark_baremetal_build:
+	@$(MAKE) -C $(COREMARK_BM_DIR) build \
+		ITERATIONS=$(COREMARK_ITERATIONS)
+
+coremark_baremetal_run:
+	@mkdir -p $(COREMARK_BM_OUT)
+	@echo "-------------------------------------------------------"
+	@echo "=> [BARE-METAL COREMARK] Building + running bare-metal CoreMark..."
+	@echo "   ITERATIONS  = $(COREMARK_ITERATIONS)"
+	@echo "   MAX_CYCLES  = $(COREMARK_MAX_CYCLES)"
+	@echo "-------------------------------------------------------"
+	@$(MAKE) -C $(COREMARK_BM_DIR) $(COREMARK_DIFFTEST_MAKE) \
+		ITERATIONS=$(COREMARK_ITERATIONS) \
+		COREMARK_MAX_CYCLES=$(COREMARK_MAX_CYCLES)
+	@echo "-------------------------------------------------------"
+	@echo "=> [BARE-METAL COREMARK] Finished. Parsing score..."
+	@echo "-------------------------------------------------------"
+	@mkdir -p $(COREMARK_BM_REPORT_DIR)
+	@TS=$$(date +%Y%m%d_%H%M%S); \
+	LOG="$(COREMARK_BM_REPORT_DIR)/coremark_baremetal_$${TS}.log"; \
+	cp "$(COREMARK_BM_LOG)" "$$LOG"; \
+	python3 tools/report_coremark.py "$$LOG" --iterations $(COREMARK_ITERATIONS)
+	@echo "-------------------------------------------------------"
+	@echo "=> Bare-metal CoreMark report: $(COREMARK_BM_REPORT_DIR)"
+	@echo "   Next: run 'make stats' to fold it into data/."
+	@echo "-------------------------------------------------------"
+
+coremark_baremetal: coremark_baremetal_run
+
+clean_coremark:
+	@$(MAKE) -C $(COREMARK_BM_DIR) clean
 
 REGRESSION_LIMIT ?=
 REGRESSION_LIMIT_ARG = $(if $(strip $(REGRESSION_LIMIT)),--limit $(REGRESSION_LIMIT),)
