@@ -37,6 +37,12 @@ module if_id_reg import cpu_if_pkg::*;(
     logic [1:0]  head_q;
     logic [1:0]  tail_q;
     logic [1:0]  count_q;
+    // Dedicated decode-facing copy of the FIFO head.  Keeping the slot mux
+    // behind this register prevents head_q from driving instruction selection
+    // and the complete ID decoder in the same cycle.  It is not an extra
+    // pipeline stage: it is updated whenever the logical FIFO head changes.
+    (* keep = "true", max_fanout = "16" *) if_id_data_t head_data_q;
+    (* keep = "true", max_fanout = "16" *) logic        head_pred_q;
     logic        fetch_accept;
     logic        payload_write;
     logic        push;
@@ -74,8 +80,8 @@ module if_id_reg import cpu_if_pkg::*;(
     assign fetch_request_ready_o = ({1'b0, count_after_transfer} +
                                     {2'b00, fetch_pending_i} < 3'd3);
     assign if_id_valid_o   = head_valid;
-    assign if_id_data_o    = slot_data_q[head_q];
-    assign if_pred_taken_o = slot_pred_q[head_q];
+    assign if_id_data_o    = head_data_q;
+    assign if_pred_taken_o = head_pred_q;
 
     // Payload registers intentionally have no reset.  count_q masks them until
     // a real fetch has filled a slot, reducing reset/control-set pressure.  A
@@ -99,6 +105,36 @@ module if_id_reg import cpu_if_pkg::*;(
             slot_data_q[head_q].global_pht_idx   <= pred_override_global_idx_i;
             slot_data_q[head_q].chooser_idx      <= pred_override_chooser_idx_i;
             slot_pred_q[head_q]                  <= pred_override_taken_i;
+        end
+
+        // Decode reads this local copy rather than a head-indexed FIFO mux.
+        // The nonblocking assignments below use the pre-edge FIFO state,
+        // exactly matching the pointer updates in the control block.
+        if (flush_i || (front_flush_i && pop)) begin
+            // Invalid payload is don't-care while count_q is zero.
+        end else if (!head_valid && push) begin
+            head_data_q <= if_data_i;
+            head_pred_q <= if_pred_taken_i;
+        end else if (pop) begin
+            if (count_q == 2'd1) begin
+                // A simultaneous push replaces the only resident entry.
+                if (push) begin
+                    head_data_q <= if_data_i;
+                    head_pred_q <= if_pred_taken_i;
+                end
+            end else begin
+                head_data_q <= slot_data_q[next_slot(head_q)];
+                head_pred_q <= slot_pred_q[next_slot(head_q)];
+            end
+        end else if (pred_override_i && head_valid) begin
+            head_data_q.pred_target      <= pred_override_target_i;
+            head_data_q.local_pht_state  <= pred_override_local_state_i;
+            head_data_q.global_pht_state <= pred_override_global_state_i;
+            head_data_q.chooser_state    <= pred_override_chooser_state_i;
+            head_data_q.local_pht_idx    <= pred_override_local_idx_i;
+            head_data_q.global_pht_idx   <= pred_override_global_idx_i;
+            head_data_q.chooser_idx      <= pred_override_chooser_idx_i;
+            head_pred_q                  <= pred_override_taken_i;
         end
     end
 
