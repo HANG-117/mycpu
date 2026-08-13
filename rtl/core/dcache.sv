@@ -308,8 +308,6 @@ module dcache (
     always_ff @(posedge clk) begin
         if (cache_init_busy_q) begin
             valid_mem[cache_init_index_q] <= 1'b0;
-        end else if ((state_q == S_IDLE) && load_miss_req) begin
-            valid_mem[cpu_meta_index] <= 1'b0;
         end else if (state_q == S_REFILL_COMMIT) begin
             valid_mem[miss_index_q] <= 1'b1;
         end

@@ -70,12 +70,6 @@ module ex1_stage(
     logic [31:0] alu_a;
     logic [31:0] alu_b;
     fwd_kind_t   fwd_kind;
-    integer mul_debug_fd;
-
-    initial begin
-        mul_debug_fd = $fopen("mul_debug.log", "w");
-    end
-
     // A consumer may enter ID/EX speculatively behind an EX2 load.  Once the
     // load's hit bit is registered in EX/MEM, a hit forwards immediately; a
     // miss holds only this local bank until the load reaches WB.  No DCache
@@ -279,20 +273,6 @@ module ex1_stage(
             ex_rs2_val = wb_wdata_i;
     end
 
-    // Simulation-only observability for the failing CoreMark MUL path.
-    // This block has no assignments, so it cannot affect RTL behavior.
-    always @(*) begin
-        if (ctrl_i.mul) begin
-            $fdisplay(mul_debug_fd, "[MUL_DEBUG]");
-            $fdisplay(mul_debug_fd, "pc=0x%08h rd=x%0d rs1=x%0d rs2=x%0d raw_rs1=0x%08h raw_rs2=0x%08h fwd_rs1=0x%08h fwd_rs2=0x%08h",
-                     data_i.pc, data_i.rd, data_i.rs1, data_i.rs2,
-                     data_i.rs1_val, data_i.rs2_val,
-                     ex_rs1_val, ex_rs2_val);
-            $fdisplay(mul_debug_fd, "fwd_ex2_valid_i=%b fwd_ex_mem_valid_i=%b fwd_mem_wb_valid_i=%b",
-                     fwd_ex2_valid_i, fwd_ex_mem_valid_i, fwd_mem_wb_valid_i);
-        end
-    end
-
     // ============================================================
     // ALU operand prepare
     //
@@ -331,23 +311,6 @@ module ex1_stage(
             end
         end
     end
-
-`ifndef SYNTHESIS
-    // EX1 has no local ALU result; fwd_ex2_data_i.alu_result is the
-    // preceding EX2 instruction result visible to this forwarding stage.
-    always @(*) begin
-        if ((data_i.pc == 32'h8000_09dc) ||
-            (data_i.pc == 32'h8000_09e0)) begin
-            $fdisplay(mul_debug_fd,
-                      "[EX1_PC_DEBUG] pc=0x%08h rd=x%0d alu_result=0x%08h rs1_val=0x%08h rs2_val=0x%08h",
-                      data_i.pc,
-                      data_i.rd,
-                      fwd_ex2_data_i.alu_result,
-                      ex_rs1_val,
-                      ex_rs2_val);
-        end
-    end
-`endif
 
     // ============================================================
     // Data package to EX1/EX2 reg

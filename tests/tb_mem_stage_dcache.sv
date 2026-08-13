@@ -196,11 +196,13 @@ module tb_mem_stage_dcache;
         @(negedge clk);
         start_load(32'h8020_0064);
         #1;
-        if (mem_stall || dram_req_valid ||
-            data_o.wb_value !== 32'h1357_2468)
-            $fatal(1, "MMIO load entered DCache or stalled");
+        if (!mem_stall || dram_req_valid || perip_ren)
+            $fatal(1, "MMIO load was not isolated by its capture cycle");
+        @(negedge clk); #1;
+        if (mem_stall || data_o.wb_value !== 32'h1357_2468)
+            $fatal(1, "registered MMIO load returned %08x", data_o.wb_value);
         if (!perip_ren)
-            $fatal(1, "retiring UART RXDATA load did not assert perip_ren");
+            $fatal(1, "completing UART RXDATA load did not assert perip_ren");
         @(posedge clk); #1 ex_valid = 1'b0;
 
         @(negedge clk);

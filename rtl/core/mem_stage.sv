@@ -72,13 +72,16 @@ module mem_stage (
     logic active_cached_load;
     logic active_cached_store;
     logic active_uncached_irom_load;
+    logic active_uncached_load;
     logic [1:0] irom_load_wait_q;
+    logic       uncached_load_data_valid_q;
+    logic [31:0] uncached_load_data_q;
     logic mem_operation_complete;
     logic mem_result_fire;
     logic [31:0] load_raw_word;
     logic [31:0] load_result;
     logic [31:0] wb_value;
-    logic [31:0] uncached_rdata;
+    logic [31:0] uncached_capture_data;
     logic [3:0]  diag_c_valid;
     logic [31:0] diag_c0;
     logic [31:0] diag_c1;
@@ -130,15 +133,26 @@ module mem_stage (
                             data_i.load_hit_early;
     assign cached_load  = ctrl_i.load  && dram_hit;
     assign cached_store = ctrl_i.store && dram_hit;
-    // request_enable_i/store_enable_i only kill external requests.  They must
-    // not also make the MEM token appear complete: a synchronous trap flushes
-    // the token on this edge, while feeding the kill into allowin/mem_stall
-    // would unnecessarily broadcast the interrupt into every younger stage.
-    assign active_cached_load = cached_load && !ctrl_i.exc_valid;
-    assign active_cached_store = cached_store && !ctrl_i.exc_valid;
+    // A killed younger transaction is inactive for both the external request
+    // and local back-pressure.  Otherwise a request suppressed by an older WB
+    // trap would wait forever for a response that can no longer be issued.
+    assign active_cached_load = cached_load && !ctrl_i.exc_valid &&
+                                request_enable_i;
+    assign active_cached_store = cached_store && !ctrl_i.exc_valid &&
+                                 store_enable_i;
     assign active_uncached_irom_load = ex_mem_valid_i && ctrl_i.load &&
                                        !ctrl_i.exc_valid && !dram_hit &&
                                        data_i.is_irom;
+    // Board MMIO and CLINT used to be purely combinational all the way from
+    // the peripheral bridge into MEM/WB.  Besides joining every peripheral
+    // read mux to the load byte/halfword formatter, that also exposed the
+    // CLINT 64-bit mtime adder on the same cycle.  An uncached transaction has
+    // no architectural requirement to complete in zero cycles, so sample its
+    // word once and complete on the following cycle.  request_enable_i keeps
+    // a younger load killed by an older WB trap from creating back-pressure.
+    assign active_uncached_load = ex_mem_valid_i && ctrl_i.load &&
+                                  !ctrl_i.exc_valid && !dram_hit &&
+                                  !data_i.is_irom && request_enable_i;
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
@@ -153,6 +167,8 @@ module mem_stage (
             mem_operation_complete = dcache_req_ready;
         else if (active_uncached_irom_load)
             mem_operation_complete = (irom_load_wait_q == 2'd2);
+        else if (active_uncached_load)
+            mem_operation_complete = uncached_load_data_valid_q;
     end
 
     // The data-side IROM has its BRAM output registered once more to isolate
@@ -167,6 +183,21 @@ module mem_stage (
             irom_load_wait_q <= 2'd0;
         end else if (irom_load_wait_q != 2'd2) begin
             irom_load_wait_q <= irom_load_wait_q + 2'd1;
+        end
+    end
+
+    // The EX/MEM token and its address remain stable while this valid bit is
+    // clear.  Capturing only once is important for read-sensitive devices:
+    // perip_ren_o below is still the single architectural consume pulse.
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            uncached_load_data_valid_q <= 1'b0;
+            uncached_load_data_q       <= 32'd0;
+        end else if (!active_uncached_load || mem_result_fire) begin
+            uncached_load_data_valid_q <= 1'b0;
+        end else if (!uncached_load_data_valid_q) begin
+            uncached_load_data_valid_q <= 1'b1;
+            uncached_load_data_q       <= uncached_capture_data;
         end
     end
 
@@ -188,25 +219,26 @@ module mem_stage (
     assign mem_result_fire = result_valid_o && downstream_ready_i;
     assign mem_stall_o = ex_mem_valid_i &&
                          (active_cached_load || active_cached_store ||
-                          active_uncached_irom_load) &&
+                          active_uncached_irom_load || active_uncached_load) &&
                          !mem_operation_complete;
     assign allowin_o = !ex_mem_valid_i || mem_result_fire;
 
-    // Cache/MMIO data is selected and formatted before MEM/WB.  DCache holds
-    // its response stable until the stage advances, so this adds no new
-    // architectural pipeline stage.
+    // Fold the diagnostic overlays into the capture side of the uncached
+    // timing boundary.  The completion cycle then sees only a local 32-bit
+    // register, rather than reintroducing EX/MEM address decode and diagnostic
+    // state into MEM/WB after the peripheral bus was already isolated.
     always_comb begin
-        uncached_rdata = perip_rdata_i;
+        uncached_capture_data = perip_rdata_i;
         case (perip_addr_o)
-            32'h8020_0070: uncached_rdata = perip_rdata_i |
+            32'h8020_0070: uncached_capture_data = perip_rdata_i |
                                              {18'd0, diag_r4_valid_i,
                                               diag_r0_valid_i, diag_c_valid, 8'd0};
-            32'h8020_0094: uncached_rdata = diag_c0;
-            32'h8020_0098: uncached_rdata = diag_c1;
-            32'h8020_009c: uncached_rdata = diag_c2;
-            32'h8020_00a0: uncached_rdata = diag_c3;
-            32'h8020_00a4: uncached_rdata = diag_r0_i;
-            32'h8020_00a8: uncached_rdata = diag_r4_i;
+            32'h8020_0094: uncached_capture_data = diag_c0;
+            32'h8020_0098: uncached_capture_data = diag_c1;
+            32'h8020_009c: uncached_capture_data = diag_c2;
+            32'h8020_00a0: uncached_capture_data = diag_c3;
+            32'h8020_00a4: uncached_capture_data = diag_r0_i;
+            32'h8020_00a8: uncached_capture_data = diag_r4_i;
             default: begin
             end
         endcase
@@ -215,7 +247,8 @@ module mem_stage (
     assign load_raw_word = dram_hit
                          ? (early_load_hit ? data_i.load_rdata_early
                                             : dcache_rsp_rdata)
-                         : uncached_rdata;
+                         : (data_i.is_irom ? perip_rdata_i
+                                           : uncached_load_data_q);
     assign load_rdata_forward_o = early_load_hit ? data_i.load_rdata_early
                                                   : dcache_rsp_rdata;
     assign load_result = format_load(load_raw_word,
@@ -405,7 +438,7 @@ module mem_stage (
                 mmio_load_inst     <= data_i.instr;
                 mmio_load_raw_addr <= data_i.alu_result;
                 mmio_load_addr     <= perip_addr_o;
-                mmio_load_rdata    <= perip_rdata_i;
+                mmio_load_rdata    <= uncached_load_data_q;
             end
 
         end

@@ -53,6 +53,9 @@ module csr_file import cpu_csr_pkg::*; (
 
     logic [31:0] mip_comb;
     logic [31:0] misa_const;
+    logic        msip_q;
+    logic        mtip_q;
+    logic        meip_q;
 
     // Compatibility CSR stubs.
     // 这些 CSR 先只保证读写合法，不真正启用分页/PMP/扩展状态。
@@ -100,9 +103,9 @@ module csr_file import cpu_csr_pkg::*; (
 
     always_comb begin
         mip_comb = 32'b0;
-        mip_comb[IRQ_MSIP] = msip_i;
-        mip_comb[IRQ_MTIP] = mtip_i;
-        mip_comb[IRQ_MEIP] = meip_i;
+        mip_comb[IRQ_MSIP] = msip_q;
+        mip_comb[IRQ_MTIP] = mtip_q;
+        mip_comb[IRQ_MEIP] = meip_q;
     end
 
     always_comb begin
@@ -235,7 +238,19 @@ module csr_file import cpu_csr_pkg::*; (
             mcounteren <= 32'b0;
 
             current_priv <= PRIV_M;
+            msip_q <= 1'b0;
+            mtip_q <= 1'b0;
+            meip_q <= 1'b0;
         end else begin
+            // Interrupt sources are asynchronous architectural events, not a
+            // same-cycle pipeline control result.  Sample them at the CSR
+            // boundary so CLINT/board routing cannot feed combinationally
+            // through irq_pending, trap-kill and every pipeline ready/CE net.
+            // Level-triggered sources remain pending until software clears
+            // the source; the only visible change is one cycle of latency.
+            msip_q <= msip_i;
+            mtip_q <= mtip_i;
+            meip_q <= meip_i;
             mcycle <= mcycle + 64'd1;
 
             if (commit_i) begin

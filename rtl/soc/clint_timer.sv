@@ -43,6 +43,7 @@ module clint_timer #(
     logic [63:0] mtimecmp_next;
     logic        msip_next;
     logic [63:0] mtime_write_value;
+    logic        mtime_write_en;
 
     logic hit_msip;
     logic hit_mtimecmp_lo;
@@ -60,7 +61,6 @@ module clint_timer #(
 
     assign msip_o = msip;
     assign mtip_o = mtip;
-    assign mtime = time_counter_i + mtime_offset;
 
     function automatic [31:0] apply_wstrb32(
         input [31:0] old_value,
@@ -80,6 +80,7 @@ module clint_timer #(
         mtimecmp_next = mtimecmp;
         msip_next     = msip;
         mtime_write_value = mtime;
+        mtime_write_en = 1'b0;
 
         if (bus_we_i && bus_hit_o) begin
             if (hit_msip) begin
@@ -91,9 +92,11 @@ module clint_timer #(
             end else if (hit_mtime_lo) begin
                 mtime_write_value[31:0] = apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
                 mtime_offset_next = mtime_write_value - time_counter_i;
+                mtime_write_en = 1'b1;
             end else if (hit_mtime_hi) begin
                 mtime_write_value[63:32] = apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
                 mtime_offset_next = mtime_write_value - time_counter_i;
+                mtime_write_en = 1'b1;
             end
         end
     end
@@ -101,11 +104,19 @@ module clint_timer #(
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             mtime_offset <= 64'd0;
+            mtime <= 64'd0;
             mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
             msip     <= 1'b0;
             mtip     <= 1'b0;
         end else begin
             mtime_offset <= mtime_offset_next;
+            // Register the platform-counter addition locally.  MMIO reads and
+            // the interrupt comparator now consume this snapshot rather than
+            // pulling a 64-bit carry chain into their downstream muxes.
+            if (mtime_write_en)
+                mtime <= mtime_write_value;
+            else
+                mtime <= time_counter_i + mtime_offset;
             mtimecmp <= mtimecmp_next;
             msip     <= msip_next;
 
