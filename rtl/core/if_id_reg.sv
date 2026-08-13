@@ -30,26 +30,30 @@ module if_id_reg import cpu_if_pkg::*;(
 );
 
     // A registered-output IROM needs room for a resident instruction, a
-    // response arriving this cycle, and one request still in flight.  Three
-    // payload slots retain continuous fetch throughput at two-cycle latency.
-    if_id_data_t slot_data_q [0:2];
-    logic        slot_pred_q [0:2];
+    // response arriving this cycle, and one request still in flight.  The
+    // fourth slot is deliberate: it removes the former same-cycle
+    // consume_i -> fetch-request-ready feedback.  That feedback dragged the
+    // selected FIFO head through ID hazard decode and back into PC/IROM
+    // enables.  The extra credit retains continuous fetch throughput without
+    // making the next fetch depend combinationally on the current decode.
+    if_id_data_t slot_data_q [0:3];
+    logic        slot_pred_q [0:3];
     logic [1:0]  head_q;
     logic [1:0]  tail_q;
-    logic [1:0]  count_q;
+    logic [2:0]  count_q;
     logic        fetch_accept;
     logic        payload_write;
     logic        push;
     logic        pop;
     logic        head_valid;
-    logic [1:0]  count_after_transfer;
+    logic [2:0]  count_after_enqueue;
 
     function automatic logic [1:0] next_slot(input logic [1:0] slot);
-        next_slot = (slot == 2'd2) ? 2'd0 : slot + 2'd1;
+        next_slot = slot + 2'd1;
     endfunction
 
-    assign head_valid      = (count_q != 2'd0);
-    assign fetch_ready_o   = (count_q != 2'd3);
+    assign head_valid      = (count_q != 3'd0);
+    assign fetch_ready_o   = (count_q != 3'd4);
     assign fetch_accept    = fetch_valid_i && !stall_i &&
                              !flush_i && !front_flush_i;
     // A redirect may overwrite an otherwise free physical slot because the
@@ -60,19 +64,18 @@ module if_id_reg import cpu_if_pkg::*;(
     assign push            = fetch_accept && fetch_ready_o;
     assign pop             = consume_i && head_valid;
 
-    // Reserve slots for responses already in flight before issuing another
-    // request to the registered-output IROM.
+    // Account for a response that can be accepted this cycle, but do not use
+    // the current same-cycle dequeue as fetch credit.  This is the timing
+    // boundary between the resident instruction's ID/hazard cone and the next
+    // IROM request.  Slot 4 supplies the credit that the old bypass borrowed
+    // from consume_i.
     always_comb begin
-        count_after_transfer = count_q;
-        unique case ({push, pop})
-            2'b10: count_after_transfer = count_q + 2'd1;
-            2'b01: count_after_transfer = count_q - 2'd1;
-            default: begin
-            end
-        endcase
+        count_after_enqueue = count_q;
+        if (push)
+            count_after_enqueue = count_q + 3'd1;
     end
-    assign fetch_request_ready_o = ({1'b0, count_after_transfer} +
-                                    {2'b00, fetch_pending_i} < 3'd3);
+    assign fetch_request_ready_o = ({1'b0, count_after_enqueue} +
+                                    {3'b000, fetch_pending_i} < 4'd4);
     assign if_id_valid_o   = head_valid;
     assign if_id_data_o    = slot_data_q[head_q];
     assign if_pred_taken_o = slot_pred_q[head_q];
@@ -107,13 +110,13 @@ module if_id_reg import cpu_if_pkg::*;(
         if (rst) begin
             head_q  <= 2'd0;
             tail_q  <= 2'd0;
-            count_q <= 2'd0;
+            count_q <= 3'd0;
         end else if (flush_i) begin
             // A resolved branch/trap discards both speculative entries.  The
             // payload itself is don't-care while count_q is zero.
             head_q  <= 2'd0;
             tail_q  <= 2'd0;
-            count_q <= 2'd0;
+            count_q <= 3'd0;
         end else if (front_flush_i) begin
             // L1 correction applies to the current head and discards only
             // younger fetches.  If ID consumes the head in this cycle, the
@@ -121,23 +124,23 @@ module if_id_reg import cpu_if_pkg::*;(
             if (pop) begin
                 head_q  <= next_slot(head_q);
                 tail_q  <= next_slot(head_q);
-                count_q <= 2'd0;
+                count_q <= 3'd0;
             end else if (head_valid) begin
                 tail_q  <= next_slot(head_q);
-                count_q <= 2'd1;
+                count_q <= 3'd1;
             end else begin
                 tail_q  <= head_q;
-                count_q <= 2'd0;
+                count_q <= 3'd0;
             end
         end else begin
             unique case ({push, pop})
                 2'b10: begin
                     tail_q  <= next_slot(tail_q);
-                    count_q <= count_q + 2'd1;
+                    count_q <= count_q + 3'd1;
                 end
                 2'b01: begin
                     head_q  <= next_slot(head_q);
-                    count_q <= count_q - 2'd1;
+                    count_q <= count_q - 3'd1;
                 end
                 2'b11: begin
                     head_q <= next_slot(head_q);

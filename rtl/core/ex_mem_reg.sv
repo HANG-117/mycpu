@@ -84,6 +84,7 @@ module ex_mem_reg(
                 data_o.load_hit_early   <= data_i.load_hit_early;
                 data_o.bypass_valid     <= data_i.bypass_valid;
                 data_o.is_dram          <= data_i.is_dram;
+                data_o.is_irom          <= data_i.is_irom;
                 data_o.local_pht_state  <= data_i.local_pht_state;
                 data_o.global_pht_state <= data_i.global_pht_state;
                 data_o.chooser_state    <= data_i.chooser_state;

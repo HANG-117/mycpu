@@ -158,3 +158,28 @@ set_property PACKAGE_PIN AJ29 [get_ports { virtual_seg[31] }]
 set_property IOSTANDARD LVCMOS18 [get_ports { virtual_seg[31] }]
 set_property PACKAGE_PIN AK26 [get_ports { virtual_seg[30] }]
 set_property IOSTANDARD LVCMOS18 [get_ports { virtual_seg[30] }]
+
+# EX2 -> EX1 zero-bubble forwarding is the 300 MHz critical cone.  The
+# reported path is dominated by routing (3.626 ns of 4.236 ns), not LUT depth,
+# so adding a pipeline register here would only create RAW bubbles and reduce
+# CoreMark IPC.  Keep its producer register, EX2 ALU/bypass logic, forwarding
+# mux, and consumer register in one placement neighbourhood instead.
+#
+# Limit the pblock to the two operand/result banks and the logic Vivado keeps
+# beneath their data_o hierarchy; this deliberately excludes the unrelated
+# MUL/DIV resources that also sit below the EX2 source hierarchy.  The range
+# tightly encloses the current critical cells (X44..X61/Y217..Y230), while
+# leaving enough local SLICE capacity for repacking.  Do not set
+# CONTAIN_ROUTING: Vivado remains free to use the best routing resources.
+set ex_forward_cells [concat \
+    [get_cells -quiet -hierarchical -filter {NAME =~ "*student_top_inst/cpu_inst/u_id_ex_reg/*"}] \
+    [get_cells -quiet -hierarchical -filter {NAME =~ "*student_top_inst/cpu_inst/u_ex1_ex2_reg/data_o*"}] \
+    [get_cells -quiet -hierarchical -filter {NAME =~ "*student_top_inst/cpu_inst/u_ex1_ex2_reg/u_ex2_stage/u_alu/*"}]]
+if {[llength $ex_forward_cells] > 0} {
+    if {[llength [get_pblocks -quiet pblock_ex_forward]] == 0} {
+        create_pblock pblock_ex_forward
+    }
+    resize_pblock [get_pblocks pblock_ex_forward] \
+        -add {SLICE_X40Y208:SLICE_X68Y240}
+    add_cells_to_pblock [get_pblocks pblock_ex_forward] $ex_forward_cells
+}

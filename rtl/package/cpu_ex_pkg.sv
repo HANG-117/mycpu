@@ -131,6 +131,10 @@ package cpu_ex_pkg;
         // Address-region decode is registered beside the EX2 result so a late
         // load response does not use alu_result[31:18] as a wide data selector.
         logic        is_dram;
+        // The data-IROM wait counter is a MEM-local implementation detail.
+        // Register its region classification in EX2 as well, so an EX/MEM
+        // address bit cannot feed back through MEM allowin into ID/EX enables.
+        logic        is_irom;
         logic [1:0]  addr_offset;
         logic [7:0]  dcache_index;
         logic [5:0]  dcache_tag;

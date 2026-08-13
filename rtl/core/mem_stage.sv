@@ -135,8 +135,7 @@ module mem_stage (
     assign active_uncached_irom_load = ex_mem_valid_i && ctrl_i.load &&
                                        request_enable_i &&
                                        !ctrl_i.exc_valid && !dram_hit &&
-                                       (perip_addr_o >= 32'h8000_0000) &&
-                                       (perip_addr_o <  32'h8001_0000);
+                                       data_i.is_irom;
     assign memory_token_killed = (ctrl_i.load && !request_enable_i) ||
                                  (ctrl_i.store && !store_enable_i);
     assign dcache_req_valid = ex_mem_valid_i &&
