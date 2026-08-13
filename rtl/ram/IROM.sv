@@ -16,11 +16,15 @@ module IROM (
         end
     end
 
-    // Match a Vivado Block Memory Generator without an extra output
-    // register: address is sampled on clka, then douta changes after the edge.
+    // Match the Vivado Block Memory Generator configuration used on FPGA:
+    // synchronous read with its output register enabled.  The IP interface
+    // remains exactly clka/addra/ena/douta; consumers see a fixed two-cycle
+    // read latency (address sample, then registered output).
+    logic [31:0] bram_dout;
     always_ff @(posedge clka) begin
         if (ena) begin
-            douta <= mem[addra];
+            bram_dout <= mem[addra];
         end
+        douta <= bram_dout;
     end
 endmodule

@@ -37,7 +37,6 @@ module myCPU(
     // ============================================================
     // 取指（IF）阶段
     // ============================================================
-    if_id_data_t if_data;
     if_id_data_t if_id_data;
     logic [31:0] pc_curr;
     logic        if_id_valid;
@@ -48,17 +47,11 @@ module myCPU(
     logic  [7:0] if_global_pht_idx;
     logic  [7:0] if_chooser_idx;
     logic        if_irom_req_fire;
-    logic        if_irom_rsp_valid_q;
+    logic        if_irom_rsp_pending;
+    logic        if_irom_rsp_valid;
     logic        if_id_request_ready;
-    logic [31:0] if_rsp_pc_q;
-    logic        if_rsp_pred_taken_q;
-    logic [31:0] if_rsp_pred_target_q;
-    logic  [1:0] if_rsp_local_pht_state_q;
-    logic  [1:0] if_rsp_global_pht_state_q;
-    logic  [1:0] if_rsp_chooser_state_q;
-    logic  [7:0] if_rsp_local_pht_idx_q;
-    logic  [7:0] if_rsp_global_pht_idx_q;
-    logic  [7:0] if_rsp_chooser_idx_q;
+    if_id_data_t if_rsp_data;
+    logic        if_rsp_pred_taken;
     
 
     // ============================================================
@@ -460,39 +453,25 @@ module myCPU(
     // ============================================================
     // 取指（IF）
     // ============================================================
-    // Vivado Block Memory Generator is a synchronous-read memory.  Capture
-    // every request's metadata on the same edge on which IROM samples pc_curr;
-    // during the following cycle it is aligned with inst/douta.
-    always_ff @(posedge cpu_clk or posedge cpu_rst) begin
-        if (cpu_rst) begin
-            if_irom_rsp_valid_q <= 1'b0;
-        end else begin
-            if_irom_rsp_valid_q <= if_irom_req_fire;
-            if (if_irom_req_fire) begin
-                if_rsp_pc_q               <= pc_curr;
-                if_rsp_pred_taken_q       <= if_pred_taken;
-                if_rsp_pred_target_q      <= if_pred_target;
-                if_rsp_local_pht_state_q  <= if_local_pht_state;
-                if_rsp_global_pht_state_q <= if_global_pht_state;
-                if_rsp_chooser_state_q    <= if_chooser_state;
-                if_rsp_local_pht_idx_q    <= if_local_pht_idx;
-                if_rsp_global_pht_idx_q   <= if_global_pht_idx;
-                if_rsp_chooser_idx_q      <= if_chooser_idx;
-            end
-        end
-    end
-
     if_stage u_if_stage(
-        .pc_from_reg_i     (if_rsp_pc_q),
-        .if_pred_target_i  (if_rsp_pred_target_q),
-        .if_irom_data_i    (inst), 
-        .if_local_pht_state_i (if_rsp_local_pht_state_q),
-        .if_global_pht_state_i(if_rsp_global_pht_state_q),
-        .if_chooser_state_i   (if_rsp_chooser_state_q),
-        .if_local_pht_idx_i   (if_rsp_local_pht_idx_q),
-        .if_global_pht_idx_i  (if_rsp_global_pht_idx_q),
-        .if_chooser_idx_i     (if_rsp_chooser_idx_q),
-        .if_data_o         (if_data)
+        .clk               (cpu_clk),
+        .rst               (cpu_rst),
+        .flush_i           (redirect_valid || trap_flush),
+        .req_fire_i        (if_irom_req_fire),
+        .req_pc_i          (pc_curr),
+        .req_pred_taken_i  (if_pred_taken),
+        .req_pred_target_i (if_pred_target),
+        .req_local_pht_state_i (if_local_pht_state),
+        .req_global_pht_state_i(if_global_pht_state),
+        .req_chooser_state_i   (if_chooser_state),
+        .req_local_pht_idx_i   (if_local_pht_idx),
+        .req_global_pht_idx_i  (if_global_pht_idx),
+        .req_chooser_idx_i     (if_chooser_idx),
+        .irom_data_i       (inst),
+        .rsp_valid_o       (if_irom_rsp_valid),
+        .rsp_pending_o     (if_irom_rsp_pending),
+        .rsp_pred_taken_o  (if_rsp_pred_taken),
+        .rsp_data_o        (if_rsp_data)
     );
     
     
@@ -513,9 +492,12 @@ module myCPU(
         .pred_override_local_idx_i(bp_l1_local_pht_idx),
         .pred_override_global_idx_i(bp_l1_global_pht_idx),
         .pred_override_chooser_idx_i(bp_l1_chooser_idx),
-        .if_data_i         (if_data),
-        .if_pred_taken_i   (if_rsp_pred_taken_q),
-        .fetch_valid_i     (if_irom_rsp_valid_q),
+        .if_data_i         (if_rsp_data),
+        .if_pred_taken_i   (if_rsp_pred_taken),
+        .fetch_valid_i     (if_irom_rsp_valid),
+        // fetch_valid_i is included in IF/ID's post-transfer occupancy; only
+        // the next response still in flight needs separate reservation.
+        .fetch_pending_i   (if_irom_rsp_pending),
         .fetch_ready_o     (if_id_fetch_ready),
         .fetch_request_ready_o(if_id_request_ready),
         .if_pred_taken_o   (if_id_pred_taken),
@@ -938,7 +920,7 @@ module myCPU(
     assign if_id_flush   = redirect_valid || trap_flush;
 
     `ifdef ENABLE_DIFFTEST
-    wire [31:0]if_pc = if_rsp_pc_q;
+    wire [31:0]if_pc = if_rsp_data.pc;
     wire [31:0]id_pc = id_data.pc;
     wire id_valid = if_id_valid;
     wire [31:0]ex1_pc = id_ex_data.pc;

@@ -94,6 +94,8 @@ module perip_bridge(
     assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
                       (perip_addr <  IROM_ADDR_END);
 
+    // Standard generated-IROM interface.  IROM itself has its output register
+    // enabled, so this data-side read is fixed at two cycles.
     IROM u_irom_data_read (
         .clka  (clk),
         .addra (perip_addr[15:2]),

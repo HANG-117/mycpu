@@ -73,7 +73,7 @@ module mem_stage (
     logic active_cached_load;
     logic active_cached_store;
     logic active_uncached_irom_load;
-    logic irom_load_ready_q;
+    logic [1:0] irom_load_wait_q;
     logic memory_token_killed;
     logic mem_operation_complete;
     logic mem_result_fire;
@@ -152,19 +152,21 @@ module mem_stage (
         else if (active_cached_store)
             mem_operation_complete = dcache_req_ready;
         else if (active_uncached_irom_load)
-            mem_operation_complete = irom_load_ready_q;
+            mem_operation_complete = (irom_load_wait_q == 2'd2);
     end
 
-    // The second IROM instance used for code/rodata loads has the same
-    // one-cycle synchronous-read behavior as the fetch IROM.  Hold EX/MEM for
-    // the address-sampling cycle, then consume douta on the following cycle.
+    // The data-side IROM has its BRAM output registered once more to isolate
+    // BRAM clock-to-Q from MEM/WB timing.  Hold EX/MEM for the address-sample
+    // cycle and the output-register cycle; consume douta only after both have
+    // elapsed.  This is local to loads from 0x8000_0000..0x8000_ffff and does
+    // not add latency to instruction fetch.
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
-            irom_load_ready_q <= 1'b0;
+            irom_load_wait_q <= 2'd0;
         end else if (!active_uncached_irom_load || mem_result_fire) begin
-            irom_load_ready_q <= 1'b0;
-        end else begin
-            irom_load_ready_q <= 1'b1;
+            irom_load_wait_q <= 2'd0;
+        end else if (irom_load_wait_q != 2'd2) begin
+            irom_load_wait_q <= irom_load_wait_q + 2'd1;
         end
     end
 
