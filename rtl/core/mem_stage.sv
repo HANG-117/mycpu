@@ -1,6 +1,5 @@
 import cpu_ex_pkg::*;
 import cpu_mem_pkg::*;
-import cpu_csr_pkg::*;
 
 module mem_stage (
     input  wire        clk,
@@ -118,13 +117,11 @@ module mem_stage (
     endfunction
 
 
-    // A non-memory instruction must not leave its ALU result connected to
-    // the peripheral-read mux.  Besides being needless switching, that
-    // coupled the ordinary ALU writeback path to IROM/MMIO address decode.
-    // The transaction qualifiers below remain the authority for side effects.
-    assign perip_addr_o = (ctrl_i.load || ctrl_i.store)
-                        ? (data_i.alu_result & 32'hffff_fffc)
-                        : 32'b0;
+    // Address alone does not perform a transaction; wen/ren below remain the
+    // authority for side effects.  Do not gate this bus with load/store: those
+    // registered controls are otherwise pulled into the peripheral read-data
+    // cone even when the MEM/WB value belongs to an unrelated instruction.
+    assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
     // EX2 performs this region decode beside the address ALU and EX/MEM
     // registers the result.  Reusing that bit here keeps address high bits out
     // of the late response and forwarding data muxes.
@@ -178,11 +175,16 @@ module mem_stage (
     // This leaves no architectural result or side effect after the flush and
     // keeps trap control out of the pipeline back-pressure network.
     assign result_valid_o = ex_mem_valid_i && mem_operation_complete;
-    assign result_forward_valid_o =
-                            result_valid_o &&
-                            (!active_cached_load ||
-                             early_load_hit ||
-                             dcache_rsp_forwardable);
+    // This qualifier is consumed exclusively by the EX1 late-load bypass.
+    // Deliberately do not derive it from generic result_valid_o: generic
+    // completion contains the cached-store handshake, while stores, ALU and
+    // CSR instructions never supply load_rdata_forward_o.  After the controls
+    // are registered, synthesis cannot assume load/store are mutually
+    // exclusive and would retain a false store -> load-bypass path.
+    assign result_forward_valid_o = ex_mem_valid_i && ctrl_i.load &&
+                                    dram_hit && !ctrl_i.exc_valid &&
+                                    (early_load_hit ||
+                                     dcache_rsp_forwardable);
     assign mem_result_fire = result_valid_o && downstream_ready_i;
     assign mem_stall_o = ex_mem_valid_i &&
                          (active_cached_load || active_cached_store ||
@@ -221,16 +223,12 @@ module mem_stage (
                                      ctrl_i.mem_size,
                                      ctrl_i.mem_unsigned);
 
-    always_comb begin
-        unique case (ctrl_i.wb_sel)
-            WB_SEL_MEM: wb_value = load_result;
-            WB_SEL_PC4: wb_value = data_i.pc_plus4;
-            WB_SEL_MUL: wb_value = data_i.mul_result;
-            WB_SEL_DIV: wb_value = data_i.div_result;
-            WB_SEL_CSR: wb_value = data_i.csr_rdata;
-            default:    wb_value = data_i.alu_result;
-        endcase
-    end
+    // EX2 already selected the architecturally final value for every
+    // non-load producer and registered it as bypass_value.  Rebuilding the
+    // ALU/MUL/DIV/CSR/PC+4 mux here only joins unrelated controls and address
+    // decode to all 32 MEM/WB result bits.  Loads are the sole MEM-local
+    // producer because their response still needs byte/halfword formatting.
+    assign wb_value = ctrl_i.load ? load_result : data_i.bypass_value;
 
     // DRAM writes are consumed by DCache.  The legacy peripheral bus only
     // carries uncached IROM/CLINT/board-MMIO accesses.
