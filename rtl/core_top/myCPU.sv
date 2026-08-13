@@ -105,6 +105,12 @@ module myCPU(
     mem_wb_ctrl_t mem_wb_ctrl;
     mem_wb_ctrl_t mem_ctrl;
     logic         mem_wb_valid;
+    // These values are observability-only and deliberately sit behind the
+    // MEM/WB register, so they cannot lengthen an IROM/DCache response path.
+    logic         diag_r0_valid;
+    logic         diag_r4_valid;
+    logic [31:0]  diag_r0;
+    logic [31:0]  diag_r4;
 
     // ============================================================
     // 各级握手。每个阶段在自己的文件内产生 allowin，顶层只做相邻连接。
@@ -706,6 +712,10 @@ module myCPU(
         .early_probe_addr_i  (early_dcache_probe_addr),
         .early_probe_hit_o   (early_dcache_probe_hit),
         .early_probe_rdata_o (early_dcache_probe_rdata),
+        .diag_r0_valid_i (diag_r0_valid),
+        .diag_r4_valid_i (diag_r4_valid),
+        .diag_r0_i       (diag_r0),
+        .diag_r4_i       (diag_r4),
         .data_i          (ex_mem_data),
         .ctrl_i          (ex_mem_ctrl),
         .data_o          (mem_data),
@@ -815,6 +825,31 @@ module myCPU(
         .shadow_mem_wb_rd_o          (shadow_mem_wb_rd),
         .shadow_mem_wb_rd_valid_o    (shadow_mem_wb_rd_valid)
     );
+
+    // Capture the diagnostic words only after their architectural load result
+    // has reached MEM/WB.  This is intentionally independent of commit_en:
+    // the snapshot observes the same valid pipeline token used for WB
+    // forwarding, while never feeding back into architectural execution.
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_rst) begin
+            diag_r0_valid <= 1'b0;
+            diag_r4_valid <= 1'b0;
+            diag_r0       <= 32'd0;
+            diag_r4       <= 32'd0;
+        end else if (mem_wb_valid && !mem_wb_ctrl.exc_valid) begin
+            unique case (mem_wb_data.diag_capture_kind)
+                2'b01: if (!diag_r0_valid) begin
+                    diag_r0       <= mem_wb_data.wb_value;
+                    diag_r0_valid <= 1'b1;
+                end
+                2'b10: if (!diag_r4_valid) begin
+                    diag_r4       <= mem_wb_data.wb_value;
+                    diag_r4_valid <= 1'b1;
+                end
+                default: begin end
+            endcase
+        end
+    end
 
     
     

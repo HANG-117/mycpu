@@ -17,6 +17,13 @@ module mem_stage (
     output logic       early_probe_hit_o,
     output logic [31:0] early_probe_rdata_o,
 
+    // Diagnostic snapshots are held after MEM/WB in the top-level.  They are
+    // inputs here only because the debug MMIO window exposes them for reads.
+    input  logic        diag_r0_valid_i,
+    input  logic        diag_r4_valid_i,
+    input  logic [31:0] diag_r0_i,
+    input  logic [31:0] diag_r4_i,
+
     input  ex_mem_data_t data_i,
     input  ex_mem_ctrl_t ctrl_i,
  
@@ -79,10 +86,6 @@ module mem_stage (
     logic [31:0] diag_c1;
     logic [31:0] diag_c2;
     logic [31:0] diag_c3;
-    logic        diag_r0_valid;
-    logic        diag_r4_valid;
-    logic [31:0] diag_r0;
-    logic [31:0] diag_r4;
 
     wire [1:0] addr_offset = data_i.addr_offset;
 
@@ -191,14 +194,14 @@ module mem_stage (
         uncached_rdata = perip_rdata_i;
         case (perip_addr_o)
             32'h8020_0070: uncached_rdata = perip_rdata_i |
-                                             {18'd0, diag_r4_valid,
-                                              diag_r0_valid, diag_c_valid, 8'd0};
+                                             {18'd0, diag_r4_valid_i,
+                                              diag_r0_valid_i, diag_c_valid, 8'd0};
             32'h8020_0094: uncached_rdata = diag_c0;
             32'h8020_0098: uncached_rdata = diag_c1;
             32'h8020_009c: uncached_rdata = diag_c2;
             32'h8020_00a0: uncached_rdata = diag_c3;
-            32'h8020_00a4: uncached_rdata = diag_r0;
-            32'h8020_00a8: uncached_rdata = diag_r4;
+            32'h8020_00a4: uncached_rdata = diag_r0_i;
+            32'h8020_00a8: uncached_rdata = diag_r4_i;
             default: begin
             end
         endcase
@@ -270,6 +273,20 @@ module mem_stage (
 
     assign data_o.csr_addr   = data_i.csr_addr;
     assign data_o.csr_wdata  = data_i.csr_wdata;
+    // Decode the small diagnostic tag from the request address, not from
+    // load_result.  The value itself is captured one cycle later from
+    // MEM/WB.wb_value (see myCPU), after the IROM/DCache response is safely
+    // registered.
+    always_comb begin
+        data_o.diag_capture_kind = 2'b00;
+        if (mem_result_fire && ctrl_i.load && dram_hit && !ctrl_i.exc_valid) begin
+            unique case (perip_addr_o)
+                32'h8010_0000: data_o.diag_capture_kind = 2'b01;
+                32'h8010_0010: data_o.diag_capture_kind = 2'b10;
+                default: begin end
+            endcase
+        end
+    end
     assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
 
     assign ctrl_o.csr        = ctrl_i.csr;
@@ -326,26 +343,6 @@ module mem_stage (
         .diag_c2_o          (diag_c2),
         .diag_c3_o          (diag_c3)
     );
-
-    // These are the formatted values that actually advance into MEM/WB.
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            diag_r0_valid <= 1'b0;
-            diag_r4_valid <= 1'b0;
-            diag_r0       <= 32'd0;
-            diag_r4       <= 32'd0;
-        end else if (mem_result_fire && ctrl_i.load && dram_hit &&
-                     !ctrl_i.exc_valid) begin
-            if ((perip_addr_o == 32'h8010_0000) && !diag_r0_valid) begin
-                diag_r0       <= load_result;
-                diag_r0_valid <= 1'b1;
-            end
-            if ((perip_addr_o == 32'h8010_0010) && !diag_r4_valid) begin
-                diag_r4       <= load_result;
-                diag_r4_valid <= 1'b1;
-            end
-        end
-    end
 
     `ifdef VERILATOR
     logic        mmio_load_pending;
