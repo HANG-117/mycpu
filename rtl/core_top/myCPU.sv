@@ -166,7 +166,7 @@ module myCPU(
     (* keep = "true", max_fanout = "16" *) logic [31:0] id_ex_early_load_addr;
     logic id_ex_early_load_addr_valid;
     logic early_dcache_probe_valid;
-    logic early_dcache_probe_dependency;
+    logic id_early_load_dependency;
     logic early_dcache_probe_safe;
     (* keep = "true" *) logic        early_store_valid_q;
     (* keep = "true" *) logic [31:0] early_store_addr_q;
@@ -565,6 +565,7 @@ module myCPU(
         .wb_wen_i             (wb_rd_wen),
         .wb_rd_i              (wb_rd_addr),
         .wb_wdata_i           (wb_rd_wdata),
+        .early_load_dependency_i(id_early_load_dependency),
         .id_data_i            (id_data),
         .id_ctrl_i            (id_ctrl),
         .valid_o              (id_ex_valid),
@@ -768,25 +769,28 @@ module myCPU(
         end
     end
 
-    // Probe only from the address already resident beside ID/EX.  If rs1 still
-    // needs a downstream forwarding stage, skip the optimization and let
-    // MEM perform the authoritative cache access.  Stores in EX2/EX-MEM are
-    // overlaid locally inside EX1, avoiding both stale L0 data and the former
-    // forwarded-address-to-L0 critical path.
+    // Probe only from the address already resident beside ID/EX.  The
+    // dependency decision is made while this instruction enters ID/EX, when
+    // today's ID/EX, EX1/EX2 and EX/MEM packets are exactly the packets that
+    // will be in the three downstream forwarding stages during the probe.
+    // Registering that one-bit decision preserves the stale-address guard but
+    // stops rs1 from becoming a long DCache-control dependency.
+    //
+    // Stores in EX2/EX-MEM are overlaid locally inside EX1, avoiding both
+    // stale L0 data and the former forwarded-address-to-L0 critical path.
+    assign id_early_load_dependency = id_ctrl.load &&
+                         ((id_ex_valid && id_ex_ctrl.rd_valid &&
+                           (id_ex_data.rd != 5'd0) &&
+                           (id_ex_data.rd == id_data.rs1)) ||
+                          (ex1_ex2_valid && ex1_ex2_ctrl.rd_valid &&
+                           (ex1_ex2_data.rd != 5'd0) &&
+                           (ex1_ex2_data.rd == id_data.rs1)) ||
+                          (ex_mem_valid && ex_mem_ctrl.rd_valid &&
+                           (ex_mem_data.rd != 5'd0) &&
+                           (ex_mem_data.rd == id_data.rs1)));
     assign early_dcache_probe_addr = id_ex_early_load_addr;
-    assign early_dcache_probe_dependency =
-                         (ex1_ex2_valid && ex1_ex2_ctrl.rd_valid &&
-                          (ex1_ex2_data.rd != 5'd0) &&
-                          (ex1_ex2_data.rd == id_ex_data.rs1)) ||
-                         (ex_mem_valid && ex_mem_ctrl.rd_valid &&
-                          (ex_mem_data.rd != 5'd0) &&
-                          (ex_mem_data.rd == id_ex_data.rs1)) ||
-                         (mem_wb_valid && mem_wb_ctrl.rd_valid &&
-                          (mem_wb_data.rd != 5'd0) &&
-                          (mem_wb_data.rd == id_ex_data.rs1));
     assign early_dcache_probe_safe = id_ex_valid && id_ex_ctrl.load &&
                                      id_ex_early_load_addr_valid &&
-                                     !early_dcache_probe_dependency &&
                                      (early_dcache_probe_addr[31:18] == 14'h2004);
     assign early_dcache_probe_valid = early_dcache_probe_safe;
 

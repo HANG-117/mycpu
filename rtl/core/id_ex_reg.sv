@@ -9,6 +9,12 @@ module id_ex_reg import cpu_id_pkg::*;(
     input logic [4:0] wb_rd_i,
     input logic [31:0] wb_wdata_i,
 
+    // The L0 load probe uses an address sampled from the ID operands.  If an
+    // older producer still owns rs1, that sampled address is stale even when
+    // EX1 can later forward the operand.  Capture this fact here so the
+    // probe does not carry the rs1 register number through the DCache cone.
+    input logic        early_load_dependency_i,
+
     input id_ex_data_t id_data_i,
     input id_ex_ctrl_t id_ctrl_i,
 
@@ -41,7 +47,8 @@ module id_ex_reg import cpu_id_pkg::*;(
                 id_ex_data_o <= id_data_i;
                 id_ex_ctrl_o <= id_ctrl_i;
                 early_load_addr_o <= id_data_i.rs1_val + id_data_i.imm;
-                early_load_addr_valid_o <= valid_i;
+                early_load_addr_valid_o <= valid_i &&
+                                            !early_load_dependency_i;
 
                 // The register file writes on this same edge, so its
                 // asynchronous ID read may still contain the old value.

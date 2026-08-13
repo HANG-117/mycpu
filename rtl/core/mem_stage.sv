@@ -74,7 +74,6 @@ module mem_stage (
     logic active_cached_store;
     logic active_uncached_irom_load;
     logic [1:0] irom_load_wait_q;
-    logic memory_token_killed;
     logic mem_operation_complete;
     logic mem_result_fire;
     logic [31:0] load_raw_word;
@@ -119,7 +118,13 @@ module mem_stage (
     endfunction
 
 
-    assign perip_addr_o = data_i.alu_result & 32'hffff_fffc;
+    // A non-memory instruction must not leave its ALU result connected to
+    // the peripheral-read mux.  Besides being needless switching, that
+    // coupled the ordinary ALU writeback path to IROM/MMIO address decode.
+    // The transaction qualifiers below remain the authority for side effects.
+    assign perip_addr_o = (ctrl_i.load || ctrl_i.store)
+                        ? (data_i.alu_result & 32'hffff_fffc)
+                        : 32'b0;
     // EX2 performs this region decode beside the address ALU and EX/MEM
     // registers the result.  Reusing that bit here keeps address high bits out
     // of the late response and forwarding data muxes.
@@ -128,16 +133,15 @@ module mem_stage (
                             data_i.load_hit_early;
     assign cached_load  = ctrl_i.load  && dram_hit;
     assign cached_store = ctrl_i.store && dram_hit;
-    assign active_cached_load = cached_load && !ctrl_i.exc_valid &&
-                                request_enable_i;
-    assign active_cached_store = cached_store && !ctrl_i.exc_valid &&
-                                 store_enable_i;
+    // request_enable_i/store_enable_i only kill external requests.  They must
+    // not also make the MEM token appear complete: a synchronous trap flushes
+    // the token on this edge, while feeding the kill into allowin/mem_stall
+    // would unnecessarily broadcast the interrupt into every younger stage.
+    assign active_cached_load = cached_load && !ctrl_i.exc_valid;
+    assign active_cached_store = cached_store && !ctrl_i.exc_valid;
     assign active_uncached_irom_load = ex_mem_valid_i && ctrl_i.load &&
-                                       request_enable_i &&
                                        !ctrl_i.exc_valid && !dram_hit &&
                                        data_i.is_irom;
-    assign memory_token_killed = (ctrl_i.load && !request_enable_i) ||
-                                 (ctrl_i.store && !store_enable_i);
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
@@ -169,24 +173,22 @@ module mem_stage (
         end
     end
 
-    // A killed younger memory token must not become a WB result.  The
-    // simultaneous trap flush clears EX/MEM, while keeping this path free of
-    // request side effects and free of feedback into the older WB decision.
-    assign result_valid_o = ex_mem_valid_i &&
-                            !memory_token_killed &&
-                            mem_operation_complete;
+    // trap_flush has priority in MEM/WB, so a younger token may retain its
+    // normal local ready/valid state while its request qualifiers are off.
+    // This leaves no architectural result or side effect after the flush and
+    // keeps trap control out of the pipeline back-pressure network.
+    assign result_valid_o = ex_mem_valid_i && mem_operation_complete;
     assign result_forward_valid_o =
                             result_valid_o &&
                             (!active_cached_load ||
                              early_load_hit ||
                              dcache_rsp_forwardable);
     assign mem_result_fire = result_valid_o && downstream_ready_i;
-    assign mem_stall_o = ex_mem_valid_i && !memory_token_killed &&
+    assign mem_stall_o = ex_mem_valid_i &&
                          (active_cached_load || active_cached_store ||
                           active_uncached_irom_load) &&
                          !mem_operation_complete;
-    assign allowin_o = !ex_mem_valid_i || memory_token_killed ||
-                       mem_result_fire;
+    assign allowin_o = !ex_mem_valid_i || mem_result_fire;
 
     // Cache/MMIO data is selected and formatted before MEM/WB.  DCache holds
     // its response stable until the stage advances, so this adds no new
@@ -241,7 +243,8 @@ module mem_stage (
     // Pulse only when an uncached load actually advances into MEM/WB.  MMIO
     // peripherals with read side effects (notably UART RXDATA) must use this
     // transaction qualifier instead of guessing a read from the address bus.
-    assign perip_ren_o = mem_result_fire && ctrl_i.load && !dram_hit;
+    assign perip_ren_o = mem_result_fire && ctrl_i.load && !dram_hit &&
+                         request_enable_i;
 
     always_comb begin
         perip_wea_o = 4'b0000;
