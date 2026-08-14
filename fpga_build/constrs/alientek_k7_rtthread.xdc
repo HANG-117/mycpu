@@ -8,7 +8,15 @@ set_property -dict {PACKAGE_PIN AF10 IOSTANDARD DIFF_SSTL15_DCI} [get_ports sys_
 set_property -dict {PACKAGE_PIN AB25 IOSTANDARD LVCMOS33} [get_ports sys_rst_n]
 
 set_property -dict {PACKAGE_PIN T23 IOSTANDARD LVCMOS33} [get_ports uart_rxd]
+set_property PULLUP true [get_ports uart_rxd]
 set_property -dict {PACKAGE_PIN T22 IOSTANDARD LVCMOS33} [get_ports uart_txd]
+
+set_property -dict {PACKAGE_PIN E28 IOSTANDARD LVCMOS33} [get_ports fan_pwm]
+
+set_property -dict {PACKAGE_PIN C24 IOSTANDARD LVCMOS33} [get_ports i2c_sda]
+set_property PULLUP true [get_ports i2c_sda]
+set_property -dict {PACKAGE_PIN B24 IOSTANDARD LVCMOS33} [get_ports i2c_scl]
+set_property PULLUP true [get_ports i2c_scl]
 
 set_property -dict {PACKAGE_PIN R24 IOSTANDARD LVCMOS33} [get_ports {led[0]}]
 set_property -dict {PACKAGE_PIN R23 IOSTANDARD LVCMOS33} [get_ports {led[1]}]

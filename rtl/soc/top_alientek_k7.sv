@@ -2,9 +2,6 @@
 `ifndef CPU_UART_BAUD_RATE
 `define CPU_UART_BAUD_RATE 115200
 `endif
-`ifndef CPU_CLK_FREQ_HZ
-`define CPU_CLK_FREQ_HZ 150000000
-`endif
 
 module top_alientek_k7(
     input  wire       sys_clk_p,
@@ -12,14 +9,16 @@ module top_alientek_k7(
     input  wire       sys_rst_n,
     input  wire       uart_rxd,
     output wire       uart_txd,
-    output wire [1:0] led
+    output wire [1:0] led,
+    output wire       fan_pwm,
+    inout  wire       i2c_sda,
+    output wire       i2c_scl
 );
-
-    localparam int CPU_CLK_FREQ_HZ = `CPU_CLK_FREQ_HZ;
 
     wire        clk_50mhz;
     wire        cpu_clk;
     wire        pll_locked;
+    wire        board_reset_n;
     wire        soc_reset;
     wire        led2_active;
     reg  [25:0] led_heartbeat;
@@ -39,7 +38,8 @@ module top_alientek_k7(
     wire [7:0]  cpu_uart_tx_data;
     wire        cpu_uart_tx_busy;
 
-    assign soc_reset = ~pll_locked;
+    assign board_reset_n = pll_locked && sys_rst_n;
+    assign soc_reset = !board_reset_n;
 
     assign virtual_sw  = 64'd0;
     assign virtual_key = 8'd0;
@@ -54,7 +54,7 @@ module top_alientek_k7(
     );
 
     always @(posedge cpu_clk) begin
-        if (!pll_locked) begin
+        if (!board_reset_n) begin
             led_heartbeat <= 26'd0;
             cpu_led_seen  <= 1'b0;
             uart_tx_seen  <= 1'b0;
@@ -69,19 +69,24 @@ module top_alientek_k7(
         end
     end
 
-    uart #(
-        .CLK_FREQ(CPU_CLK_FREQ_HZ),
-        .BAUD_RATE(`CPU_UART_BAUD_RATE)
-    ) cpu_uart_inst(
-        .clk(cpu_clk),
-        .rst_n(pll_locked),
-        .rx(uart_rxd),
-        .rx_data(cpu_uart_rx_data),
-        .rx_ready(cpu_uart_rx_valid),
-        .tx(uart_txd),
-        .tx_data(cpu_uart_tx_data),
-        .tx_start(cpu_uart_tx_valid),
-        .tx_busy(cpu_uart_tx_busy)
+    uart_fifo_wrapper #(
+        .UART_CLK_FREQ(50000000),
+        .BAUD_RATE(`CPU_UART_BAUD_RATE),
+        .TX_FIFO_ADDR_BITS(8),
+        .RX_FIFO_ADDR_BITS(6),
+        .STARTUP_HOLD_CYCLES(0)
+    ) cpu_uart_wrapper_inst (
+        .cpu_clk(cpu_clk),
+        .uart_clk(clk_50mhz),
+        .rst_n(board_reset_n),
+        .serial_rx(uart_rxd),
+        .serial_tx(uart_txd),
+        .cpu_tx_valid_i(cpu_uart_tx_valid),
+        .cpu_tx_data_i(cpu_uart_tx_data),
+        .cpu_tx_busy_o(cpu_uart_tx_busy),
+        .cpu_rx_valid_o(cpu_uart_rx_valid),
+        .cpu_rx_data_o(cpu_uart_rx_data),
+        .cpu_rx_consume_i(cpu_uart_rx_consume)
     );
 
     student_top student_top_inst(
@@ -98,7 +103,10 @@ module top_alientek_k7(
         .cpu_uart_tx_valid(cpu_uart_tx_valid),
         .cpu_uart_tx_data(cpu_uart_tx_data),
         .cpu_uart_tx_busy(cpu_uart_tx_busy),
-        .board_diag_status(board_diag_status)
+        .board_diag_status(board_diag_status),
+        .fan_pwm(fan_pwm),
+        .i2c_sda(i2c_sda),
+        .i2c_scl(i2c_scl)
     );
 
     assign led[0] = ~led_heartbeat[25];

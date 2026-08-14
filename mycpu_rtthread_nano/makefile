@@ -83,6 +83,7 @@ ifeq ($(RTTHREAD_APP),coremark)
 APP_SRCS := \
 	bsp/uart_console.c \
 	compat/libc_compat.c \
+	app/fan_shell.c \
 	app/coremark/coremark_shell.c \
 	app/coremark/core_portme.c \
 	app/coremark/core_main_rtthread.c \

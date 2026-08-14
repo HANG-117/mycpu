@@ -45,6 +45,16 @@ module perip_bridge(
     output logic [7:0]   uart_tx_data_o     ,
     input  logic         uart_tx_busy_i     ,
 
+    output logic         fan_cfg_manual_o,
+    output logic [7:0]   fan_cfg_duty_o,
+    output logic         fan_cfg_update_toggle_o,
+    input  logic         fan_status_manual_i,
+    input  logic [7:0]   fan_status_duty_i,
+    input  logic signed [15:0] fan_temp_x10_i,
+    input  logic [15:0]  fan_hum_x10_i,
+    input  logic         fan_sensor_valid_i,
+    input  logic         fan_i2c_error_i,
+
     output logic         irq_soft_o,
     output logic         irq_timer_o,
     output logic         irq_ext_o
@@ -62,6 +72,10 @@ module perip_bridge(
     localparam UART_RXDATA_ADDR = 32'h8020_0064;
     localparam UART_STATUS_ADDR = 32'h8020_0068;
     localparam DIAG_VALID_ADDR  = 32'h8020_0070;
+    localparam FAN_CTRL_ADDR    = 32'h8020_00B0;
+    localparam FAN_STATUS_ADDR  = 32'h8020_00B4;
+    localparam FAN_TEMP_X10_ADDR = 32'h8020_00B8;
+    localparam FAN_HUM_X10_ADDR = 32'h8020_00BC;
 
     // 数据集核心差分模式使用的平坦 MMIO 影子范围。
     localparam DATASET_MMIO_ADDR_START = 32'h8020_0000;
@@ -162,6 +176,13 @@ module perip_bridge(
     // 普通板级 MMIO 写逻辑
     // ============================================================
     logic cnt_enable_cpu;
+    logic fan_cfg_manual_q;
+    logic [7:0] fan_cfg_duty_q;
+    logic fan_cfg_update_toggle_q;
+
+    assign fan_cfg_manual_o = fan_cfg_manual_q;
+    assign fan_cfg_duty_o = fan_cfg_duty_q;
+    assign fan_cfg_update_toggle_o = fan_cfg_update_toggle_q;
 
     // Pop exactly once when the RXDATA load really advances into MEM/WB.
     // perip_addr alone is not a read transaction: the pipeline may retain or
@@ -209,6 +230,9 @@ module perip_bridge(
             LED <= 32'd0;
             seg_wdata <= 32'd0;
             cnt_enable_cpu <= 1'b0;
+            fan_cfg_manual_q <= 1'b0;
+            fan_cfg_duty_q <= 8'd0;
+            fan_cfg_update_toggle_q <= 1'b0;
         end else if (perip_wen && !dataset_flat_mmio_hit) begin
             case (perip_addr)
                 LED_ADDR:   LED <= perip_wdata;
@@ -218,6 +242,12 @@ module perip_bridge(
                         cnt_enable_cpu <= 1'b1;
                     else if (perip_wdata == 32'hFFFF_FFFF)
                         cnt_enable_cpu <= 1'b0;
+                end
+                FAN_CTRL_ADDR: begin
+                    fan_cfg_manual_q <= perip_wdata[0];
+                    fan_cfg_duty_q <= (perip_wdata[15:8] > 8'd100) ?
+                                      8'd100 : perip_wdata[15:8];
+                    fan_cfg_update_toggle_q <= !fan_cfg_update_toggle_q;
                 end
             endcase
         end
@@ -244,6 +274,13 @@ module perip_bridge(
             32'h8020_0088:    mmio_rdata = dram_diag_b1;
             32'h8020_008c:    mmio_rdata = dram_diag_b2;
             32'h8020_0090:    mmio_rdata = dram_diag_b3;
+            FAN_CTRL_ADDR:    mmio_rdata = {16'd0, fan_cfg_duty_q, 7'd0, fan_cfg_manual_q};
+            FAN_STATUS_ADDR:  mmio_rdata = {16'd0, fan_status_duty_i, 5'd0,
+                                             fan_i2c_error_i,
+                                             fan_sensor_valid_i,
+                                             fan_status_manual_i};
+            FAN_TEMP_X10_ADDR: mmio_rdata = {{16{fan_temp_x10_i[15]}}, fan_temp_x10_i};
+            FAN_HUM_X10_ADDR: mmio_rdata = {16'd0, fan_hum_x10_i};
             default:   mmio_rdata = 32'h0;
         endcase
     end
@@ -360,6 +397,11 @@ module perip_bridge(
                             $write("%c", perip_wdata[7:0]);
                             $fflush();
                         end
+                        32'h8020_00b0:
+                            $display("[BRIDGE-WR-FAN-REAL] time=%0t addr=0x%08h wdata=0x%08h be=%b manual=%b duty=%0d",
+                                    $time, perip_addr, perip_wdata, perip_be,
+                                    perip_wdata[0],
+                                    (perip_wdata[15:8] > 8'd100) ? 8'd100 : perip_wdata[15:8]);
                         default:
                             $display("[BRIDGE-WR-MMIO-REAL] time=%0t addr=0x%08h wdata=0x%08h be=%b",
                                     $time, perip_addr, perip_wdata, perip_be);

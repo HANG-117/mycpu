@@ -45,6 +45,18 @@
 #define MYCPU_MMIO_DIAG_R0        0x802000A4UL
 #define MYCPU_MMIO_DIAG_R4        0x802000A8UL
 
+#define MYCPU_MMIO_FAN_CTRL       0x802000B0UL
+#define MYCPU_MMIO_FAN_STATUS     0x802000B4UL
+#define MYCPU_MMIO_FAN_TEMP_X10   0x802000B8UL
+#define MYCPU_MMIO_FAN_HUM_X10    0x802000BCUL
+
+#define MYCPU_FAN_CTRL_MANUAL     (1u << 0)
+#define MYCPU_FAN_CTRL_DUTY_SHIFT 8
+#define MYCPU_FAN_STATUS_MANUAL   (1u << 0)
+#define MYCPU_FAN_STATUS_SENSOR_VALID (1u << 1)
+#define MYCPU_FAN_STATUS_I2C_ERROR    (1u << 2)
+#define MYCPU_FAN_STATUS_DUTY_SHIFT   8
+
 // 4. CLINT 定时器地址 (与 rtl/soc/clint_timer.sv 默认参数对齐)
 #define MYCPU_CLINT_MSIP          0x02000000UL
 #define MYCPU_CLINT_MTIMECMP      0x02004000UL
@@ -59,6 +71,8 @@
 void mycpu_led_write(rt_uint32_t val);
 void mycpu_seg_write(rt_uint32_t val);
 rt_uint32_t mycpu_sw_read(void);
+void mycpu_fan_auto(void);
+void mycpu_fan_manual(rt_uint32_t duty_percent);
 
 int  rt_hw_tick_init(void);    // 修正返回值为 int
 void rt_hw_us_delay(rt_uint32_t us);
