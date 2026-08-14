@@ -398,6 +398,14 @@ module dcache (
             end else begin
                 case (state_q)
                     S_IDLE: begin
+                        // Capture the asynchronously-read word throughout the
+                        // idle state.  Its value is architectural only when a
+                        // load hit moves us to S_RESP; on a miss the critical
+                        // refill word overwrites it before any response.  This
+                        // keeps tag lookup/hit comparison out of all 32 data
+                        // register clock enables.
+                        miss_word_data_q <= cpu_hit_data;
+
                         if (store_fire && cpu_hit) begin
                             wr_cmd_valid_q <= 1'b1;
                             wr_cmd_index_q <= cpu_meta_index;
@@ -421,7 +429,6 @@ module dcache (
 
                         if (load_hit_req) begin
                             miss_addr_q      <= cpu_req_addr_i;
-                            miss_word_data_q <= cpu_hit_data;
                             state_q          <= S_RESP;
                         end else if (load_miss_req) begin
                             miss_addr_q      <= cpu_req_addr_i;

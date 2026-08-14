@@ -28,7 +28,6 @@ module ex2_stage(
     output logic div_stall_o
 );
 
-    logic [31:0] alu_result;
     logic [31:0] alu_addsub_result;
     logic [31:0] alu_compare_result;
     logic [31:0] alu_logic_result;
@@ -90,7 +89,7 @@ module ex2_stage(
         .alu_op         (ctrl_i.alu_op),
         .alu_a          (data_i.alu_a),
         .alu_b          (data_i.alu_b),
-        .alu_result     (alu_result),
+        .alu_result     (),
         .addsub_result  (alu_addsub_result),
         .compare_result (alu_compare_result),
         .logic_result   (alu_logic_result),
@@ -257,7 +256,11 @@ module ex2_stage(
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
     assign data_o.rd            = data_i.rd;
-    assign data_o.alu_result    = alu_result;
+    // Past EX2 this field is exclusively the LSU/MMIO address.  Architectural
+    // ALU results already travel through bypass_value, so carrying the generic
+    // ALU mux here needlessly put shifts/logic/compare operations on the wide
+    // EX2 -> EX/MEM address path.
+    assign data_o.alu_result    = lsu_addr_fast;
     assign data_o.rs2_val       = data_i.rs2_val;
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
