@@ -17,6 +17,14 @@
 #define MYCPU_MMIO_LED            0x80200040UL    // LED
 #define MYCPU_MMIO_CNT            0x80200050UL    // 计数器
 
+// CoreMark LED states.  START and DONE bracket only the measured workload;
+// PASS/FAIL are written later, after CoreMark's CRC/result validation.
+#define MYCPU_COREMARK_LED_START  0xC0DE0000UL
+#define MYCPU_COREMARK_LED_DONE   0xC0DE0002UL
+#define MYCPU_COREMARK_LED_PASS   0xC0DE0001UL
+#define MYCPU_COREMARK_LED_FAIL   0xBAD0C0DEUL
+#define MYCPU_COREMARK_LED_BUSY   0xBAD0B051UL
+
 #define MYCPU_MMIO_UART_TXDATA    0x80200060UL
 #define MYCPU_MMIO_UART_RXDATA    0x80200064UL
 #define MYCPU_MMIO_UART_STATUS    0x80200068UL

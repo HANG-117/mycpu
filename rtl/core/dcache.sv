@@ -173,12 +173,16 @@ module dcache (
     // The early path reads only the tiny L0.  Main-cache lookup is deliberately
     // kept off all pipeline ready/CE signals and returns through S_RESP.
     always_comb begin
-        if (probe_valid_i && probe_l0_pending_index) begin
-            probe_hit_o   = probe_l0_pending_hit;
-            probe_rdata_o = probe_l0_pending_hit ? l0_update_data_q : 32'd0;
+        // The hit bit is the sole validity qualifier.  Do not gate the wide
+        // data bus with probe_valid_i/probe_l0_hit: doing so adds the complete
+        // probe-safe/commit cone to all 32 EX1/EX2 payload bits.  On a miss the
+        // data is don't-care and is never consumed.
+        if (probe_l0_pending_index) begin
+            probe_hit_o   = probe_valid_i && probe_l0_pending_hit;
+            probe_rdata_o = l0_update_data_q;
         end else begin
             probe_hit_o   = probe_valid_i && probe_l0_hit;
-            probe_rdata_o = probe_valid_i ? l0_data[probe_l0_data_index] : 32'd0;
+            probe_rdata_o = l0_data[probe_l0_data_index];
         end
     end
 

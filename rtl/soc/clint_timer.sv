@@ -33,7 +33,12 @@ module clint_timer #(
     output logic        mtip_o
 );
 
-    logic [63:0] mtime;
+    // Preserve this architectural snapshot as a hard timing boundary.  The
+    // MEM stage already gives uncached reads a registered response cycle; if
+    // synthesis retimes/removes mtime, the 64-bit offset adder is pulled back
+    // through the peripheral mux and into MEM/WB (16 CARRY4s in one path).
+    (* DONT_TOUCH = "yes", KEEP = "yes",
+       equivalent_register_removal = "no" *) logic [63:0] mtime;
     logic [63:0] mtime_offset;
     logic [63:0] mtimecmp;
     logic        msip;

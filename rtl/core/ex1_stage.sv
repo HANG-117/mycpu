@@ -337,8 +337,12 @@ module ex1_stage(
     assign data_o.load_hit_early = early_load_probe_safe_i &&
                                    valid_i && ctrl_i.load &&
                                    early_load_forward_hit;
-    assign data_o.load_rdata_early = early_load_probe_safe_i
-                                   ? early_load_forward_data : 32'd0;
+    // Keep qualification on load_hit_early only.  Clearing all 32 data bits
+    // with early_load_probe_safe_i pulled WB/trap validity and the probe-safe
+    // decode into every EX1/EX2 data D pin.  Consumers already require the
+    // registered hit bit before observing this payload, so the value is
+    // architecturally don't-care on a miss or an invalid probe.
+    assign data_o.load_rdata_early = early_load_forward_data;
 
 
     assign data_o.pc_plus4      = data_i.pc_plus4;

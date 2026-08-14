@@ -174,14 +174,20 @@ ee_u32 coremark_port_duration_too_short(void)
 
 void start_time(void)
 {
+    // Make the physical benchmark boundary visible without charging the MMIO
+    // store to CoreMark: the LED write retires before either start timestamp.
+    mycpu_led_write(MYCPU_COREMARK_LED_START);
     coremark_start_ticks = mycpu_read_time();
     coremark_start_cpu_cycles = mycpu_read_mcycle();
 }
 
 void stop_time(void)
 {
+    // Stop both counters first, then expose the DONE state.  Result/CRC
+    // processing later replaces it with the persistent PASS or FAIL pattern.
     coremark_stop_cpu_cycles = mycpu_read_mcycle();
     coremark_stop_ticks = mycpu_read_time();
+    mycpu_led_write(MYCPU_COREMARK_LED_DONE);
 }
 
 CORE_TICKS get_time(void)

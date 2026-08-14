@@ -5,7 +5,7 @@
 #include "finsh.h"
 
 #ifndef RTTHREAD_COREMARK_ITERATIONS
-#define RTTHREAD_COREMARK_ITERATIONS 10000
+#define RTTHREAD_COREMARK_ITERATIONS 15000
 #endif
 
 #ifndef COREMARK_TICKS_PER_SECOND
@@ -13,10 +13,10 @@
 #endif
 
 #define CM_MARK_READY 0xc0de0050u
-#define CM_MARK_START 0xc0de0000u
-#define CM_MARK_PASS  0xc0de0001u
-#define CM_MARK_FAIL  0xbad0c0deu
-#define CM_MARK_BUSY  0xbad0b051u
+#define CM_MARK_START MYCPU_COREMARK_LED_START
+#define CM_MARK_PASS  MYCPU_COREMARK_LED_PASS
+#define CM_MARK_FAIL  MYCPU_COREMARK_LED_FAIL
+#define CM_MARK_BUSY  MYCPU_COREMARK_LED_BUSY
 
 extern volatile ee_s32 seed1_volatile;
 extern volatile ee_s32 seed2_volatile;
@@ -200,7 +200,6 @@ int coremark(int argc, char **argv)
     coremark_port_reset();
     cm_set_seeds(smoke_mode, requested_iterations);
 
-    mycpu_led_write(CM_MARK_START);
     mycpu_seg_write(requested_iterations);
     mycpu_coremark_signature[0] = CM_MARK_START;
     rt_kprintf("[mycpu-coremark] start mode=%s iterations=%u\n",
@@ -250,24 +249,9 @@ int main(void)
     mycpu_led_write(CM_MARK_READY);
     mycpu_seg_write(0);
 
-    // A two-wire UART cannot know when hub4com/COM51 has connected.  Repeat a
-    // short readiness line so a late remote terminal still receives feedback;
-    // stop permanently as soon as the first physical RX byte is observed.
+    // Print the readiness message once at boot.  FinSH prints its own prompt
+    // and remains ready for a later terminal connection.
     rt_kprintf("\nRT-Thread CoreMark shell ready. Type: coremark\n");
-
-    while (!(MYCPU_REG32(MYCPU_MMIO_UART_STATUS) &
-             MYCPU_UART_STATUS_HOST_SEEN))
-    {
-        rt_thread_mdelay(1000);
-        if (MYCPU_REG32(MYCPU_MMIO_UART_STATUS) &
-            MYCPU_UART_STATUS_HOST_SEEN)
-            break;
-
-        // Replay the recognizable RT-Thread startup banner for a terminal
-        // that connected after the original one-shot boot output was sent.
-        rt_show_version();
-        rt_kprintf("\nRT-Thread CoreMark shell ready. Type: coremark\n");
-    }
 
     return 0;
 }
