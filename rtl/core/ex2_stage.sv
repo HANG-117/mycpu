@@ -115,7 +115,6 @@ module ex2_stage(
     // ============================================================
 
     logic mul_valid_in;
-    logic mul_ready;
     logic mul_busy;
 
     assign mul_valid_in = valid_i && ctrl_i.mul;
@@ -132,7 +131,7 @@ module ex2_stage(
         .rs2_signed_i(ctrl_i.mul_rs2_sign),
         .sel_high_i  (ctrl_i.mul_sel_hign),
         .valid_o     (mul_valid_out),
-        .ready_o     (mul_ready),
+        .ready_o     (),
         .busy_o      (mul_busy),
         .result_o    (mul_result)
     );
@@ -150,7 +149,6 @@ module ex2_stage(
     // ============================================================
 
     logic div_valid_in;
-    logic div_ready;
     logic div_busy;
 
     assign div_valid_in = valid_i && ctrl_i.div;
@@ -166,7 +164,7 @@ module ex2_stage(
         .is_signed_i(ctrl_i.div_signed),
         .is_rem_i   (ctrl_i.div_rem),
         .valid_o    (div_valid_out),
-        .ready_o    (div_ready),
+        .ready_o    (),
         .busy_o     (div_busy),
         .result_o   (div_result)
     );
@@ -259,11 +257,8 @@ module ex2_stage(
     assign data_o.pc            = data_i.pc;
     assign data_o.instr         = data_i.instr;
     assign data_o.rd            = data_i.rd;
-    assign data_o.imm           = data_i.imm;
-
     assign data_o.alu_result    = alu_result;
     assign data_o.rs2_val       = data_i.rs2_val;
-    assign data_o.rs1_val       = data_i.rs1_val;
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
     assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
@@ -337,13 +332,7 @@ module ex2_stage(
     assign data_o.mispredict    = ex_mispredict;
     assign data_o.recovery_pc   = ex_recovery_pc;
 
-    assign data_o.mul_result    = mul_result;
-    assign data_o.div_result    = div_result;
-    assign data_o.mul_valid     = mul_valid_out;
-    assign data_o.div_valid     = div_valid_out;
-
     assign data_o.csr_addr      = data_i.csr_addr;
-    assign data_o.csr_rdata     = data_i.csr_rdata_shadow;
     assign data_o.csr_wdata     = csr_wdata;
 
 
@@ -351,31 +340,19 @@ module ex2_stage(
     // Ctrl output to EX/MEM
     // ============================================================
 
-    assign ctrl_o.exec          = ctrl_i.exec;
     assign ctrl_o.load          = ctrl_i.load;
     assign ctrl_o.store         = ctrl_i.store;
     assign ctrl_o.branch        = ctrl_i.branch;
     assign ctrl_o.rd_valid      = ctrl_i.rd_valid;
     assign ctrl_o.jump          = ctrl_i.jump;
-    assign ctrl_o.jump_base_rs1 = ctrl_i.jump_base_rs1;
-
     assign ctrl_o.mem_unsigned  = ctrl_i.mem_unsigned;
     assign ctrl_o.mem_size      = ctrl_i.mem_size;
-
-    assign ctrl_o.br_type       = ctrl_i.br_type;
-    assign ctrl_o.alu_op        = ctrl_i.alu_op;
-    assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
-
-    assign ctrl_o.mul           = ctrl_i.mul;
-    assign ctrl_o.div           = ctrl_i.div;
 
     assign ctrl_o.csr           = ctrl_i.csr;
     assign ctrl_o.csr_write     = csr_write;
 
     assign ctrl_o.sys_ecall     = ctrl_i.sys_ecall;
-    assign ctrl_o.sys_ebreak    = ctrl_i.sys_ebreak;
     assign ctrl_o.sys_mret      = ctrl_i.sys_mret;
-    assign ctrl_o.sys_wfi       = ctrl_i.sys_wfi;
 
 
     // ============================================================

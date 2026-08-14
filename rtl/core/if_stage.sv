@@ -33,19 +33,27 @@ module if_stage import cpu_if_pkg::*; (
         end else begin
             rsp_valid_o   <= rsp_pending_o;
             rsp_pending_o <= req_fire_i;
+        end
+    end
+
+    // Metadata is meaningful only when its valid token advances.  Keeping it
+    // in a reset-free bank prevents redirect/reset logic from becoming the
+    // asynchronous control input of every prediction bit.
+    always_ff @(posedge clk) begin
+        if (rsp_pending_o) begin
             rsp_meta_q       <= pending_data_q;
             rsp_pred_taken_o <= pending_pred_taken_q;
-            if (req_fire_i) begin
-                pending_data_q.pc               <= req_pc_i;
-                pending_data_q.pred_target      <= req_pred_target_i;
-                pending_data_q.local_pht_state  <= req_local_pht_state_i;
-                pending_data_q.global_pht_state <= req_global_pht_state_i;
-                pending_data_q.chooser_state    <= req_chooser_state_i;
-                pending_data_q.local_pht_idx    <= req_local_pht_idx_i;
-                pending_data_q.global_pht_idx   <= req_global_pht_idx_i;
-                pending_data_q.chooser_idx      <= req_chooser_idx_i;
-                pending_pred_taken_q            <= req_pred_taken_i;
-            end
+        end
+        if (req_fire_i) begin
+            pending_data_q.pc               <= req_pc_i;
+            pending_data_q.pred_target      <= req_pred_target_i;
+            pending_data_q.local_pht_state  <= req_local_pht_state_i;
+            pending_data_q.global_pht_state <= req_global_pht_state_i;
+            pending_data_q.chooser_state    <= req_chooser_state_i;
+            pending_data_q.local_pht_idx    <= req_local_pht_idx_i;
+            pending_data_q.global_pht_idx   <= req_global_pht_idx_i;
+            pending_data_q.chooser_idx      <= req_chooser_idx_i;
+            pending_pred_taken_q            <= req_pred_taken_i;
         end
     end
 

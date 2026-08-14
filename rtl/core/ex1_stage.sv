@@ -361,7 +361,6 @@ module ex1_stage(
     // alu_rs1_sel / alu_rs2_sel 不再传给 EX2，因为 EX1 已经用完。
     // ============================================================
 
-    assign ctrl_o.exec          = ctrl_i.exec;
     assign ctrl_o.load          = ctrl_i.load;
     assign ctrl_o.store         = ctrl_i.store;
     assign ctrl_o.branch        = ctrl_i.branch;
@@ -374,7 +373,6 @@ module ex1_stage(
 
     assign ctrl_o.br_type       = ctrl_i.br_type;
     assign ctrl_o.alu_op        = ctrl_i.alu_op;
-    assign ctrl_o.wb_sel        = ctrl_i.wb_sel;
     assign ctrl_o.fwd_kind      = fwd_kind;
     assign ctrl_o.pred_taken    = ctrl_i.pred_taken;
 
@@ -391,9 +389,7 @@ module ex1_stage(
     assign ctrl_o.csr_op        = ctrl_i.csr_op;
 
     assign ctrl_o.sys_ecall     = ctrl_i.sys_ecall;
-    assign ctrl_o.sys_ebreak    = ctrl_i.sys_ebreak;
     assign ctrl_o.sys_mret      = ctrl_i.sys_mret;
-    assign ctrl_o.sys_wfi       = ctrl_i.sys_wfi;
 
     assign ctrl_o.exc_valid     = ctrl_i.exc_valid;
     assign ctrl_o.exc_cause     = ctrl_i.exc_cause;

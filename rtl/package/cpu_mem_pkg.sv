@@ -27,9 +27,7 @@ package cpu_mem_pkg;
         logic        csr_write;
 
         logic        sys_ecall;
-        logic        sys_ebreak;
         logic        sys_mret;
-        logic        sys_wfi;
 
         logic        exc_valid;
         logic [31:0] exc_cause;

@@ -3,22 +3,13 @@ import cpu_mem_pkg::*;
 module mem_wb_reg (
     input  wire        clk,
     input  wire        rst,
-    input  wire        ex2_allowin_i,
-    input  wire        redirect_i,
     input  wire        trap_flush_i,
-    // Kept for source compatibility.  In the elastic pipeline consume_i is
-    // also the downstream-ready indication for this one-entry WB buffer.
-    input  wire        consume_i,
 
     // ==========================================
     // 独立控制信号 (护照)
     // ==========================================
     input  wire        valid_i,          // 输入指令是否有效
     output logic       valid_o,          // 输出指令是否有效
-    // token 尚未退休。valid_o 在停顿期间保留，供 EX1 的 WB 前递使用；
-    // consume_i 仅关闭该 token 的一次性架构提交。
-    output logic       commit_pending_o,
-
     // ==========================================
     // 打包的输入 (来自 MEM 阶段)
     // ==========================================
@@ -29,61 +20,27 @@ module mem_wb_reg (
     // 打包的输出 (发往 WBU 阶段)
     // ==========================================
     output mem_wb_data_t data_o,
-    output mem_wb_ctrl_t ctrl_o,
-    output logic         shadow_mem_wb_rd_valid_o,
-    output logic [4:0]   shadow_mem_wb_rd_o
+    output mem_wb_ctrl_t ctrl_o
 );
-
-    (* max_fanout = "4" *) logic [4:0] shadow_mem_wb_rd;
-    (* max_fanout = "4" *) logic       shadow_mem_wb_rd_valid;
-    (* keep = "true", max_fanout = "32" *) logic metadata_update_en;
-    (* keep = "true", max_fanout = "32" *) logic result_update_en;
-    (* keep = "true", max_fanout = "32" *) logic control_update_en;
-    (* keep = "true", max_fanout = "16" *) logic shadow_update_en;
-
-    assign commit_pending_o = valid_o;
-    assign metadata_update_en = ex2_allowin_i;
-    assign result_update_en   = ex2_allowin_i;
-    assign control_update_en  = ex2_allowin_i;
-    assign shadow_update_en   = ex2_allowin_i;
 
     always_ff @(posedge clk) begin 
         if (rst) begin
             valid_o <= 1'b0;
         end else begin
-            if (metadata_update_en) begin
-                data_o.pc       <= data_i.pc;
-                data_o.instr    <= data_i.instr;
-                data_o.rd       <= data_i.rd;
-                data_o.next_pc  <= data_i.next_pc;
-                data_o.diag_capture_kind <= data_i.diag_capture_kind;
-                data_o.csr_addr <= data_i.csr_addr;
-            end
+            // WB has no downstream back-pressure.  Its payload therefore
+            // advances every cycle; four kept aliases of a constant ready
+            // only created redundant control sets and routing demand.
+            data_o <= data_i;
+            ctrl_o <= ctrl_i;
 
-            if (result_update_en) begin
-                data_o.wb_value  <= data_i.wb_value;
-                data_o.csr_wdata <= data_i.csr_wdata;
-            end
-
-            if (control_update_en) begin
-                ctrl_o <= ctrl_i;
-            end
-
-            if (shadow_update_en) begin
-                shadow_mem_wb_rd <= data_i.rd;
-                shadow_mem_wb_rd_valid <= ctrl_i.rd_valid;
-            end
-
-            // Branch redirect keeps the resolving branch; a WB trap consumes
-            // the old token and kills the younger MEM result in this cycle.
+            // A WB trap consumes the old token and kills the younger MEM
+            // result in this cycle.
             if (trap_flush_i) begin
                 valid_o <= 1'b0;
-            end else if (ex2_allowin_i) begin
+            end else begin
                 valid_o <= valid_i;
             end
         end
     end
-    assign shadow_mem_wb_rd_valid_o = shadow_mem_wb_rd_valid;
-    assign shadow_mem_wb_rd_o = shadow_mem_wb_rd;
 
 endmodule

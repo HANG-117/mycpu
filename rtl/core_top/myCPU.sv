@@ -114,7 +114,6 @@ module myCPU(
     logic mem_allowin;
     logic ex2_allowin;
     logic ex1_allowin;
-    logic if_id_fetch_ready;
     logic ex2_result_valid;
     logic ex1_result_valid;
     logic mem_result_valid;
@@ -174,7 +173,6 @@ module myCPU(
     (* keep = "true" *) logic [3:0]  early_store_be_q;
     logic [31:0] ex2_early_store_wdata;
     logic [3:0]  ex2_early_store_be;
-    logic if_stall_w;
     logic raw_stall_id_ex;
     logic raw_stall_id_ex_load;
     logic raw_stall_id_ex_mul;
@@ -194,14 +192,6 @@ module myCPU(
     // 寄存器堆
     // ============================================================
     logic [31:0] reg_rdata1, reg_rdata2;
-
-    // ============================================================
-    // 影子寄存器
-    // ============================================================
-    logic [4:0] shadow_ex_mem_rd;
-    logic       shadow_ex_mem_rd_valid;
-    logic [4:0] shadow_mem_wb_rd;
-    logic       shadow_mem_wb_rd_valid;
 
     // ============================================================
     // 分支恢复
@@ -282,10 +272,9 @@ module myCPU(
     // 提交 / 退休
     // ============================================================
     logic commit_en;
-    logic mem_wb_commit_pending;
     // WB has no architectural downstream stall.  It retires its resident
     // token every cycle and may accept an independent MEM result in parallel.
-    assign commit_en    = mem_wb_commit_pending;
+    assign commit_en    = mem_wb_valid;
     assign mem_wb_ready = 1'b1;
     assign lsu_stall_w  = mem_stall_w;
 
@@ -498,7 +487,6 @@ module myCPU(
         // fetch_valid_i is included in IF/ID's post-transfer occupancy; only
         // the next response still in flight needs separate reservation.
         .fetch_pending_i   (if_irom_rsp_pending),
-        .fetch_ready_o     (if_id_fetch_ready),
         .fetch_request_ready_o(if_id_request_ready),
         .if_pred_taken_o   (if_id_pred_taken),
         .if_id_valid_o     (if_id_valid),
@@ -513,7 +501,6 @@ module myCPU(
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
         .if_id_pred_taken_i  (if_id_pred_taken_for_id),
-        .if_id_pred_target_i (if_id_data_for_id.pred_target),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
         .current_priv_i      (current_priv),
@@ -536,14 +523,6 @@ module myCPU(
         .ex1_ex2_csr_i       (ex1_ex2_ctrl.csr),
         .ex1_ex2_load_bypassable_i
                               (ex2_allowin && ex2_result_valid),
-        .ex_mem_valid_i      (ex_mem_valid),
-        .ex_mem_rd_i         (ex_mem_data.rd),
-        .ex_mem_rd_valid_i   (ex_mem_ctrl.rd_valid),
-        .ex_mem_load_i       (ex_mem_ctrl.load),
-        .ex_mem_load_bypassable_i
-                              (ex_mem_data.load_hit_early ||
-                               mem_result_forward_valid),
-
         .allowin_o           (id_allowin),
         .issue_valid_o       (id_issue_valid),
         .raw_stall_o         (raw_stall_id_ex),
@@ -675,10 +654,7 @@ module myCPU(
 
         .valid_o   (ex_mem_valid),
         .data_o    (ex_mem_data),
-        .ctrl_o    (ex_mem_ctrl),
-
-        .shadow_ex_mem_rd_o       (shadow_ex_mem_rd),
-        .shadow_ex_mem_rd_valid_o (shadow_ex_mem_rd_valid)
+        .ctrl_o    (ex_mem_ctrl)
     );
 
     // ============================================================
@@ -797,19 +773,13 @@ module myCPU(
     mem_wb_reg u_mem_wb_reg(
         .clk                         (cpu_clk),
         .rst                         (cpu_rst),
-        .ex2_allowin_i               (mem_wb_ready),
-        .redirect_i                  (redirect_valid),
         .trap_flush_i                (trap_flush),
-        .consume_i                   (commit_en),
         .valid_i                     (mem_result_valid),
         .valid_o                     (mem_wb_valid),
-        .commit_pending_o            (mem_wb_commit_pending),
         .data_i                      (mem_data),
         .ctrl_i                      (mem_ctrl),
         .data_o                      (mem_wb_data),
-        .ctrl_o                      (mem_wb_ctrl),
-        .shadow_mem_wb_rd_o          (shadow_mem_wb_rd),
-        .shadow_mem_wb_rd_valid_o    (shadow_mem_wb_rd_valid)
+        .ctrl_o                      (mem_wb_ctrl)
     );
 
     // Capture the diagnostic words only after their architectural load result
@@ -914,7 +884,6 @@ module myCPU(
     // ============================================================
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
-    assign if_stall_w   = 1'b0;
     assign if_irom_req_fire = if_id_request_ready &&
                                !pc_redirect_valid && !cpu_rst;
     assign pc_hold      = !if_irom_req_fire;

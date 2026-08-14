@@ -6,7 +6,6 @@
 
 module decoder(
     input  [31:0]                opcode_i,
-    output                       exec_o,
     output                       load_o,
     output                       store_o,
     output                       branch_o,
@@ -23,7 +22,6 @@ module decoder(
     output [1:0]                 mem_size_o,
     output                       mem_unsigned_o,
     output logic [3:0]           alu_op_o,
-    output [2:0]                 wb_sel_o,
     output logic                 alu_rs1_sel_o,
     output logic                 alu_rs2_sel_o,
 
@@ -245,26 +243,12 @@ end
                         is_div   || is_divu  || is_rem   || is_remu  ||
                         is_csr_instr;
 
-    assign exec_o = is_andi || is_addi || is_slti || is_sltiu || is_ori || is_xori ||
-                    is_slli || is_srli || is_srai || is_lui  || is_auipc ||
-                    is_add  || is_sub  || is_slt  || is_sltu || is_xor ||
-                    is_or   || is_and  || is_sll  || is_srl  || is_sra;
-
     assign load_o  = is_lb || is_lh || is_lw || is_lbu || is_lhu;
     assign store_o = is_sb || is_sh || is_sw;
 
     assign branch_o = is_beq || is_bne || is_blt || is_bge || is_bltu || is_bgeu;
     assign jump_o   = is_jal || is_jalr;
     assign jump_base_rs1_o = is_jalr;
-
-    wire is_jump = is_jal || is_jalr;
-
-    assign wb_sel_o = is_jump ? WB_SEL_PC4 :
-                      load_o  ? WB_SEL_MEM :
-                      (is_mul || is_mulh || is_mulhsu || is_mulhu) ? WB_SEL_MUL :
-                      (is_div || is_divu || is_rem || is_remu)     ? WB_SEL_DIV :
-                      is_csr_instr ? WB_SEL_CSR :
-                      WB_SEL_ALU;
 
     assign mul_o          = is_mul || is_mulh || is_mulhsu || is_mulhu;
     assign mul_rs1_sign_o = is_mulh || is_mulhsu;

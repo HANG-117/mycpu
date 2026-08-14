@@ -3,7 +3,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     input  logic [31:0] reg_rdata1_i,
     input  logic [31:0] reg_rdata2_i,
     input  logic        if_id_pred_taken_i,
-    input  logic [31:0] if_id_pred_target_i,
     input logic [1:0] current_priv_i,
 
     // ID 直接观察后续两个阶段的目的寄存器。只有结果不能及时前递时，
@@ -27,11 +26,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     // 当前 EX2 的长延迟结果能否随握手进入 EX/MEM。Load 命中也先在
     // EX/MEM 锁存，避免 DCache probe 组合反馈到前端 ready/CE。
     input  logic        ex1_ex2_load_bypassable_i,
-    input  logic        ex_mem_valid_i,
-    input  logic [4:0]  ex_mem_rd_i,
-    input  logic        ex_mem_rd_valid_i,
-    input  logic        ex_mem_load_i,
-    input  logic        ex_mem_load_bypassable_i,
 
     output id_ex_data_t id_data_o,
     output id_ex_ctrl_t id_ctrl_o,
@@ -51,7 +45,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     // 一边又在 always_comb 里读/写 id_ctrl_o 造成奇怪问题。
     // ============================================================
 
-    logic        dec_exec;
     logic        dec_load;
     logic        dec_store;
     logic        dec_branch;
@@ -71,7 +64,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic [1:0]  dec_mem_size;
     logic        dec_mem_unsigned;
     logic [3:0]  dec_alu_op;
-    logic [2:0]  dec_wb_sel;
     logic        dec_alu_rs1_sel;
     logic        dec_alu_rs2_sel;
 
@@ -81,7 +73,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_sys_ecall;
     logic        dec_sys_ebreak;
     logic        dec_sys_mret;
-    logic        dec_sys_wfi;
 
     logic        dec_illegal_instr;
     logic        dec_uses_rs1;
@@ -90,7 +81,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        hazard_uses_rs2;
     logic        dep_id_ex;
     logic        dep_ex1_ex2_late;
-    logic        dep_ex_mem_load;
     logic [4:0]  rs1;
     logic [4:0]  rs2;
 
@@ -145,11 +135,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
                             (ex1_ex2_rd_i != 5'd0) &&
                             ((hazard_uses_rs1 && (ex1_ex2_rd_i == rs1)) ||
                              (hazard_uses_rs2 && (ex1_ex2_rd_i == rs2)));
-        dep_ex_mem_load = if_id_valid_i && ex_mem_valid_i &&
-                          ex_mem_rd_valid_i && ex_mem_load_i &&
-                          (ex_mem_rd_i != 5'd0) &&
-                          ((hazard_uses_rs1 && (ex_mem_rd_i == rs1)) ||
-                           (hazard_uses_rs2 && (ex_mem_rd_i == rs2)));
     end
 
     assign raw_stall_load_o = dep_id_ex && id_ex_load_i;
@@ -178,7 +163,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     decoder u_decoder (
         .opcode_i          (data_i.instr),
 
-        .exec_o            (dec_exec),
         .load_o            (dec_load),
         .store_o           (dec_store),
         .branch_o          (dec_branch),
@@ -198,7 +182,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .mem_size_o        (dec_mem_size),
         .mem_unsigned_o    (dec_mem_unsigned),
         .alu_op_o          (dec_alu_op),
-        .wb_sel_o          (dec_wb_sel),
         .alu_rs1_sel_o     (dec_alu_rs1_sel),
         .alu_rs2_sel_o     (dec_alu_rs2_sel),
         .uses_rs1_o        (dec_uses_rs1),
@@ -211,7 +194,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .sys_ecall_o       (dec_sys_ecall),
         .sys_ebreak_o      (dec_sys_ebreak),
         .sys_mret_o        (dec_sys_mret),
-        .sys_wfi_o         (dec_sys_wfi),
+        .sys_wfi_o         (),
 
         .illegal_instr_o   (dec_illegal_instr)
     );
@@ -253,7 +236,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     always_comb begin
         id_ctrl_o = '0;
 
-        id_ctrl_o.exec            = dec_exec;
         id_ctrl_o.load            = dec_load;
         id_ctrl_o.store           = dec_store;
         id_ctrl_o.branch          = dec_branch;
@@ -275,7 +257,6 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.mem_size        = dec_mem_size;
         id_ctrl_o.mem_unsigned    = dec_mem_unsigned;
         id_ctrl_o.alu_op          = dec_alu_op;
-        id_ctrl_o.wb_sel          = dec_wb_sel;
         id_ctrl_o.alu_rs1_sel     = dec_alu_rs1_sel;
         id_ctrl_o.alu_rs2_sel     = dec_alu_rs2_sel;
 
@@ -286,9 +267,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.csr_op          = dec_csr_op;
 
         id_ctrl_o.sys_ecall       = dec_sys_ecall;
-        id_ctrl_o.sys_ebreak      = dec_sys_ebreak;
         id_ctrl_o.sys_mret        = dec_sys_mret;
-        id_ctrl_o.sys_wfi         = dec_sys_wfi;
 
         id_ctrl_o.exc_valid       = 1'b0;
         id_ctrl_o.exc_cause       = 32'b0;

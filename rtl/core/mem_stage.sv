@@ -328,9 +328,7 @@ module mem_stage (
     assign ctrl_o.csr_write  = ctrl_i.csr_write;
 
     assign ctrl_o.sys_ecall  = ctrl_i.sys_ecall;
-    assign ctrl_o.sys_ebreak = ctrl_i.sys_ebreak;
     assign ctrl_o.sys_mret   = ctrl_i.sys_mret;
-    assign ctrl_o.sys_wfi    = ctrl_i.sys_wfi;
 
     assign ctrl_o.exc_valid  = ctrl_i.exc_valid;
     assign ctrl_o.exc_cause  = ctrl_i.exc_cause;

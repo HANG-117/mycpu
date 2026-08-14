@@ -109,7 +109,6 @@ module tb_mem_stage_dcache;
             set_addr_sideband(addr);
             ctrl_i.load = 1'b1;
             ctrl_i.rd_valid = 1'b1;
-            ctrl_i.wb_sel = 3'b001;
             ctrl_i.mem_size = 2'b10;
             ex_valid = 1'b1;
         end

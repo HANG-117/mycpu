@@ -24,7 +24,6 @@ package cpu_id_pkg;
     } id_ex_data_t;
 
     typedef struct packed {
-        logic        exec;
         logic        load;
         logic        store;
         logic        branch;
@@ -37,7 +36,6 @@ package cpu_id_pkg;
         logic [1:0]  mem_size;
         logic [2:0]  br_type;
         logic [3:0]  alu_op;
-        logic [2:0]  wb_sel;
         logic        alu_rs1_sel;
         logic        alu_rs2_sel;
         logic        pred_taken;
@@ -54,9 +52,7 @@ package cpu_id_pkg;
         logic [2:0]  csr_op;
 
         logic        sys_ecall;
-        logic        sys_ebreak;
         logic        sys_mret;
-        logic        sys_wfi;
 
         // 前级只携带异常有效位和 cause。非法指令的 tval 在 EX2
         // 使用已经寄存的 instr 重建，避免 32 位 instr/tval 选择网络

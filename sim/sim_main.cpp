@@ -162,7 +162,14 @@ static VerilatedVcdC* tfp = nullptr;
 // 静态变量用于记录最后一次写入特定寄存器的值
 static uint32_t last_gp = 0;  // x3
 static uint32_t last_a0 = 0;  // x10
+static uint32_t last_a1 = 0;  // x11
+static uint32_t last_a2 = 0;  // x12
+static uint32_t last_a3 = 0;  // x13
+static uint32_t last_a4 = 0;  // x14
+static uint32_t last_a5 = 0;  // x15
+static uint32_t last_a6 = 0;  // x16
 static uint32_t last_a7 = 0;  // x17
+static uint32_t last_t6 = 0;  // x31, bare-metal CoreMark result marker
 
 // 运行性能与分支预测器统计。
 static uint64_t bp_total = 0;
@@ -725,8 +732,22 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             last_gp = reg_wdata;   // x3 (gp)
         } else if (reg_waddr == 10) {
             last_a0 = reg_wdata;   // x10 (a0)
+        } else if (reg_waddr == 11) {
+            last_a1 = reg_wdata;   // x11 (a1)
+        } else if (reg_waddr == 12) {
+            last_a2 = reg_wdata;   // x12 (a2)
+        } else if (reg_waddr == 13) {
+            last_a3 = reg_wdata;   // x13 (a3)
+        } else if (reg_waddr == 14) {
+            last_a4 = reg_wdata;   // x14 (a4)
+        } else if (reg_waddr == 15) {
+            last_a5 = reg_wdata;   // x15 (a5)
+        } else if (reg_waddr == 16) {
+            last_a6 = reg_wdata;   // x16 (a6)
         } else if (reg_waddr == 17) {
             last_a7 = reg_wdata;   // x17 (a7)
+        } else if (reg_waddr == 31) {
+            last_t6 = reg_wdata;   // x31 (t6)
         }
     }
 
@@ -740,6 +761,19 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
             std::cout << "\n======================================\n";
             std::cout << "[ECALL DETECTED!] PC = "
                       << hex32(u_pc) << "\n";
+
+            if (last_t6 == 0x434d4b31u) {
+                std::cout << "[COREMARK-RESULT]"
+                          << " iterations=" << std::dec << last_a1
+                          << " elapsed_ticks=" << last_a0
+                          << " seedcrc=" << hex32(last_a2 & 0xffffu)
+                          << " crclist=" << hex32(last_a3 & 0xffffu)
+                          << " crcmatrix=" << hex32(last_a4 & 0xffffu)
+                          << " crcstate=" << hex32(last_a5 & 0xffffu)
+                          << " crcfinal=" << hex32(last_a6 & 0xffffu)
+                          << " validation=" << (last_gp == 1 ? "PASS" : "FAIL")
+                          << "\n";
+            }
 
             if (last_gp == 1) {
                 std::cout << "[TEST PASSED] gp=1";

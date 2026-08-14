@@ -22,7 +22,6 @@ module if_id_reg import cpu_if_pkg::*;(
     // A registered-output IROM has one response in flight.  Reserve a FIFO
     // slot for it before issuing another fetch request.
     input  logic        fetch_pending_i,
-    output logic        fetch_ready_o,
     output logic        fetch_request_ready_o,
     output logic        if_id_valid_o,
     output if_id_data_t if_id_data_o,
@@ -46,6 +45,7 @@ module if_id_reg import cpu_if_pkg::*;(
     logic        push;
     logic        pop;
     logic        head_valid;
+    logic        fetch_ready;
     logic [2:0]  count_after_enqueue;
 
     function automatic logic [1:0] next_slot(input logic [1:0] slot);
@@ -53,15 +53,15 @@ module if_id_reg import cpu_if_pkg::*;(
     endfunction
 
     assign head_valid      = (count_q != 3'd0);
-    assign fetch_ready_o   = (count_q != 3'd4);
+    assign fetch_ready     = (count_q != 3'd4);
     assign fetch_accept    = fetch_valid_i && !stall_i &&
                              !flush_i && !front_flush_i;
     // A redirect may overwrite an otherwise free physical slot because the
     // queue state is invalidated on the same edge.  Keeping that harmless
     // write enabled prevents late flush/front_flush signals from becoming
     // clock enables on the wide payload banks.
-    assign payload_write   = fetch_valid_i && !stall_i && fetch_ready_o;
-    assign push            = fetch_accept && fetch_ready_o;
+    assign payload_write   = fetch_valid_i && !stall_i && fetch_ready;
+    assign push            = fetch_accept && fetch_ready;
     assign pop             = consume_i && head_valid;
 
     // Account for a response that can be accepted this cycle, but do not use

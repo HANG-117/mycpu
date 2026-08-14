@@ -468,7 +468,7 @@ rtthread_coremark_clean: rtthread_nano_clean
 # ==============================================================================
 COREMARK_BM_DIR  := coremark-test
 COREMARK_BM_OUT  := $(COREMARK_BM_DIR)/out
-COREMARK_BM_LOG  := $(COREMARK_BM_OUT)/coremark_rtl.log
+COREMARK_BM_LOG  = $(COREMARK_BM_OUT)/$(if $(filter 1,$(COREMARK_DIFFTEST)),coremark_difftest.log,coremark_rtl.log)
 COREMARK_BM_REPORT_DIR ?= regression/reports/coremark
 COREMARK_ITERATIONS ?= 10
 COREMARK_MAX_CYCLES ?= 20000000
