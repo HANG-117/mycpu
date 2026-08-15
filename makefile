@@ -47,6 +47,20 @@
 #       编译 RT-Thread + MSH + CoreMark 镜像。
 #   make rtthread_coremark_coe
 #       生成 FPGA 使用的 RT-Thread CoreMark COE 文件。
+#       默认生成软件 CRC、15000 次迭代的镜像：
+#       make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=15000
+#       生成使用 SCRC16 自定义指令的镜像：
+#       make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=15000
+#       上板必须同时使用以下两个文件（每次生成都覆盖同名文件）：
+#         IROM BRAM : coe/rtthread_dataset/rtthread_coremark.irom.coe
+#         DRAM BRAM : coe/rtthread_dataset/rtthread_coremark.dram.coe
+#       生成后检查 coe/rtthread_dataset/rtthread_coremark.manifest.txt，
+#       确认 coremark_iterations 和 coremark_scrc16 与本次配置一致。
+#       Vivado 中更换 COE 后需重新生成 BRAM IP 输出产物和 bitstream。
+#       SCRC16 镜像必须配合包含 SCRC16 指令的最新 CPU RTL 重新综合，
+#       不能只更换 COE 而沿用不支持该指令的旧 bitstream。
+#   make rtthread_coremark_fpga_help
+#       随时显示上述 CoreMark COE 生成和上板说明。
 #   make rtthread_coremark_run
 #   make rtthread_coremark_shell_run
 #       在可交互终端启动 RT-Thread CoreMark MSH；输入命令后按回车。
@@ -97,7 +111,8 @@
 #   DIFFTEST=0|1                     是否启用 Spike 差分。
 #   REGRESSION_LIMIT=N               每个普通回归测试组最多运行 N 项。
 #   RTTHREAD_MAX_CYCLES=N            RT-Thread smoke 最大仿真周期。
-#   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 10000，0 表示自动标定。
+#   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 15000，0 表示自动标定。
+#   RTTHREAD_COREMARK_USE_SCRC16=0|1  0=官方软件 CRC，1=SCRC16 自定义指令。
 #   RTTHREAD_COREMARK_MAX_CYCLES=N    CoreMark 最大仿真周期。
 #   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
 #   COREMARK_ITERATIONS=N            裸机 CoreMark 迭代次数（默认 10）。
@@ -236,7 +251,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         prepare_dataset run_core_diff run_dataset clean_dataset test_dcache regression \
         rtos_import rtos_core_diff rtos_board_trace rtos_clean \
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
-        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
+        rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_fpga_help rtthread_coremark_clean \
         test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper \
         test_if_frontend test_clint_timer \
         prune_dataset_reports yosys_module stats stats_run_all clean_data collect_stats \
@@ -251,6 +266,7 @@ help:
 	@echo "  make regression [REGRESSION_LIMIT=N]"
 	@echo "Dataset targets: run_core_diff, run_dataset, clean_dataset"
 	@echo "RT-Thread targets: rtthread_nano_run, rtthread_coremark_run, rtthread_coremark_coe"
+	@echo "FPGA CoreMark COE guide: make rtthread_coremark_fpga_help"
 	@echo "Bare-metal CoreMark: coremark_baremetal, coremark_scrc16"
 	@echo "Stats aggregation: stats (see data/), stats_run_all"
 	@echo "Hardware tests: test_uart_fifo_wrapper, test_dcache"
@@ -460,8 +476,25 @@ rtthread_coremark_coe:
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
 		MYCPU_SIM_DIFFTEST=0 \
 		coremark_coe
-	@echo "Use the WSL command above to build. After programming the FPGA,"
-	@echo "open a serial terminal with the baud rate selected by your top module and type: coremark"
+	@$(MAKE) --no-print-directory rtthread_coremark_fpga_help
+
+rtthread_coremark_fpga_help:
+	@echo "-------------------------------------------------------"
+	@echo "=> [RT-Thread CoreMark FPGA COE 上板说明]"
+	@echo "生成软件 CRC 镜像（默认 15000 次迭代）："
+	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=15000"
+	@echo "生成 SCRC16 自定义指令镜像："
+	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=15000"
+	@echo "Vivado 中必须同时配置两块存储器："
+	@echo "  IROM BRAM <- $(RTTHREAD_COREMARK_IROM_COE)"
+	@echo "  DRAM BRAM <- $(RTTHREAD_COREMARK_DRAM_COE)"
+	@echo "在以下文件中核对生成配置："
+	@echo "  $(RTTHREAD_COREMARK_MANIFEST)"
+	@echo "其中 coremark_iterations 和 coremark_scrc16 必须与本次配置一致。"
+	@echo "更换 COE 后，需要重新生成 BRAM IP 输出产物和 bitstream。"
+	@echo "SCRC16=1 还必须使用包含 SCRC16 RTL 的新 CPU bitstream。"
+	@echo "上板后打开串口终端，输入：coremark"
+	@echo "-------------------------------------------------------"
 
 rtthread_coremark_run: sim rtthread_coremark_coe
 	@echo "-------------------------------------------------------"
