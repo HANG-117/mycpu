@@ -139,13 +139,11 @@ module myCPU(
     logic [7:0]  bp_l1_local_pht_idx;
     logic [7:0]  bp_l1_global_pht_idx;
     logic [7:0]  bp_l1_chooser_idx;
-    logic        bp_l1_if_id_match;
-    logic        bp_l1_redirect_valid;
-    logic [31:0] bp_l1_redirect_target;
+    logic        bp_l1_correction_valid;
+    logic [31:0] bp_l1_correction_target;
+    logic        bp_req_fire;
     logic        pc_redirect_valid;
     logic [31:0] pc_redirect_target;
-    if_id_data_t if_id_data_for_id;
-    logic        if_id_pred_taken_for_id;
 
     // ============================================================
     // 访存（MEM）停顿
@@ -238,35 +236,10 @@ module myCPU(
         end
     end
 
-    assign bp_l1_if_id_match =
-        bp_l1_valid && if_id_valid && (if_id_data.pc == bp_l1_pc);
-    assign bp_l1_redirect_valid =
-        bp_l1_if_id_match &&
-        ((bp_l1_pred_taken != if_id_pred_taken) ||
-         (bp_l1_pred_taken && (bp_l1_pred_target != if_id_data.pred_target)));
-    assign bp_l1_redirect_target =
-        bp_l1_pred_taken ? bp_l1_pred_target : (bp_l1_pc + 32'd4);
-
-    assign pc_redirect_valid =
-        redirect_valid || (!trap_flush && !mem_mispredict && bp_l1_redirect_valid);
-    assign pc_redirect_target =
-        redirect_valid ? redirect_target : bp_l1_redirect_target;
-
-    always_comb begin
-        if_id_data_for_id = if_id_data;
-        if_id_pred_taken_for_id = if_id_pred_taken;
-
-        if (bp_l1_if_id_match) begin
-            if_id_data_for_id.pred_target      = bp_l1_pred_target;
-            if_id_data_for_id.local_pht_state  = bp_l1_local_pht_state;
-            if_id_data_for_id.global_pht_state = bp_l1_global_pht_state;
-            if_id_data_for_id.chooser_state    = bp_l1_chooser_state;
-            if_id_data_for_id.local_pht_idx    = bp_l1_local_pht_idx;
-            if_id_data_for_id.global_pht_idx   = bp_l1_global_pht_idx;
-            if_id_data_for_id.chooser_idx      = bp_l1_chooser_idx;
-            if_id_pred_taken_for_id            = bp_l1_pred_taken;
-        end
-    end
+    assign pc_redirect_valid = redirect_valid || bp_l1_correction_valid;
+    assign pc_redirect_target = redirect_valid
+                              ? redirect_target
+                              : bp_l1_correction_target;
 
     // ============================================================
     // 提交 / 退休
@@ -456,11 +429,23 @@ module myCPU(
         .req_local_pht_idx_i   (if_local_pht_idx),
         .req_global_pht_idx_i  (if_global_pht_idx),
         .req_chooser_idx_i     (if_chooser_idx),
+        .l1_valid_i            (bp_l1_valid),
+        .l1_pc_i               (bp_l1_pc),
+        .l1_pred_taken_i       (bp_l1_pred_taken),
+        .l1_pred_target_i      (bp_l1_pred_target),
+        .l1_local_pht_state_i  (bp_l1_local_pht_state),
+        .l1_global_pht_state_i (bp_l1_global_pht_state),
+        .l1_chooser_state_i    (bp_l1_chooser_state),
+        .l1_local_pht_idx_i    (bp_l1_local_pht_idx),
+        .l1_global_pht_idx_i   (bp_l1_global_pht_idx),
+        .l1_chooser_idx_i      (bp_l1_chooser_idx),
         .irom_data_i       (inst),
         .rsp_valid_o       (if_irom_rsp_valid),
         .rsp_pending_o     (if_irom_rsp_pending),
         .rsp_pred_taken_o  (if_rsp_pred_taken),
-        .rsp_data_o        (if_rsp_data)
+        .rsp_data_o        (if_rsp_data),
+        .l1_correction_valid_o (bp_l1_correction_valid),
+        .l1_correction_target_o(bp_l1_correction_target)
     );
     
     
@@ -471,16 +456,6 @@ module myCPU(
         .stall_i      (if_id_hold),
         .consume_i    (id_allowin),
         .flush_i      (if_id_flush),
-        .front_flush_i(bp_l1_redirect_valid && !redirect_valid),
-        .pred_override_i(bp_l1_if_id_match),
-        .pred_override_taken_i(bp_l1_pred_taken),
-        .pred_override_target_i(bp_l1_pred_target),
-        .pred_override_local_state_i(bp_l1_local_pht_state),
-        .pred_override_global_state_i(bp_l1_global_pht_state),
-        .pred_override_chooser_state_i(bp_l1_chooser_state),
-        .pred_override_local_idx_i(bp_l1_local_pht_idx),
-        .pred_override_global_idx_i(bp_l1_global_pht_idx),
-        .pred_override_chooser_idx_i(bp_l1_chooser_idx),
         .if_data_i         (if_rsp_data),
         .if_pred_taken_i   (if_rsp_pred_taken),
         .fetch_valid_i     (if_irom_rsp_valid),
@@ -497,10 +472,10 @@ module myCPU(
     // 译码（ID）
     // ============================================================
     id_stage u_id(
-        .data_i              (if_id_data_for_id),
+        .data_i              (if_id_data),
         .reg_rdata1_i        (reg_rdata1),
         .reg_rdata2_i        (reg_rdata2),
-        .if_id_pred_taken_i  (if_id_pred_taken_for_id),
+        .if_id_pred_taken_i  (if_id_pred_taken),
         .id_data_o           (id_data),
         .id_ctrl_o           (id_ctrl),
         .current_priv_i      (current_priv),
@@ -847,6 +822,7 @@ module myCPU(
         .rst                (cpu_rst),
 
         .if_pc_i            (pc_curr),
+        .if_req_fire_i      (bp_req_fire),
         .pred_taken_o       (if_pred_taken),
         .pred_target_o      (if_pred_target),
 
@@ -884,8 +860,10 @@ module myCPU(
     // ============================================================
     // 相邻级握手连接（没有集中式 control）
     // ============================================================
-    assign if_irom_req_fire = if_id_request_ready &&
-                               !pc_redirect_valid && !cpu_rst;
+    // FIFO credit alone controls the wide IF request packet.  Redirects kill
+    // only the associated valid token instead of feeding every metadata CE.
+    assign if_irom_req_fire = if_id_request_ready && !cpu_rst;
+    assign bp_req_fire = if_irom_req_fire && !pc_redirect_valid;
     assign pc_hold      = !if_irom_req_fire;
     assign if_id_hold   = 1'b0;
     // IF/ID 仍在顶层与取指握手；其后的寄存器在各自模块内生成本地

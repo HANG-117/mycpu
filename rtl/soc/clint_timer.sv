@@ -44,11 +44,12 @@ module clint_timer #(
     logic        msip;
     logic        mtip;
 
-    logic [63:0] mtime_offset_next;
     logic [63:0] mtimecmp_next;
     logic        msip_next;
     logic [63:0] mtime_write_value;
     logic        mtime_write_en;
+    logic        mtime_write_pending_q;
+    logic [63:0] mtime_write_data_q;
 
     logic hit_msip;
     logic hit_mtimecmp_lo;
@@ -81,10 +82,13 @@ module clint_timer #(
     endfunction
 
     always_comb begin
-        mtime_offset_next = mtime_offset;
         mtimecmp_next = mtimecmp;
         msip_next     = msip;
-        mtime_write_value = mtime;
+        // Preserve a preceding queued half-word write when software updates
+        // MTIME_LO and MTIME_HI in consecutive cycles.
+        mtime_write_value = mtime_write_pending_q
+                          ? mtime_write_data_q
+                          : mtime;
         mtime_write_en = 1'b0;
 
         if (bus_we_i && bus_hit_o) begin
@@ -95,15 +99,23 @@ module clint_timer #(
             end else if (hit_mtimecmp_hi) begin
                 mtimecmp_next[63:32] = apply_wstrb32(mtimecmp[63:32], bus_wdata_i, bus_be_i);
             end else if (hit_mtime_lo) begin
-                mtime_write_value[31:0] = apply_wstrb32(mtime[31:0], bus_wdata_i, bus_be_i);
-                mtime_offset_next = mtime_write_value - time_counter_i;
+                mtime_write_value[31:0] = apply_wstrb32(
+                    mtime_write_value[31:0], bus_wdata_i, bus_be_i);
                 mtime_write_en = 1'b1;
             end else if (hit_mtime_hi) begin
-                mtime_write_value[63:32] = apply_wstrb32(mtime[63:32], bus_wdata_i, bus_be_i);
-                mtime_offset_next = mtime_write_value - time_counter_i;
+                mtime_write_value[63:32] = apply_wstrb32(
+                    mtime_write_value[63:32], bus_wdata_i, bus_be_i);
                 mtime_write_en = 1'b1;
             end
         end
+    end
+
+    // The wide write payload deliberately has no reset.  Its one-bit pending
+    // token masks it until a real MMIO write has filled the register, avoiding
+    // another high-fanout asynchronous reset bank.
+    always_ff @(posedge clk) begin
+        if (mtime_write_en)
+            mtime_write_data_q <= mtime_write_value;
     end
 
     always_ff @(posedge clk or posedge rst) begin
@@ -113,15 +125,18 @@ module clint_timer #(
             mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
             msip     <= 1'b0;
             mtip     <= 1'b0;
+            mtime_write_pending_q <= 1'b0;
         end else begin
-            mtime_offset <= mtime_offset_next;
-            // Register the platform-counter addition locally.  MMIO reads and
-            // the interrupt comparator now consume this snapshot rather than
-            // pulling a 64-bit carry chain into their downstream muxes.
-            if (mtime_write_en)
-                mtime <= mtime_write_value;
-            else
+            // MMIO decode/byte merging ends at mtime_write_data_q.  One cycle
+            // later, only local registers feed the 64-bit offset subtraction
+            // and MTIME update, cutting the former bus-address -> CARRY4 path.
+            mtime_write_pending_q <= mtime_write_en;
+            if (mtime_write_pending_q) begin
+                mtime_offset <= mtime_write_data_q - time_counter_i;
+                mtime        <= mtime_write_data_q;
+            end else begin
                 mtime <= time_counter_i + mtime_offset;
+            end
             mtimecmp <= mtimecmp_next;
             msip     <= msip_next;
 

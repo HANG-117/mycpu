@@ -234,6 +234,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         rtthread_nano_build rtthread_nano_run rtthread_nano_clean \
         rtthread_coremark_build rtthread_coremark_run rtthread_coremark_shell_run rtthread_coremark_coe rtthread_coremark_clean \
         test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper \
+        test_if_frontend test_clint_timer \
         prune_dataset_reports yosys_module stats stats_run_all clean_data collect_stats \
         coremark_baremetal_build coremark_baremetal_run coremark_baremetal clean_coremark
 
@@ -249,6 +250,7 @@ help:
 	@echo "Bare-metal CoreMark: coremark_baremetal"
 	@echo "Stats aggregation: stats (see data/), stats_run_all"
 	@echo "Hardware tests: test_uart_fifo_wrapper, test_dcache"
+	@echo "Core timing tests: test_if_frontend, test_clint_timer"
 
 prune_dataset_reports:
 	@mkdir -p $(DATASET_REPORT_DIR)
@@ -307,6 +309,24 @@ test_uart_fifo_wrapper:
 		--top-module tb_uart_fifo_wrapper --Mdir /tmp/mycpu_uart_fifo_wrapper_obj \
 		$(RTL_DIR)/soc/uart.sv $(RTL_DIR)/soc/uart_fifo_wrapper.sv tests/tb_uart_fifo_wrapper.sv
 	/tmp/mycpu_uart_fifo_wrapper_obj/Vtb_uart_fifo_wrapper
+
+test_if_frontend:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_if_id_fifo --Mdir /tmp/mycpu_if_id_fifo_obj \
+		$(RTL_DIR)/package/cpu_if_pkg.sv $(RTL_DIR)/core/if_id_reg.sv \
+		tests/tb_if_id_fifo.sv
+	/tmp/mycpu_if_id_fifo_obj/Vtb_if_id_fifo
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_if_stage_l1 --Mdir /tmp/mycpu_if_stage_l1_obj \
+		$(RTL_DIR)/package/cpu_if_pkg.sv $(RTL_DIR)/core/if_stage.sv \
+		tests/tb_if_stage_l1.sv
+	/tmp/mycpu_if_stage_l1_obj/Vtb_if_stage_l1
+
+test_clint_timer:
+	verilator --binary --timing --assert -Wno-fatal -Wno-TIMESCALEMOD \
+		--top-module tb_clint_timer --Mdir /tmp/mycpu_clint_timer_obj \
+		$(RTL_DIR)/soc/clint_timer.sv tests/tb_clint_timer.sv
+	/tmp/mycpu_clint_timer_obj/Vtb_clint_timer
 
 YOSYS_TOP ?= myCPU
 yosys_module:

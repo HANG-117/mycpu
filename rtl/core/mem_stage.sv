@@ -192,13 +192,19 @@ module mem_stage (
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             uncached_load_data_valid_q <= 1'b0;
-            uncached_load_data_q       <= 32'd0;
         end else if (!active_uncached_load || mem_result_fire) begin
             uncached_load_data_valid_q <= 1'b0;
         end else if (!uncached_load_data_valid_q) begin
             uncached_load_data_valid_q <= 1'b1;
-            uncached_load_data_q       <= uncached_capture_data;
         end
+    end
+
+    // The valid token above masks this payload after reset.  Keeping the wide
+    // data bank reset-free removes safe_cpu_rst from 32 asynchronous CLR pins
+    // and eliminates their recovery-time path group.
+    always_ff @(posedge clk) begin
+        if (active_uncached_load && !uncached_load_data_valid_q)
+            uncached_load_data_q <= uncached_capture_data;
     end
 
     // trap_flush has priority in MEM/WB, so a younger token may retain its

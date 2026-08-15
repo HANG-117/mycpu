@@ -9,6 +9,9 @@ module branch_predictor #(
 
     // ================= IF stage L0 prediction path =================
     input  logic [31:0] if_pc_i,
+    // Qualifies the PC sampled below.  L1 is a response to an accepted IF
+    // request, not merely to whichever address happens to be on the PC bus.
+    input  logic        if_req_fire_i,
     output logic        pred_taken_o,
     output logic [31:0] pred_target_o,
 
@@ -200,7 +203,10 @@ module branch_predictor #(
         end else begin
             global_history_if_q <= global_history_next;
 
-            l1_valid_o <= if_btb_hit;
+            // Keep the registered L1 packet aligned with the request token.
+            // A BTB miss is still a valid L1 result (predicted not-taken) and
+            // carries the tournament-table state needed for later training.
+            l1_valid_o <= if_req_fire_i;
 
             if (mem_update_valid) begin
                 btb_valid[mem_btb_idx]   <= 1'b1;

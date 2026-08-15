@@ -4,17 +4,6 @@ module if_id_reg import cpu_if_pkg::*;(
     input  logic        stall_i,
     input  logic        consume_i,
     input  logic        flush_i,
-    input  logic        front_flush_i,
-
-    input  logic        pred_override_i,
-    input  logic        pred_override_taken_i,
-    input  logic [31:0] pred_override_target_i,
-    input  logic [1:0]  pred_override_local_state_i,
-    input  logic [1:0]  pred_override_global_state_i,
-    input  logic [1:0]  pred_override_chooser_state_i,
-    input  logic [7:0]  pred_override_local_idx_i,
-    input  logic [7:0]  pred_override_global_idx_i,
-    input  logic [7:0]  pred_override_chooser_idx_i,
 
     input  if_id_data_t if_data_i,
     input  logic        if_pred_taken_i,
@@ -55,11 +44,11 @@ module if_id_reg import cpu_if_pkg::*;(
     assign head_valid      = (count_q != 3'd0);
     assign fetch_ready     = (count_q != 3'd4);
     assign fetch_accept    = fetch_valid_i && !stall_i &&
-                             !flush_i && !front_flush_i;
+                             !flush_i;
     // A redirect may overwrite an otherwise free physical slot because the
     // queue state is invalidated on the same edge.  Keeping that harmless
-    // write enabled prevents late flush/front_flush signals from becoming
-    // clock enables on the wide payload banks.
+    // write enabled prevents late flush signals from becoming clock enables
+    // on the wide payload banks.
     assign payload_write   = fetch_valid_i && !stall_i && fetch_ready;
     assign push            = fetch_accept && fetch_ready;
     assign pop             = consume_i && head_valid;
@@ -90,20 +79,6 @@ module if_id_reg import cpu_if_pkg::*;(
             slot_pred_q[tail_q] <= if_pred_taken_i;
         end
 
-        // The L1 predictor may correct the resident head while it is stalled.
-        // A simultaneous pop makes this write architecturally unnecessary but
-        // harmless; with one resident entry tail_q always names the other slot.
-        if (pred_override_i && head_valid) begin
-            slot_data_q[head_q].pred_target      <= pred_override_target_i;
-            slot_data_q[head_q].local_pht_state  <= pred_override_local_state_i;
-            slot_data_q[head_q].global_pht_state <= pred_override_global_state_i;
-            slot_data_q[head_q].chooser_state    <= pred_override_chooser_state_i;
-            slot_data_q[head_q].local_pht_idx    <= pred_override_local_idx_i;
-            slot_data_q[head_q].global_pht_idx   <= pred_override_global_idx_i;
-            slot_data_q[head_q].chooser_idx      <= pred_override_chooser_idx_i;
-            slot_pred_q[head_q]                  <= pred_override_taken_i;
-        end
-
     end
 
     always_ff @(posedge clk or posedge rst) begin
@@ -117,21 +92,6 @@ module if_id_reg import cpu_if_pkg::*;(
             head_q  <= 2'd0;
             tail_q  <= 2'd0;
             count_q <= 3'd0;
-        end else if (front_flush_i) begin
-            // L1 correction applies to the current head and discards only
-            // younger fetches.  If ID consumes the head in this cycle, the
-            // whole queue becomes empty.
-            if (pop) begin
-                head_q  <= next_slot(head_q);
-                tail_q  <= next_slot(head_q);
-                count_q <= 3'd0;
-            end else if (head_valid) begin
-                tail_q  <= next_slot(head_q);
-                count_q <= 3'd1;
-            end else begin
-                tail_q  <= head_q;
-                count_q <= 3'd0;
-            end
         end else begin
             unique case ({push, pop})
                 2'b10: begin
