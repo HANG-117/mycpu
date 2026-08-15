@@ -59,9 +59,6 @@ module perip_bridge(
     output logic         irq_timer_o,
     output logic         irq_ext_o
 );
-    localparam IROM_ADDR_START = 32'h8000_0000;
-    localparam IROM_ADDR_END   = 32'h8001_0000;
-
     localparam SW0_ADDR  = 32'h8020_0000;
     localparam SW1_ADDR  = 32'h8020_0004;
     localparam KEY_ADDR  = 32'h8020_0010;
@@ -87,10 +84,9 @@ module perip_bridge(
         end
     end
     logic [31:0] LED;
-    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata, irom_rdata;
+    logic [31:0] seg_wdata, cnt_rdata, mmio_rdata;
     logic [31:0] clint_rdata;
     logic        clint_hit;
-    logic        irom_hit;
     logic [39:0] seg_output;
     logic        uart_rx_valid_q;
     logic [7:0]  uart_rx_data_q;
@@ -104,18 +100,6 @@ module perip_bridge(
     logic [31:0] dram_diag_b1;
     logic [31:0] dram_diag_b2;
     logic [31:0] dram_diag_b3;
-
-    assign irom_hit = (perip_addr >= IROM_ADDR_START) &&
-                      (perip_addr <  IROM_ADDR_END);
-
-    // Standard generated-IROM interface.  IROM itself has its output register
-    // enabled, so this data-side read is fixed at two cycles.
-    IROM u_irom_data_read (
-        .clka  (clk),
-        .addra (perip_addr[15:2]),
-        .ena   (irom_hit),
-        .douta (irom_rdata)
-    );
 
     // ============================================================
     // 仿真器 Verilator 使用的数据集平坦 MMIO 影子 RAM
@@ -353,8 +337,6 @@ module perip_bridge(
     always_comb begin
         if (dataset_flat_mmio_hit) begin
             perip_rdata = dataset_flat_mmio_rdata;
-        end else if (irom_hit) begin
-            perip_rdata = irom_rdata;
         end else if (clint_hit) begin
             perip_rdata = clint_rdata;
         end else if (perip_addr == CNT_ADDR) begin

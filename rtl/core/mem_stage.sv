@@ -71,9 +71,7 @@ module mem_stage (
     logic cached_store;
     logic active_cached_load;
     logic active_cached_store;
-    logic active_uncached_irom_load;
     logic active_uncached_load;
-    logic [1:0] irom_load_wait_q;
     logic       uncached_load_data_valid_q;
     logic [31:0] uncached_load_data_q;
     logic mem_operation_complete;
@@ -140,9 +138,6 @@ module mem_stage (
                                 request_enable_i;
     assign active_cached_store = cached_store && !ctrl_i.exc_valid &&
                                  store_enable_i;
-    assign active_uncached_irom_load = ex_mem_valid_i && ctrl_i.load &&
-                                       !ctrl_i.exc_valid && !dram_hit &&
-                                       data_i.is_irom;
     // Board MMIO and CLINT used to be purely combinational all the way from
     // the peripheral bridge into MEM/WB.  Besides joining every peripheral
     // read mux to the load byte/halfword formatter, that also exposed the
@@ -152,7 +147,7 @@ module mem_stage (
     // a younger load killed by an older WB trap from creating back-pressure.
     assign active_uncached_load = ex_mem_valid_i && ctrl_i.load &&
                                   !ctrl_i.exc_valid && !dram_hit &&
-                                  !data_i.is_irom && request_enable_i;
+                                  request_enable_i;
     assign dcache_req_valid = ex_mem_valid_i &&
                               !ctrl_i.exc_valid &&
                               ((ctrl_i.load && request_enable_i) ||
@@ -165,25 +160,8 @@ module mem_stage (
             mem_operation_complete = dcache_rsp_valid;
         else if (active_cached_store)
             mem_operation_complete = dcache_req_ready;
-        else if (active_uncached_irom_load)
-            mem_operation_complete = (irom_load_wait_q == 2'd2);
         else if (active_uncached_load)
             mem_operation_complete = uncached_load_data_valid_q;
-    end
-
-    // The data-side IROM has its BRAM output registered once more to isolate
-    // BRAM clock-to-Q from MEM/WB timing.  Hold EX/MEM for the address-sample
-    // cycle and the output-register cycle; consume douta only after both have
-    // elapsed.  This is local to loads from 0x8000_0000..0x8000_ffff and does
-    // not add latency to instruction fetch.
-    always_ff @(posedge clk or posedge rst) begin
-        if (rst) begin
-            irom_load_wait_q <= 2'd0;
-        end else if (!active_uncached_irom_load || mem_result_fire) begin
-            irom_load_wait_q <= 2'd0;
-        end else if (irom_load_wait_q != 2'd2) begin
-            irom_load_wait_q <= irom_load_wait_q + 2'd1;
-        end
     end
 
     // The EX/MEM token and its address remain stable while this valid bit is
@@ -225,7 +203,7 @@ module mem_stage (
     assign mem_result_fire = result_valid_o && downstream_ready_i;
     assign mem_stall_o = ex_mem_valid_i &&
                          (active_cached_load || active_cached_store ||
-                          active_uncached_irom_load || active_uncached_load) &&
+                          active_uncached_load) &&
                          !mem_operation_complete;
     assign allowin_o = !ex_mem_valid_i || mem_result_fire;
 
@@ -253,8 +231,7 @@ module mem_stage (
     assign load_raw_word = dram_hit
                          ? (early_load_hit ? data_i.load_rdata_early
                                             : dcache_rsp_rdata)
-                         : (data_i.is_irom ? perip_rdata_i
-                                           : uncached_load_data_q);
+                         : uncached_load_data_q;
     assign load_rdata_forward_o = early_load_hit ? data_i.load_rdata_early
                                                   : dcache_rsp_rdata;
     assign load_result = format_load(load_raw_word,

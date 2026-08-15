@@ -270,7 +270,6 @@ module ex2_stage(
     assign data_o.load_hit_early   = valid_i && ctrl_i.load && data_i.load_hit_early;
     assign data_o.load_rdata_early = data_i.load_rdata_early;
     assign data_o.is_dram = (lsu_addr_fast[31:18] == 14'h2004);
-    assign data_o.is_irom = (lsu_addr_fast[31:16] == 16'h8000);
     assign data_o.addr_offset = lsu_addr_fast[1:0];
     assign data_o.dcache_index = lsu_addr_fast[11:4];
     assign data_o.dcache_tag = lsu_addr_fast[17:12];
