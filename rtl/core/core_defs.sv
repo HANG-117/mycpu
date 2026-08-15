@@ -93,6 +93,12 @@
 `define INST_REMU 32'h2007033
 `define INST_REMU_MASK 32'hfe00707f
 
+// MyCPU custom-0: CoreMark CRC16 update.
+//   scrc16 rd, rs1, rs2
+//   rd = zero_extend(crcu16(rs1[15:0], rs2[15:0]))
+`define INST_SCRC16      32'h0000000b
+`define INST_SCRC16_MASK 32'hfe00707f
+
 // ALU 计算码
 `define ALU_ADD  4'b0000
 `define ALU_SLL  4'b0001

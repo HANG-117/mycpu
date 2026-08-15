@@ -19,6 +19,7 @@ module decoder(
     output                       div_o,
     output                       div_signed_o,
     output                       div_rem_o,
+    output                       scrc16_o,
     output [1:0]                 mem_size_o,
     output                       mem_unsigned_o,
     output logic [3:0]           alu_op_o,
@@ -79,6 +80,7 @@ module decoder(
 
     wire is_r_type_alu = (opcode == 7'b0110011);
     wire is_i_type_alu = (opcode == 7'b0010011);
+    wire is_scrc16 = ((opcode_i & `INST_SCRC16_MASK) == `INST_SCRC16);
 
     always_comb begin
     // 1. 定义局部变量汇总条件，初始化为 0
@@ -88,7 +90,7 @@ module decoder(
 
     // 2. 汇总所有需要读取 rs1/rs2 的条件
     // OP: RV32I register ALU，以及 M 扩展
-    if (is_r_type_alu) begin
+    if (is_r_type_alu || is_scrc16) begin
         uses_rs1 = 1'b1;
         uses_rs2 = 1'b1;
     end else begin
@@ -241,6 +243,7 @@ end
                         is_lb    || is_lh    || is_lw    || is_lbu   || is_lhu  ||
                         is_mul   || is_mulh  || is_mulhsu|| is_mulhu ||
                         is_div   || is_divu  || is_rem   || is_remu  ||
+                        is_scrc16 ||
                         is_csr_instr;
 
     assign load_o  = is_lb || is_lh || is_lw || is_lbu || is_lhu;
@@ -258,6 +261,7 @@ end
     assign div_o        = is_div || is_divu || is_rem || is_remu;
     assign div_signed_o = is_div || is_rem;
     assign div_rem_o    = is_rem || is_remu;
+    assign scrc16_o     = is_scrc16;
 
     wire legal_instr = rd_valid_o ||
                        store_o ||

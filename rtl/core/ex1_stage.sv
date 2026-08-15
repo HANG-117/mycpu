@@ -302,7 +302,9 @@ module ex1_stage(
 
         if (ctrl_i.rd_valid && !ctrl_i.exc_valid &&
             !ctrl_i.mul && !ctrl_i.div && !ctrl_i.csr) begin
-            if (ctrl_i.load) begin
+            if (ctrl_i.scrc16) begin
+                fwd_kind = FWD_KIND_NONE;
+            end else if (ctrl_i.load) begin
                 fwd_kind = FWD_KIND_LOAD;
             end else if (ctrl_i.jump) begin
                 fwd_kind = FWD_KIND_PC4;
@@ -330,6 +332,10 @@ module ex1_stage(
     // 必须保存 forwarding 后的 rs1/rs2
     assign data_o.rs1_val       = ex_rs1_val;
     assign data_o.rs2_val       = ex_rs2_val;
+    // Low byte is consumed in EX1; EX2 consumes the high byte.  The two
+    // halves exactly match crcu16's low-byte-first ordering.
+    assign data_o.scrc16_crc8 =
+        coremark_crc8(ex_rs1_val[7:0], ex_rs2_val[15:0]);
 
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
@@ -384,6 +390,7 @@ module ex1_stage(
     assign ctrl_o.div           = ctrl_i.div;
     assign ctrl_o.div_signed    = ctrl_i.div_signed;
     assign ctrl_o.div_rem       = ctrl_i.div_rem;
+    assign ctrl_o.scrc16        = ctrl_i.scrc16;
 
     assign ctrl_o.csr           = ctrl_i.csr;
     assign ctrl_o.csr_op        = ctrl_i.csr_op;

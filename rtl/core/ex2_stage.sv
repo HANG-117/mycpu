@@ -32,6 +32,7 @@ module ex2_stage(
     logic [31:0] alu_compare_result;
     logic [31:0] alu_logic_result;
     logic [31:0] alu_shift_result;
+    logic [31:0] scrc16_result;
 
     logic        ex_mispredict;
     logic [31:0] ex_recovery_pc;
@@ -105,6 +106,10 @@ module ex2_stage(
                     lsu_addr_fast[1:0],
                     ctrl_i.mem_size,
                     ctrl_i.mem_unsigned);
+    assign scrc16_result = {
+        16'b0,
+        coremark_crc8(data_i.rs1_val[15:8], data_i.scrc16_crc8)
+    };
 
 
     // ============================================================
@@ -281,6 +286,9 @@ module ex2_stage(
     // controls cannot enter this 32-bit mux cone in EX2.
     always_comb begin
         unique case (ctrl_i.fwd_kind)
+            // NONE's data slot was previously constant zero.  SCRC16 uses it
+            // without widening the selector seen by every ordinary ALU op.
+            FWD_KIND_NONE:    fast_bypass_value_o = scrc16_result;
             FWD_KIND_ADD_SUB: fast_bypass_value_o = alu_addsub_result;
             FWD_KIND_COMPARE: fast_bypass_value_o = alu_compare_result;
             FWD_KIND_LOGIC:   fast_bypass_value_o = alu_logic_result;
@@ -296,12 +304,13 @@ module ex2_stage(
     // and early-load data availability remain dynamic in EX2.
     always_comb begin
         unique case (ctrl_i.fwd_kind)
+            FWD_KIND_NONE: fast_bypass_valid_o = valid_i && ctrl_i.scrc16;
             FWD_KIND_ADD_SUB,
             FWD_KIND_COMPARE,
             FWD_KIND_LOGIC,
             FWD_KIND_SHIFT,
             FWD_KIND_LUI,
-            FWD_KIND_PC4:  fast_bypass_valid_o = valid_i;
+            FWD_KIND_PC4: fast_bypass_valid_o = valid_i;
             FWD_KIND_LOAD: fast_bypass_valid_o = valid_i &&
                                                   data_i.load_hit_early;
             default:       fast_bypass_valid_o = 1'b0;

@@ -60,6 +60,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
     logic        dec_div;
     logic        dec_div_signed;
     logic        dec_div_rem;
+    logic        dec_scrc16;
 
     logic [1:0]  dec_mem_size;
     logic        dec_mem_unsigned;
@@ -98,6 +99,11 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
 
         unique case (data_i.instr[6:2])
             5'b01100: begin // OP, including the M extension
+                hazard_uses_rs1 = 1'b1;
+                hazard_uses_rs2 = 1'b1;
+            end
+
+            5'b00010: begin // custom-0 SCRC16
                 hazard_uses_rs1 = 1'b1;
                 hazard_uses_rs2 = 1'b1;
             end
@@ -178,6 +184,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         .div_o             (dec_div),
         .div_signed_o      (dec_div_signed),
         .div_rem_o         (dec_div_rem),
+        .scrc16_o          (dec_scrc16),
 
         .mem_size_o        (dec_mem_size),
         .mem_unsigned_o    (dec_mem_unsigned),
@@ -253,6 +260,7 @@ module id_stage import cpu_id_pkg::*; import cpu_csr_pkg::*; import cpu_if_pkg::
         id_ctrl_o.div             = dec_div;
         id_ctrl_o.div_signed      = dec_div_signed;
         id_ctrl_o.div_rem         = dec_div_rem;
+        id_ctrl_o.scrc16          = dec_scrc16;
 
         id_ctrl_o.mem_size        = dec_mem_size;
         id_ctrl_o.mem_unsigned    = dec_mem_unsigned;

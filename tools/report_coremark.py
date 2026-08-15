@@ -8,7 +8,7 @@ parses the [TEST PASSED] / [SIM-STATS] lines and prints the frequency-independen
 CoreMark/MHz score plus a human-friendly score at a reference clock.
 
 Usage:
-    python3 tools/report_coremark.py <log_path> [iterations] [--ref-mhz 100]
+    python3 tools/report_coremark.py <log_path> [iterations] [--ref-mhz 350]
 """
 
 from __future__ import annotations
@@ -50,8 +50,8 @@ def main() -> int:
     parser.add_argument("log_path", help="path to the CoreMark simulation log")
     parser.add_argument("--iterations", type=float, default=10.0,
                         help="CoreMark iterations used to build the image (default 10)")
-    parser.add_argument("--ref-mhz", type=float, default=100.0,
-                        help="reference clock frequency for the absolute score (default 100 MHz)")
+    parser.add_argument("--ref-mhz", type=float, default=350.0,
+                        help="reference clock frequency for the absolute score (default 350 MHz)")
     args = parser.parse_args()
 
     path = Path(args.log_path)

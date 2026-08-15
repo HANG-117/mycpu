@@ -2,8 +2,8 @@
 """Collect MyCPU simulation performance statistics from existing logs and
 aggregate them into the data/ directory, categorised by test suite.
 
-The simulator prints a fixed block of "[SIM-STATS]", "[BP-STATS]", "[STALL-STATS]",
-"[RAW-STATS]", "[LOAD-POT-STATS]" and "[DCACHE-STATS]" lines at the end of every
+The simulator prints a fixed block of "[SIM-STATS]", "[CUSTOM-STATS]", "[BP-STATS]",
+"[STALL-STATS]", "[RAW-STATS]", "[LOAD-POT-STATS]" and "[DCACHE-STATS]" lines at the end of every
 run (see print_sim_stats in sim/sim_main.cpp). This script locates those blocks
 in every supported log source, extracts the key/value statistics, tags each run
 with its category, and writes:
@@ -110,6 +110,8 @@ def parse_sim_stats(log_text: str) -> Optional[Dict[str, float]]:
     result: Dict[str, float] = {}
     for prefix, marker in (
         ("", "[SIM-STATS]"),
+        ("sim_", "[FREQ-STATS]"),
+        ("custom_", "[CUSTOM-STATS]"),
         ("bp_", "[BP-STATS]"),
         ("bp_cond_", "[BP-STATS-COND]"),
         ("bp_jump_", "[BP-STATS-JUMP]"),
@@ -136,7 +138,8 @@ def parse_sim_stats(log_text: str) -> Optional[Dict[str, float]]:
 COREMARK_PASS = re.compile(r"\[TEST PASSED\]\s+gp=1(?:,\s*a0=0x([0-9a-fA-F]+))?")
 
 
-def parse_coremark_extras(log_text: str, iterations: float = 10.0) -> Dict[str, float]:
+def parse_coremark_extras(log_text: str, iterations: float = 10.0,
+                          reference_mhz: float = 350.0) -> Dict[str, float]:
     """Extract bare-metal CoreMark timing and score metrics from a log.
 
     The MyCPU bare-metal CoreMark port (coremark-test) validates CoreMark and
@@ -146,7 +149,7 @@ def parse_coremark_extras(log_text: str, iterations: float = 10.0) -> Dict[str, 
 
         CoreMark/MHz = 1e6 * iterations / elapsed_ticks
 
-    and, at the caller's chosen reference frequency (default 100 MHz):
+    and, at the caller's chosen reference frequency (default 350 MHz):
 
         CoreMark_score = iterations * f_cpu_hz / elapsed_ticks
 
@@ -166,13 +169,13 @@ def parse_coremark_extras(log_text: str, iterations: float = 10.0) -> Dict[str, 
     if elapsed <= 0.0:
         return {}
     per_mhz = (1e6 * iterations) / elapsed
-    # Default reference frequency is 100 MHz for a human-readable score.
-    score_at_100mhz = (100.0 * 1e6 * iterations) / elapsed
+    score_at_reference = (reference_mhz * 1e6 * iterations) / elapsed
     return {
         "coremark_iterations": iterations,
         "coremark_elapsed_ticks": elapsed,
         "coremark_per_mhz": per_mhz,
-        "coremark_score_100mhz": score_at_100mhz,
+        "coremark_reference_mhz": reference_mhz,
+        "coremark_score_at_sim_freq": score_at_reference,
     }
 
 
@@ -205,7 +208,7 @@ METRIC_GROUPS: List[Tuple[str, str, str]] = [
 
 def format_value(value: float, key: str) -> str:
     if key in {"ipc", "cpi", "bp_accuracy", "bp_cond_accuracy", "bp_jump_accuracy",
-               "dcache_load_hit_rate"}:
+               "dcache_load_hit_rate", "sim_cpu_mhz", "sim_elapsed_us", "sim_mips"}:
         return f"{value:.4f}"
     return f"{int(round(value))}"
 
@@ -215,7 +218,8 @@ def avg(values: List[float]) -> float:
 
 
 def collect(allow_missing_logs: bool, log_sources: Optional[Dict[str, List[str]]],
-            coremark_iterations: float = 10.0) -> List[Dict[str, str]]:
+            coremark_iterations: float = 10.0,
+            sim_cpu_mhz: float = 350.0) -> List[Dict[str, str]]:
     sources = log_sources if log_sources is not None else LOG_SOURCES
     rows: List[Dict[str, str]] = []
     skipped: List[str] = []
@@ -243,6 +247,11 @@ def collect(allow_missing_logs: bool, log_sources: Optional[Dict[str, List[str]]
             if stats is None:
                 skipped.append(f"{category}/{path.name}: no [SIM-STATS] block")
                 continue
+            cycles = stats.get("cycles", 0.0)
+            committed = stats.get("commits", 0.0)
+            stats["sim_cpu_mhz"] = sim_cpu_mhz
+            stats["sim_elapsed_us"] = cycles / sim_cpu_mhz if sim_cpu_mhz > 0.0 else 0.0
+            stats["sim_mips"] = (committed * sim_cpu_mhz / cycles) if cycles > 0.0 else 0.0
             row: Dict[str, str] = {
                 "category": category,
                 "test_name": path.stem,
@@ -252,7 +261,8 @@ def collect(allow_missing_logs: bool, log_sources: Optional[Dict[str, List[str]]
                 row[key] = format_value(value, key)
             # Bare-metal CoreMark carries its own extra timing/score metrics.
             if category == "coremark":
-                for key, value in parse_coremark_extras(text, coremark_iterations).items():
+                for key, value in parse_coremark_extras(
+                        text, coremark_iterations, sim_cpu_mhz).items():
                     row[key] = f"{value:.4f}" if "." in f"{value:.1f}" else str(int(value))
             rows.append(row)
 
@@ -282,7 +292,9 @@ def category_summary(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
                     pass
         for key, nums in values.items():
             if key in {"ipc", "bp_accuracy", "bp_cond_accuracy", "bp_jump_accuracy",
-                       "dcache_load_hit_rate", "cpi"}:
+                       "dcache_load_hit_rate", "cpi", "sim_cpu_mhz",
+                       "sim_elapsed_us", "sim_mips", "coremark_per_mhz",
+                       "coremark_reference_mhz", "coremark_score_at_sim_freq"}:
                 record[f"avg_{key}"] = f"{avg(nums):.4f}"
             else:
                 record[f"sum_{key}"] = str(int(round(sum(nums))))
@@ -306,7 +318,7 @@ def write_raw_csv(rows: List[Dict[str, str]], path: Path) -> None:
     metric_cols.sort()
     headers = fixed + metric_cols
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=headers)
+        writer = csv.DictWriter(f, fieldnames=headers, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -320,12 +332,13 @@ def write_category_csv(summaries: List[Dict[str, str]], path: Path) -> None:
                 metric_cols.append(key)
     metric_cols.sort()
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fixed + metric_cols)
+        writer = csv.DictWriter(f, fieldnames=fixed + metric_cols, lineterminator="\n")
         writer.writeheader()
         writer.writerows(summaries)
 
 
-def render_markdown(rows: List[Dict[str, str]], summaries: List[Dict[str, str]]) -> str:
+def render_markdown(rows: List[Dict[str, str]], summaries: List[Dict[str, str]],
+                    sim_cpu_mhz: float) -> str:
     lines: List[str] = []
     lines.append("# MyCPU Test Performance Summary")
     lines.append("")
@@ -340,8 +353,8 @@ def render_markdown(rows: List[Dict[str, str]], summaries: List[Dict[str, str]])
 
     lines.append("## Per-category aggregate")
     lines.append("")
-    lines.append("| Category | Tests | Avg IPC | Avg CPI | BP acc (%) | Cond (%) | Jump (%) | DC hit (%) | CM/MHz | Mispr |")
-    lines.append("|----------|-------|---------|---------|------------|----------|----------|------------|--------|-------|")
+    lines.append(f"| Category | Tests | Avg IPC | MIPS @ {sim_cpu_mhz:g} MHz | Avg CPI | BP acc (%) | Cond (%) | Jump (%) | DC hit (%) | CM/MHz | CM @ {sim_cpu_mhz:g} MHz | Mispr |")
+    lines.append("|----------|-------|---------|----------|---------|------------|----------|----------|------------|--------|----------|-------|")
     for cat in categories_sorted:
         s = summary_by_cat.get(cat, {})
         cm_count = sum(1 for r in rows if r.get("category") == cat and "coremark_per_mhz" in r)
@@ -352,31 +365,34 @@ def render_markdown(rows: List[Dict[str, str]], summaries: List[Dict[str, str]])
             cm_col = f"{avg(vals):.3f}"
         lines.append(
             f"| {cat} | {s.get('test_count', '-')} "
-            f"| {s.get('avg_ipc', '-')} | {s.get('avg_cpi', '-')} "
+            f"| {s.get('avg_ipc', '-')} | {s.get('avg_sim_mips', '-')} "
+            f"| {s.get('avg_cpi', '-')} "
             f"| {s.get('avg_bp_accuracy', '-')} | {s.get('avg_bp_cond_accuracy', '-')} "
             f"| {s.get('avg_bp_jump_accuracy', '-')} | {s.get('avg_dcache_load_hit_rate', '-')} "
-            f"| {cm_col} | {s.get('sum_bp_mispredict', '-')} |"
+            f"| {cm_col} | {s.get('avg_coremark_score_at_sim_freq', '—')} "
+            f"| {s.get('sum_bp_mispredict', '-')} |"
         )
     lines.append("")
 
     if rows:
         lines.append("## All test cases")
         lines.append("")
-        lines.append("| Category | Test | IPC | CPI | Cycles | BP acc (%) | Mispr | DC hit (%) |")
-        lines.append("|----------|------|-----|-----|--------|------------|-------|------------|")
+        lines.append(f"| Category | Test | IPC | MIPS @ {sim_cpu_mhz:g} MHz | CPI | Cycles | Time (us) | BP acc (%) | Mispr | DC hit (%) |")
+        lines.append("|----------|------|-----|----------|-----|--------|-----------|------------|-------|------------|")
         for row in rows:
             lines.append(
                 f"| {row.get('category', '')} | {row.get('test_name', '')} "
-                f"| {row.get('ipc', '-')} | {row.get('cpi', '-')} "
-                f"| {row.get('cycles', '-')} | {row.get('bp_accuracy', '-')} "
+                f"| {row.get('ipc', '-')} | {row.get('sim_mips', '-')} "
+                f"| {row.get('cpi', '-')} | {row.get('cycles', '-')} "
+                f"| {row.get('sim_elapsed_us', '-')} | {row.get('bp_accuracy', '-')} "
                 f"| {row.get('bp_mispredict', '-')} | {row.get('dcache_load_hit_rate', '-')} |"
             )
         lines.append("")
     return "\n".join(lines)
 
 
-def write_readme() -> None:
-    text = """# data/ — MyCPU performance statistics
+def write_readme(sim_cpu_mhz: float) -> None:
+    text = f"""# data/ — MyCPU performance statistics
 
 This directory is produced by `make collect_stats` (script:
 `tools/collect_stats.py`). It aggregates the performance counters reported by
@@ -404,16 +420,17 @@ the simulator at the end of each run.
 | `raw_*` | data-hazard / forwarding counters |
 | `load_pot_*` | load potential / cache-prefetch counters |
 | `dcache_*` | data-cache hit / miss / hit-rate counters |
+| `sim_cpu_mhz`, `sim_elapsed_us`, `sim_mips` | frequency-derived data at {sim_cpu_mhz:g} MHz |
 
 The `category` column groups results by test suite:
 `c_tests`, `rv32ui`, `csr`, `dataset`, `rtthread`, `coremark`.
 
 The bare-metal `coremark` entry additionally exposes `coremark_per_mhz`
-(CoreMark/MHz, frequency-independent), `coremark_score_100mhz` (CoreMark score
-at a 100 MHz reference clock), `coremark_elapsed_ticks` (mcycle cycles spent in
+(CoreMark/MHz, frequency-independent), `coremark_score_at_sim_freq` (CoreMark
+score at the configured {sim_cpu_mhz:g} MHz clock), `coremark_elapsed_ticks` (mcycle cycles spent in
 the timed CoreMark section) and `coremark_iterations`.
 
-Example: `python3 tools/collect_stats.py --coremark-iterations 10`
+Example: `python3 tools/collect_stats.py --coremark-iterations 10 --sim-cpu-mhz {sim_cpu_mhz:g}`
 """
     (DATA_DIR / "README.md").write_text(text, encoding="utf-8")
 
@@ -432,6 +449,10 @@ def main() -> int:
         "--coremark-iterations", type=float, default=10.0,
         help="number of CoreMark iterations used to build the bare-metal CoreMark image (default: 10)",
     )
+    parser.add_argument(
+        "--sim-cpu-mhz", type=float, default=350.0,
+        help="CPU clock used to convert cycles into time/throughput (default: 350 MHz)",
+    )
     args = parser.parse_args()
 
     sources: Optional[Dict[str, List[str]]] = None
@@ -444,7 +465,11 @@ def main() -> int:
         sources = {name: LOG_SOURCES[name] for name in selected}
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    rows = collect(args.allow_missing_logs, sources, args.coremark_iterations)
+    if not (args.sim_cpu_mhz > 0.0):
+        print("--sim-cpu-mhz must be greater than zero", file=sys.stderr)
+        return 2
+    rows = collect(args.allow_missing_logs, sources, args.coremark_iterations,
+                   args.sim_cpu_mhz)
     if not rows:
         print("[ERROR] No log files with stats found.", file=sys.stderr)
         return 1
@@ -458,10 +483,10 @@ def main() -> int:
 
     write_raw_csv(rows, raw_csv)
     write_category_csv(summaries, cat_csv)
-    markdown = render_markdown(rows, summaries)
+    markdown = render_markdown(rows, summaries, args.sim_cpu_mhz)
     md_path.write_text(markdown, encoding="utf-8")
     txt_path.write_text(markdown, encoding="utf-8")
-    write_readme()
+    write_readme(args.sim_cpu_mhz)
 
     print(f"[STATS] Categories : {', '.join(sorted({r['category'] for r in rows}))}")
     print(f"[STATS] Test cases : {len(rows)}")

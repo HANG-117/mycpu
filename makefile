@@ -87,7 +87,7 @@
 #
 # 9. 裸机 CoreMark 基准测试
 #   make coremark_baremetal         构建并运行裸机 CoreMark（RTL-only），
-#                                   解析并报告 CoreMark/MHz 与 @100MHz 分数。
+#                                   解析并报告 CoreMark/MHz 与 @350MHz 分数。
 #   make coremark_baremetal_build   只构建裸机 CoreMark 镜像。
 #   make coremark_baremetal_run     构建并运行（等价 coremark_baremetal）。
 #   make clean_coremark             清理 coremark-test/out。
@@ -102,6 +102,7 @@
 #   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
 #   COREMARK_ITERATIONS=N            裸机 CoreMark 迭代次数（默认 10）。
 #   COREMARK_MAX_CYCLES=N            裸机 CoreMark 最大仿真周期。
+#   SIM_CPU_MHZ=N                    性能数据换算频率（默认 350 MHz）。
 # CoreMark 计时固定读取 50 MHz time/timeh CSR；调整 clk2 时不要改计时编译宏。
 # ==============================================================================
 
@@ -115,6 +116,8 @@ SIM_EXEC   = $(OBJ_DIR)/V$(TOP_MODULE)
 
 TEST ?= pipeline
 DIFFTEST ?= 1
+SIM_CPU_MHZ ?= 350
+SIM_CPU_FREQ_ARG = +cpu_freq_mhz=$(SIM_CPU_MHZ)
 
 ifeq ($(DIFFTEST),0)
 DIFF_ARG = +no_difftest
@@ -177,6 +180,7 @@ RTTHREAD_COREMARK_DRAM_HEX = $(RTTHREAD_BSP_DIR)/build/rtthread_coremark.dram.he
 # 留空时使用 RT-Thread 子工程中的默认值；仅在命令行明确指定时向下传递。
 RTTHREAD_COREMARK_ITERATIONS ?=
 RTTHREAD_COREMARK_ITERATIONS_ARG = $(if $(strip $(RTTHREAD_COREMARK_ITERATIONS)),RTTHREAD_COREMARK_ITERATIONS=$(RTTHREAD_COREMARK_ITERATIONS),)
+RTTHREAD_COREMARK_USE_SCRC16 ?= 0
 RTTHREAD_COREMARK_MAX_CYCLES ?= 5000000000
 RTTHREAD_COREMARK_COMMAND ?=
 RTTHREAD_OPT_FLAGS ?= -O2
@@ -236,7 +240,7 @@ LDFLAGS = -L$(SPIKE_LIB) -lriscv -lfesvr -Wl,-rpath,$(SPIKE_LIB)
         test_board_uart_probe test_twin_controller test_twin_uart_link test_uart_fifo_wrapper \
         test_if_frontend test_clint_timer \
         prune_dataset_reports yosys_module stats stats_run_all clean_data collect_stats \
-        coremark_baremetal_build coremark_baremetal_run coremark_baremetal clean_coremark
+        coremark_baremetal_build coremark_baremetal_run coremark_baremetal coremark_scrc16 clean_coremark
 
 help:
 	@echo "Common simulation targets:"
@@ -247,7 +251,7 @@ help:
 	@echo "  make regression [REGRESSION_LIMIT=N]"
 	@echo "Dataset targets: run_core_diff, run_dataset, clean_dataset"
 	@echo "RT-Thread targets: rtthread_nano_run, rtthread_coremark_run, rtthread_coremark_coe"
-	@echo "Bare-metal CoreMark: coremark_baremetal"
+	@echo "Bare-metal CoreMark: coremark_baremetal, coremark_scrc16"
 	@echo "Stats aggregation: stats (see data/), stats_run_all"
 	@echo "Hardware tests: test_uart_fifo_wrapper, test_dcache"
 	@echo "Core timing tests: test_if_frontend, test_clint_timer"
@@ -271,7 +275,8 @@ collect_stats:
 	@echo "=> [STATS] Aggregating performance statistics into $(DATA_DIR)/ ..."
 	@echo "-------------------------------------------------------"
 	@mkdir -p $(DATA_DIR)
-	@python3 $(COLLECT_STATS_SCRIPT) --allow-missing-logs $(STATS_CATEGORIES_ARG)
+	@python3 $(COLLECT_STATS_SCRIPT) --allow-missing-logs \
+		--sim-cpu-mhz $(SIM_CPU_MHZ) $(STATS_CATEGORIES_ARG)
 
 # Aggregate only from logs already produced by prior runs (fast).
 stats: collect_stats
@@ -384,7 +389,8 @@ run_case: sim
 	@echo "-------------------------------------------------------"
 	@echo "=> [2/2] Running difftest for $(TEST)..."
 	@echo "-------------------------------------------------------"
-	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) $(DIFF_ARG) +ecall_exit
+	./$(SIM_EXEC) $(ELF_FILE) +hex_file=$(HEX_FILE) +dram_file=$(DRAM_HEX_FILE) \
+		$(SIM_CPU_FREQ_ARG) $(DIFF_ARG) +ecall_exit
 
 rtthread_nano_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=smoke \
@@ -403,6 +409,7 @@ rtthread_nano_run: sim rtthread_nano_build
 	./$(SIM_EXEC) $(RTTHREAD_ELF) \
 		+hex_file=$(RTTHREAD_IROM_HEX) \
 		+dram_file=$(RTTHREAD_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+no_difftest \
 		+quiet_commit \
 		+no_wave \
@@ -442,12 +449,14 @@ rtthread_nano_clean:
 
 rtthread_coremark_build:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
+		RTTHREAD_COREMARK_USE_SCRC16=$(RTTHREAD_COREMARK_USE_SCRC16) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
 		MYCPU_SIM_DIFFTEST=0 \
 		build
 
 rtthread_coremark_coe:
 	$(MAKE) -C $(RTTHREAD_BSP_DIR) RTTHREAD_APP=coremark $(RTTHREAD_COREMARK_ITERATIONS_ARG) \
+		RTTHREAD_COREMARK_USE_SCRC16=$(RTTHREAD_COREMARK_USE_SCRC16) \
 		OPT_FLAGS="$(RTTHREAD_OPT_FLAGS)" \
 		MYCPU_SIM_DIFFTEST=0 \
 		coremark_coe
@@ -464,6 +473,7 @@ rtthread_coremark_run: sim rtthread_coremark_coe
 	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \
 		+hex_file=$(RTTHREAD_COREMARK_IROM_HEX) \
 		+dram_file=$(RTTHREAD_COREMARK_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+no_difftest \
 		+uart_console \
 		$(if $(strip $(RTTHREAD_COREMARK_COMMAND)),'+uart_command=$(RTTHREAD_COREMARK_COMMAND)',) \
@@ -484,10 +494,13 @@ rtthread_coremark_clean: rtthread_nano_clean
 #   make coremark_baremetal              alias of coremark_baremetal_run
 #   make clean_coremark                  remove coremark-test/out
 # Build/Run variables (see coremark-test/Makefile):
-#   COREMARK_ITERATIONS, COREMARK_MAX_CYCLES, COREMARK_DIFFTEST
+#   COREMARK_ITERATIONS, COREMARK_MAX_CYCLES, COREMARK_DIFFTEST,
+#   COREMARK_USE_SCRC16 (0=official software CRC, 1=custom instruction)
 # ==============================================================================
 COREMARK_BM_DIR  := coremark-test
-COREMARK_BM_OUT  := $(COREMARK_BM_DIR)/out
+COREMARK_USE_SCRC16 ?= 0
+COREMARK_BM_VARIANT = $(if $(filter 1,$(COREMARK_USE_SCRC16)),scrc16,software)
+COREMARK_BM_OUT  = $(COREMARK_BM_DIR)/$(if $(filter 1,$(COREMARK_USE_SCRC16)),out_scrc16,out)
 COREMARK_BM_LOG  = $(COREMARK_BM_OUT)/$(if $(filter 1,$(COREMARK_DIFFTEST)),coremark_difftest.log,coremark_rtl.log)
 COREMARK_BM_REPORT_DIR ?= regression/reports/coremark
 COREMARK_ITERATIONS ?= 10
@@ -496,7 +509,8 @@ COREMARK_DIFFTEST_MAKE = $(if $(filter 1,$(COREMARK_DIFFTEST)),,run_rtl)
 
 coremark_baremetal_build:
 	@$(MAKE) -C $(COREMARK_BM_DIR) build \
-		ITERATIONS=$(COREMARK_ITERATIONS)
+		ITERATIONS=$(COREMARK_ITERATIONS) \
+		COREMARK_USE_SCRC16=$(COREMARK_USE_SCRC16)
 
 coremark_baremetal_run:
 	@mkdir -p $(COREMARK_BM_OUT)
@@ -504,24 +518,32 @@ coremark_baremetal_run:
 	@echo "=> [BARE-METAL COREMARK] Building + running bare-metal CoreMark..."
 	@echo "   ITERATIONS  = $(COREMARK_ITERATIONS)"
 	@echo "   MAX_CYCLES  = $(COREMARK_MAX_CYCLES)"
+	@echo "   SIM CPU MHz = $(SIM_CPU_MHZ)"
+	@echo "   CRC ENGINE  = $(COREMARK_BM_VARIANT)"
 	@echo "-------------------------------------------------------"
 	@$(MAKE) -C $(COREMARK_BM_DIR) $(COREMARK_DIFFTEST_MAKE) \
 		ITERATIONS=$(COREMARK_ITERATIONS) \
+		SIM_CPU_MHZ=$(SIM_CPU_MHZ) \
+		COREMARK_USE_SCRC16=$(COREMARK_USE_SCRC16) \
 		COREMARK_MAX_CYCLES=$(COREMARK_MAX_CYCLES)
 	@echo "-------------------------------------------------------"
 	@echo "=> [BARE-METAL COREMARK] Finished. Parsing score..."
 	@echo "-------------------------------------------------------"
 	@mkdir -p $(COREMARK_BM_REPORT_DIR)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
-	LOG="$(COREMARK_BM_REPORT_DIR)/coremark_baremetal_$${TS}.log"; \
+	LOG="$(COREMARK_BM_REPORT_DIR)/coremark_baremetal_$(COREMARK_BM_VARIANT)_$${TS}.log"; \
 	cp "$(COREMARK_BM_LOG)" "$$LOG"; \
-	python3 tools/report_coremark.py "$$LOG" --iterations $(COREMARK_ITERATIONS)
+	python3 tools/report_coremark.py "$$LOG" --iterations $(COREMARK_ITERATIONS) \
+		--ref-mhz $(SIM_CPU_MHZ)
 	@echo "-------------------------------------------------------"
 	@echo "=> Bare-metal CoreMark report: $(COREMARK_BM_REPORT_DIR)"
 	@echo "   Next: run 'make stats' to fold it into data/."
 	@echo "-------------------------------------------------------"
 
 coremark_baremetal: coremark_baremetal_run
+
+coremark_scrc16: COREMARK_USE_SCRC16=1
+coremark_scrc16: coremark_baremetal_run
 
 clean_coremark:
 	@$(MAKE) -C $(COREMARK_BM_DIR) clean
@@ -581,6 +603,7 @@ run_core_diff: sim prepare_dataset
 	./$(SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+dataset_mode \
 		+dataset_patch_jal \
 		+dataset_flat_mmio \
@@ -672,6 +695,7 @@ run_dataset: sim prepare_dataset
 	./$(SIM_EXEC) $(DATASET_ELF) \
 		+hex_file=$(DATASET_IROM_HEX) \
 		+dram_file=$(DATASET_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+dataset_mode \
 		+dataset_patch_jal \
 		+no_difftest \
@@ -792,6 +816,7 @@ rtos_core_diff: sim rtos_import
 	./$(SIM_EXEC) $(RTOS_ELF) \
 		+hex_file=$(RTOS_IROM_HEX) \
 		+dram_file=$(RTOS_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+rtos_mode \
 		+dataset_flat_mmio \
 		+quiet_commit \
@@ -847,6 +872,7 @@ rtos_board_trace: sim rtos_import
 	./$(SIM_EXEC) $(RTOS_ELF) \
 		+hex_file=$(RTOS_IROM_HEX) \
 		+dram_file=$(RTOS_DRAM_HEX) \
+		$(SIM_CPU_FREQ_ARG) \
 		+rtos_mode \
 		+no_difftest \
 		+quiet_commit \

@@ -156,6 +156,10 @@ static bool is_dataset_final_idle_pc(uint32_t pc)
 static uint64_t progress_interval = 10000000ull;
 static uint64_t next_progress_cycle = 10000000ull;
 static size_t history_size = 200;
+// Verilator remains cycle-accurate.  This frequency is used only to convert
+// cycle counts into wall-clock performance data; the 50 MHz peripheral clock
+// remains a separate RTL input.
+static double cpu_freq_mhz = 350.0;
 
 static VerilatedVcdC* tfp = nullptr;
 
@@ -213,6 +217,7 @@ static uint64_t dcache_store_hit_total = 0;
 static uint64_t dcache_store_miss_total = 0;
 static uint64_t dcache_refill_wait_cycles = 0;
 static uint64_t dcache_mmio_bypass_total = 0;
+static uint64_t scrc16_commit_total = 0;
 
 // ============================================================
 // 指令镜像，用于打印 Spike 当前 PC 对应的“应取指令”
@@ -278,6 +283,34 @@ static bool is_counter_csr_read(uint32_t inst)
            csr_addr == 0xc82u;    // instreth
 }
 
+// Custom-0 encoding used by the CoreMark CRC accelerator:
+//   scrc16 rd, rs1, rs2
+//   rd = crcu16(rs1[15:0], rs2[15:0]), zero-extended to XLEN.
+static bool is_scrc16_instruction(uint32_t inst)
+{
+    return (inst & 0xfe00707fu) == 0x0000000bu;
+}
+
+static uint16_t coremark_crc8_ref(uint8_t data, uint16_t crc)
+{
+    for (unsigned bit = 0; bit < 8; ++bit) {
+        const bool mix = ((data >> bit) & 1u) ^ (crc & 1u);
+        crc >>= 1;
+        if (mix) crc ^= 0xa001u;
+    }
+    return crc;
+}
+
+static uint32_t scrc16_ref(uint32_t newval, uint32_t old_crc)
+{
+    uint16_t crc = coremark_crc8_ref(
+        static_cast<uint8_t>(newval),
+        static_cast<uint16_t>(old_crc)
+    );
+    crc = coremark_crc8_ref(static_cast<uint8_t>(newval >> 8), crc);
+    return static_cast<uint32_t>(crc);
+}
+
 static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
 {
     uint64_t cycles = (cycle_count == 0) ? 1 : cycle_count;
@@ -290,6 +323,15 @@ static void print_sim_stats(uint64_t cycle_count, uint64_t committed)
               << " ipc=" << ratio_or_zero(committed, cycles)
               << " cpi=" << ratio_or_zero(cycles, committed)
               << "\n";
+
+    const double elapsed_us = static_cast<double>(cycle_count) / cpu_freq_mhz;
+    const double estimated_mips = ratio_or_zero(committed, cycles) * cpu_freq_mhz;
+    std::cout << "[FREQ-STATS] cpu_mhz=" << cpu_freq_mhz
+              << " elapsed_us=" << elapsed_us
+              << " mips=" << estimated_mips
+              << "\n";
+
+    std::cout << "[CUSTOM-STATS] scrc16=" << scrc16_commit_total << "\n";
 
     std::cout << "[BP-STATS] total=" << bp_total
               << " correct=" << bp_correct_total
@@ -705,6 +747,10 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     uint32_t reg_waddr = static_cast<uint32_t>(waddr) & 0x1fu;
     uint32_t reg_wdata = static_cast<uint32_t>(wdata);
 
+    if (is_scrc16_instruction(u_inst)) {
+        scrc16_commit_total++;
+    }
+
     // ------------------------------------------------------------
     // 1. 逐条提交记录默认关闭；仅在 +trace 时打印。
     //    稀疏进度、失败尾迹和最终统计不受此开关影响。
@@ -882,9 +928,29 @@ extern "C" void difftest_step(int pc, int inst, char wen, char waddr, int wdata)
     }
 
     // ------------------------------------------------------------
-    // 7. 让 Spike 执行一条指令，然后比较写回寄存器
+    // 7. 让 Spike 执行一条指令，然后比较写回寄存器。
+    //    本地 Spike 不认识 custom-0，因此 SCRC16 由测试平台按完全
+    //    相同的语义执行；其他指令仍交给 Spike。
     // ------------------------------------------------------------
-    spike_cpu->step(1);
+    if (is_scrc16_instruction(u_inst)) {
+        const uint32_t rd  = (u_inst >> 7) & 0x1fu;
+        const uint32_t rs1 = (u_inst >> 15) & 0x1fu;
+        const uint32_t rs2 = (u_inst >> 20) & 0x1fu;
+        const uint32_t rs1_value = static_cast<uint32_t>(
+            spike_cpu->get_state()->XPR[rs1]
+        );
+        const uint32_t rs2_value = static_cast<uint32_t>(
+            spike_cpu->get_state()->XPR[rs2]
+        );
+        const uint32_t result = scrc16_ref(rs1_value, rs2_value);
+
+        if (rd != 0) {
+            spike_cpu->get_state()->XPR.write(rd, static_cast<reg_t>(result));
+        }
+        spike_cpu->get_state()->pc = static_cast<reg_t>(spike_pc + 4u);
+    } else {
+        spike_cpu->step(1);
+    }
 
     if (wen && reg_waddr != 0) {
         const bool skip_wdata_compare = is_counter_csr_read(u_inst);
@@ -965,6 +1031,10 @@ int main(int argc, char** argv)
         } else if (arg.rfind("+max_cycles=", 0) == 0) {
             std::string value = arg.substr(std::string("+max_cycles=").size());
             max_cycles = std::strtoull(value.c_str(), nullptr, 0);
+        } else if (arg.rfind("+cpu_freq_mhz=", 0) == 0) {
+            std::string value = arg.substr(std::string("+cpu_freq_mhz=").size());
+            cpu_freq_mhz = std::strtod(value.c_str(), nullptr);
+            if (!(cpu_freq_mhz > 0.0)) cpu_freq_mhz = 350.0;
         } else if (arg.rfind("+progress_interval=", 0) == 0) {
             std::string value = arg.substr(std::string("+progress_interval=").size());
             progress_interval = std::strtoull(value.c_str(), nullptr, 0);
@@ -993,7 +1063,8 @@ int main(int argc, char** argv)
                   << "[+no_difftest] [+ecall_exit] [+ignore_x31_fail] [+difftest_context=N] "
                   << "[+dataset_mode] [+dataset_flat_mmio] "
                   << "[+vcd|+wave] [+no_wave] [+trace] [+uart_console] [+uart_command=CMD] "
-                  << "[+max_cycles=N] [+progress_interval=N] [+history_size=N]\n";
+                  << "[+max_cycles=N] [+cpu_freq_mhz=N] "
+                  << "[+progress_interval=N] [+history_size=N]\n";
         return 1;
     }
 

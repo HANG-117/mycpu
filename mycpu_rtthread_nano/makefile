@@ -42,6 +42,7 @@ ARCH_FLAGS ?= $(shell if printf '' | $(CC) $(ARCH_FLAGS_ZICSR) -x c - -S -o /dev
 OPT_FLAGS ?= -O2
 MYCPU_SIM_DIFFTEST ?= 0
 RTTHREAD_COREMARK_ITERATIONS ?= 15000
+RTTHREAD_COREMARK_USE_SCRC16 ?= 0
 RTTHREAD_COREMARK_TICKS_PER_SECOND := 50000000
 
 COREMARK_COE_DIR ?= ../coe/rtthread_dataset
@@ -93,6 +94,10 @@ APP_SRCS := \
 	app/coremark/core_util.c \
 	components/finsh/shell.c \
 	components/finsh/msh.c
+ifeq ($(RTTHREAD_COREMARK_USE_SCRC16),1)
+APP_SRCS += app/coremark/coremark_scrc16_wrap.c
+COREMARK_WRAP_LDFLAGS := -Wl,--wrap=crcu16 -Wl,--wrap=crc16 -Wl,--wrap=crcu32
+endif
 APP_INCLUDES := -Iapp/coremark -Icomponents/finsh -Icompat/include
 APP_DEFS := \
 	-DRTTHREAD_APP_COREMARK=1 \
@@ -134,7 +139,7 @@ COMMON_FLAGS := \
 
 CFLAGS := $(COMMON_FLAGS)
 LDFLAGS := $(ARCH_FLAGS) -mcmodel=medany -nostdlib -T linker.ld \
-	-Wl,--gc-sections -Wl,-Map=$(MAP)
+	-Wl,--gc-sections -Wl,-Map=$(MAP) $(COREMARK_WRAP_LDFLAGS)
 LDLIBS := -lgcc
 
 .PHONY: all build coremark_coe check_toolchain clean size dump FORCE
@@ -151,7 +156,7 @@ check_toolchain:
 
 build: check_toolchain $(TARGET) $(IROM_HEX) $(DRAM_HEX) $(DUMP)
 	@$(READELF) -S $(TARGET) | grep -E '(\.text|\.rodata|\.data|\.bss)' || true
-	@echo "RT-Thread app=$(RTTHREAD_APP) opt='$(OPT_FLAGS)' timebase=50000000Hz sim_difftest=$(MYCPU_SIM_DIFFTEST)"
+	@echo "RT-Thread app=$(RTTHREAD_APP) opt='$(OPT_FLAGS)' timebase=50000000Hz sim_difftest=$(MYCPU_SIM_DIFFTEST) scrc16=$(RTTHREAD_COREMARK_USE_SCRC16)"
 	@if [ "$(RTTHREAD_APP)" = "coremark" ]; then \
 		echo "CoreMark iterations=$(RTTHREAD_COREMARK_ITERATIONS), MSH autorun=disabled"; \
 	fi
@@ -203,6 +208,7 @@ coremark_coe: build
 		echo "timebase_hz=50000000"; \
 		echo "coremark_timer=csr_time_50mhz"; \
 		echo "coremark_float=software_libgcc_f32"; \
+		echo "coremark_scrc16=$(RTTHREAD_COREMARK_USE_SCRC16)"; \
 		echo "coremark_ticks_per_second=$(RTTHREAD_COREMARK_TICKS_PER_SECOND)"; \
 		echo "coremark_iterations=$(RTTHREAD_COREMARK_ITERATIONS)"; \
 		echo "coremark_autorun=0"; \

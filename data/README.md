@@ -26,13 +26,14 @@ the simulator at the end of each run.
 | `raw_*` | data-hazard / forwarding counters |
 | `load_pot_*` | load potential / cache-prefetch counters |
 | `dcache_*` | data-cache hit / miss / hit-rate counters |
+| `sim_cpu_mhz`, `sim_elapsed_us`, `sim_mips` | frequency-derived data at 350 MHz |
 
 The `category` column groups results by test suite:
 `c_tests`, `rv32ui`, `csr`, `dataset`, `rtthread`, `coremark`.
 
 The bare-metal `coremark` entry additionally exposes `coremark_per_mhz`
-(CoreMark/MHz, frequency-independent), `coremark_score_100mhz` (CoreMark score
-at a 100 MHz reference clock), `coremark_elapsed_ticks` (mcycle cycles spent in
+(CoreMark/MHz, frequency-independent), `coremark_score_at_sim_freq` (CoreMark
+score at the configured 350 MHz clock), `coremark_elapsed_ticks` (mcycle cycles spent in
 the timed CoreMark section) and `coremark_iterations`.
 
-Example: `python3 tools/collect_stats.py --coremark-iterations 10`
+Example: `python3 tools/collect_stats.py --coremark-iterations 10 --sim-cpu-mhz 350`

@@ -14,6 +14,28 @@ package cpu_ex_pkg;
         FWD_KIND_PC4     = 3'b111
     } fwd_kind_t;
 
+    // One byte of the reflected CoreMark CRC16 (polynomial 0xa001).  SCRC16
+    // applies this function once in EX1 and once in EX2, keeping each stage's
+    // XOR cone short enough for the high-frequency CPU clock.
+    function automatic logic [15:0] coremark_crc8(
+        input logic [7:0]  data,
+        input logic [15:0] crc
+    );
+        logic [15:0] next_crc;
+        logic        mix;
+        integer      bit_idx;
+        begin
+            next_crc = crc;
+            for (bit_idx = 0; bit_idx < 8; bit_idx = bit_idx + 1) begin
+                mix = data[bit_idx] ^ next_crc[0];
+                next_crc = {1'b0, next_crc[15:1]};
+                if (mix)
+                    next_crc = next_crc ^ 16'ha001;
+            end
+            coremark_crc8 = next_crc;
+        end
+    endfunction
+
     function automatic fwd_kind_t fwd_kind_from_alu_op(
         input logic [3:0] alu_op
     );
@@ -46,6 +68,7 @@ package cpu_ex_pkg;
 
         logic [31:0] rs1_val;      // forwarded rs1
         logic [31:0] rs2_val;      // forwarded rs2 / store data
+        logic [15:0] scrc16_crc8;
         logic [31:0] alu_a;
         logic [31:0] alu_b;
 
@@ -98,6 +121,9 @@ package cpu_ex_pkg;
         logic        div;
         logic        div_signed;
         logic        div_rem;
+        // SCRC16 uses FWD_KIND_NONE's otherwise-unused value slot so the
+        // timing-critical result selector remains the original three bits.
+        logic        scrc16;
 
         logic        csr;
         logic [2:0]  csr_op;
