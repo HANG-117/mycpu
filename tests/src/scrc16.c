@@ -30,6 +30,9 @@ static uint32_t scrc16(uint32_t data, uint32_t crc)
     return result;
 }
 
+static volatile uint32_t load_data_source = 0x0000a55au;
+static volatile uint32_t load_crc_source  = 0x00001357u;
+
 int main(void)
 {
     static const uint16_t data[] = {
@@ -65,6 +68,46 @@ int main(void)
             ".insn r 0x0b, 0, 0, %0, %3, %0"
             : "=&r" (got)
             : "r" (first), "r" (seed), "r" (second)
+        );
+        if (got != expected) passed = 0;
+    }
+
+    /* Exercise an immediately dependent Load -> SCRC16(rs1) pair. */
+    {
+        uint32_t got;
+        uint32_t seed = 0x18f2u;
+        uint32_t expected = scrc16_ref((uint16_t)load_data_source,
+                                       (uint16_t)seed);
+
+        __asm__ volatile (
+            "lw %0, 0(%2)\n\t"
+            ".insn r 0x0b, 0, 0, %0, %0, %1"
+            : "=&r" (got)
+            : "r" (seed), "r" (&load_data_source)
+            : "memory"
+        );
+        if (got != expected) passed = 0;
+    }
+
+    /*
+     * Put one independent instruction between Load and SCRC16(rs2).  When
+     * SCRC16 reaches EX1, the producer is in EX/MEM; this is the exact timing
+     * case that must wait for the registered MEM/WB value.
+     */
+    {
+        uint32_t got;
+        uint32_t loaded_crc;
+        uint32_t newval = 0xbeefu;
+        uint32_t expected = scrc16_ref((uint16_t)newval,
+                                       (uint16_t)load_crc_source);
+
+        __asm__ volatile (
+            "lw %1, 0(%3)\n\t"
+            "addi x0, x0, 0\n\t"
+            ".insn r 0x0b, 0, 0, %0, %2, %1"
+            : "=&r" (got), "=&r" (loaded_crc)
+            : "r" (newval), "r" (&load_crc_source)
+            : "memory"
         );
         if (got != expected) passed = 0;
     }

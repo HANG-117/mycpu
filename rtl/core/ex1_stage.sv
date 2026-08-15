@@ -51,6 +51,8 @@ module ex1_stage(
 
     logic [31:0] ex_rs1_val;
     logic [31:0] ex_rs2_val;
+    logic [7:0]  scrc16_newval_low;
+    logic [15:0] scrc16_crc_seed;
     logic [31:0] ex_mem_load_forward_val;
     logic        ex2_load_dependency;
     logic        ex2_load_wait;
@@ -96,8 +98,14 @@ module ex1_stage(
                               fwd_ex_mem_data_i.bypass_valid ||
                               (fwd_ex_mem_data_i.is_dram &&
                                fwd_ex_mem_result_valid_i);
+    // A late EX/MEM load result normally forwards in the same cycle.  Do not
+    // feed that wide DCache/formatting cone directly into SCRC16's CRC XOR
+    // network: hold only the dependent SCRC16 token until the load reaches
+    // MEM/WB, then consume the registered writeback value.  Ordinary load
+    // consumers retain the original zero-extra-bubble forwarding behavior.
     assign ex_mem_load_wait = ex_mem_load_dependency &&
-                              !ex_mem_load_result_available;
+                              (ctrl_i.scrc16 ||
+                               !ex_mem_load_result_available);
     // Do not build a combinational EX2-CSR-result -> EX1-shadow bypass.  A
     // following CSR waits until the older CSR has entered EX/MEM, where its
     // registered write value is already part of the normal CSR bypass mux.
@@ -273,6 +281,47 @@ module ex1_stage(
             ex_rs2_val = wb_wdata_i;
     end
 
+    // SCRC16 has a dedicated operand mux that deliberately omits the
+    // EX/MEM-load data source.  The stall above guarantees that such a value
+    // is observed one cycle later through MEM/WB.  Keeping the forbidden
+    // source physically disconnected is important: merely invalidating the
+    // EX1 token would not remove the path from static timing because the wide
+    // EX1/EX2 payload bank is still clocked whenever EX2 is ready.
+    always_comb begin
+        scrc16_newval_low = data_i.rs1_val[7:0];
+        scrc16_crc_seed   = data_i.rs2_val[15:0];
+
+        if (fwd_ex2_valid_i && fwd_ex2_bypass_valid_i &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs1))
+            scrc16_newval_low = fwd_ex2_bypass_value_i[7:0];
+        else if (fwd_ex_mem_valid_i &&
+                 !fwd_ex_mem_ctrl_i.load &&
+                 fwd_ex_mem_data_i.bypass_valid &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs1))
+            scrc16_newval_low = fwd_ex_mem_data_i.bypass_value[7:0];
+        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
+                 (fwd_mem_wb_rd_i != 5'd0) &&
+                 (fwd_mem_wb_rd_i == data_i.rs1))
+            scrc16_newval_low = wb_wdata_i[7:0];
+
+        if (fwd_ex2_valid_i && fwd_ex2_bypass_valid_i &&
+            (fwd_ex2_data_i.rd != 5'd0) &&
+            (fwd_ex2_data_i.rd == data_i.rs2))
+            scrc16_crc_seed = fwd_ex2_bypass_value_i[15:0];
+        else if (fwd_ex_mem_valid_i &&
+                 !fwd_ex_mem_ctrl_i.load &&
+                 fwd_ex_mem_data_i.bypass_valid &&
+                 (fwd_ex_mem_data_i.rd != 5'd0) &&
+                 (fwd_ex_mem_data_i.rd == data_i.rs2))
+            scrc16_crc_seed = fwd_ex_mem_data_i.bypass_value[15:0];
+        else if (fwd_mem_wb_valid_i && fwd_mem_wb_rd_valid_i &&
+                 (fwd_mem_wb_rd_i != 5'd0) &&
+                 (fwd_mem_wb_rd_i == data_i.rs2))
+            scrc16_crc_seed = wb_wdata_i[15:0];
+    end
+
     // ============================================================
     // ALU operand prepare
     //
@@ -335,7 +384,7 @@ module ex1_stage(
     // Low byte is consumed in EX1; EX2 consumes the high byte.  The two
     // halves exactly match crcu16's low-byte-first ordering.
     assign data_o.scrc16_crc8 =
-        coremark_crc8(ex_rs1_val[7:0], ex_rs2_val[15:0]);
+        coremark_crc8(scrc16_newval_low, scrc16_crc_seed);
 
     // EX2 使用寄存后的 ALU operand
     assign data_o.alu_a         = alu_a;
