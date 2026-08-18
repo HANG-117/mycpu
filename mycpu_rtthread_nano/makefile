@@ -93,7 +93,8 @@ APP_SRCS := \
 	app/coremark/core_state.c \
 	app/coremark/core_util.c \
 	components/finsh/shell.c \
-	components/finsh/msh.c
+	components/finsh/msh.c \
+	components/finsh/cmd_small.c
 ifeq ($(RTTHREAD_COREMARK_USE_SCRC16),1)
 APP_SRCS += app/coremark/coremark_scrc16_wrap.c
 COREMARK_WRAP_LDFLAGS := -Wl,--wrap=crcu16 -Wl,--wrap=crc16 -Wl,--wrap=crcu32
@@ -169,10 +170,10 @@ $(TARGET): FORCE $(SRCS) linker.ld rtconfig.h $(wildcard arch/*.h bsp/*.h compon
 	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -o $@ $(LDLIBS)
 
 $(IROM_BIN): $(TARGET)
-	$(OBJCOPY) -O binary -j .text.init -j .text -j .rodata -j .data $< $@
+	$(OBJCOPY) -O binary -j .text.init -j .text $< $@
 
 $(DRAM_BIN): $(TARGET)
-	$(OBJCOPY) -O binary -j .data $< $@
+	$(OBJCOPY) -O binary -j .rodata -j .data $< $@
 
 $(IROM_HEX): $(IROM_BIN)
 	xxd -p -c 4 $< | awk '{ if (length($$0) == 8) print substr($$0,7,2) substr($$0,5,2) substr($$0,3,2) substr($$0,1,2); }' > $@

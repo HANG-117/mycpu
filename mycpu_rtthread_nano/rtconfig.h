@@ -26,6 +26,9 @@
 #define RT_USING_CONSOLE
 #define RT_CONSOLEBUF_SIZE           128
 
+/* Required by the official MSH free command. */
+#define RT_MEM_STATS
+
 #define RT_USING_FINSH
 #define FINSH_USING_MSH
 #define FINSH_USING_MSH_ONLY

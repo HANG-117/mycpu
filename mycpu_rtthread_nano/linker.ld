@@ -25,6 +25,8 @@ SECTIONS
         *(.text.*)
     } > irom
 
+    . = ORIGIN(dram);
+
     .rodata :
     {
         . = ALIGN(4);
@@ -48,7 +50,7 @@ SECTIONS
         KEEP(*(SORT(.rti_fn*)))
         __rt_init_end = .;
         . = ALIGN(4);
-    } > irom
+    } > dram
 
     .data :
     {
@@ -60,7 +62,7 @@ SECTIONS
         *(.sdata.*)
         . = ALIGN(4);
         __data_end__ = .;
-    } > dram AT> irom
+    } > dram
     __data_load_start__ = LOADADDR(.data);
     __data_load_end__ = LOADADDR(.data) + SIZEOF(.data);
 
@@ -92,5 +94,5 @@ SECTIONS
     _end = __heap_start__;
 
     ASSERT(__heap_start__ <= __heap_end__, "DRAM overflow before heap")
-    ASSERT(__data_load_end__ <= ORIGIN(irom) + LENGTH(irom), "IROM overflow")
+    ASSERT(ADDR(.text) + SIZEOF(.text) <= ORIGIN(irom) + LENGTH(irom), "IROM overflow")
 }

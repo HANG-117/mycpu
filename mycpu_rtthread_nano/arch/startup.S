@@ -18,12 +18,13 @@ _start:
     la t0, trap_entry
     csrw mtvec, t0
 
-    /* Copy initialized data from its IROM load address to DRAM.  Keeping the
-       architectural startup path self-contained avoids depending on Vivado's
-       cached DRAM initialization products being refreshed with every image. */
+    /* Initialized data normally arrives in the DRAM image.  Keep the copy
+       path for link layouts with a separate load address, but skip it when
+       load and run addresses are identical. */
     la a0, __data_load_start__
     la a1, __data_start__
     la a2, __data_end__
+    beq a0, a1, .Lclear_bss
     beq a1, a2, .Lclear_bss
 
 .Lcopy_data:
