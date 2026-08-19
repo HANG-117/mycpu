@@ -47,10 +47,10 @@
 #       编译 RT-Thread + MSH + CoreMark 镜像。
 #   make rtthread_coremark_coe
 #       生成 FPGA 使用的 RT-Thread CoreMark COE 文件。
-#       默认生成软件 CRC、15000 次迭代的镜像：
-#       make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=15000
+#       默认生成软件 CRC、18000 次迭代的镜像：
+#       make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=18000
 #       生成使用 SCRC16 自定义指令的镜像：
-#       make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=15000
+#       make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=18000
 #       上板必须同时使用以下两个文件（每次生成都覆盖同名文件）：
 #         IROM BRAM : coe/rtthread_dataset/rtthread_coremark.irom.coe
 #         DRAM BRAM : coe/rtthread_dataset/rtthread_coremark.dram.coe
@@ -111,7 +111,7 @@
 #   DIFFTEST=0|1                     是否启用 Spike 差分。
 #   REGRESSION_LIMIT=N               每个普通回归测试组最多运行 N 项。
 #   RTTHREAD_MAX_CYCLES=N            RT-Thread smoke 最大仿真周期。
-#   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 15000，0 表示自动标定。
+#   RTTHREAD_COREMARK_ITERATIONS=N    覆盖 CoreMark 迭代次数；默认 18000，0 表示自动标定。
 #   RTTHREAD_COREMARK_USE_SCRC16=0|1  0=官方软件 CRC，1=SCRC16 自定义指令。
 #   RTTHREAD_COREMARK_MAX_CYCLES=N    CoreMark 最大仿真周期。
 #   DATASET_MAX_CYCLES=N             官方数据集最大仿真周期。
@@ -481,10 +481,10 @@ rtthread_coremark_coe:
 rtthread_coremark_fpga_help:
 	@echo "-------------------------------------------------------"
 	@echo "=> [RT-Thread CoreMark FPGA COE 上板说明]"
-	@echo "生成软件 CRC 镜像（默认 15000 次迭代）："
-	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=15000"
+	@echo "生成软件 CRC 镜像（默认 18000 次迭代）："
+	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_ITERATIONS=18000"
 	@echo "生成 SCRC16 自定义指令镜像："
-	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=15000"
+	@echo "  make rtthread_coremark_coe RTTHREAD_COREMARK_USE_SCRC16=1 RTTHREAD_COREMARK_ITERATIONS=18000"
 	@echo "Vivado 中必须同时配置两块存储器："
 	@echo "  IROM BRAM <- $(RTTHREAD_COREMARK_IROM_COE)"
 	@echo "  DRAM BRAM <- $(RTTHREAD_COREMARK_DRAM_COE)"
@@ -494,13 +494,15 @@ rtthread_coremark_fpga_help:
 	@echo "更换 COE 后，需要重新生成 BRAM IP 输出产物和 bitstream。"
 	@echo "SCRC16=1 还必须使用包含 SCRC16 RTL 的新 CPU bitstream。"
 	@echo "上板后打开串口终端，输入：coremark"
+	@echo "随后按提示输入比赛号（Team ID）并回车。"
+	@echo "也可一次输入：coremark --id TEAM_ID"
 	@echo "-------------------------------------------------------"
 
 rtthread_coremark_run: sim rtthread_coremark_coe
 	@echo "-------------------------------------------------------"
 	@echo "=> [RT-Thread CoreMark] Interactive MSH simulation"
-	@echo "=> When 'msh >' appears, type: coremark"
-	@echo "=> Non-interactive console: add RTTHREAD_COREMARK_COMMAND=coremark"
+	@echo "=> When 'msh >' appears, type: coremark, then enter the Team ID"
+	@echo "=> Non-interactive: RTTHREAD_COREMARK_COMMAND='coremark --id SIM_ID'"
 	@echo "=> Use Ctrl-C to stop the simulation."
 	@echo "-------------------------------------------------------"
 	./$(SIM_EXEC) $(RTTHREAD_COREMARK_ELF) \

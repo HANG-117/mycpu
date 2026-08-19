@@ -5,7 +5,7 @@
 #include "finsh.h"
 
 #ifndef RTTHREAD_COREMARK_ITERATIONS
-#define RTTHREAD_COREMARK_ITERATIONS 15000
+#define RTTHREAD_COREMARK_ITERATIONS 18000
 #endif
 
 #ifndef COREMARK_TICKS_PER_SECOND
@@ -25,10 +25,12 @@ extern volatile ee_s32 seed4_volatile;
 extern volatile ee_s32 seed5_volatile;
 extern ee_u32 default_num_contexts;
 extern int coremark_main(void);
+extern char rt_hw_console_getchar(void);
 
 RT_USED volatile rt_uint32_t mycpu_coremark_signature[8];
 
 static volatile rt_uint32_t coremark_busy;
+static char coremark_team_id[32] = "NO_ID";
 
 static int cm_streq(const char *lhs, const char *rhs)
 {
@@ -59,6 +61,119 @@ static int cm_parse_u32(const char *text, rt_uint32_t *value)
     }
     *value = parsed;
     return 1;
+}
+
+static int cm_set_team_id(const char *text)
+{
+    rt_size_t length = 0;
+
+    if (!text || !*text)
+    {
+        return 0;
+    }
+
+    while (text[length])
+    {
+        if (length >= sizeof(coremark_team_id) - 1 ||
+            text[length] < 32 || text[length] > 126)
+        {
+            return 0;
+        }
+        length++;
+    }
+
+    rt_memcpy(coremark_team_id, text, length);
+    coremark_team_id[length] = '\0';
+    return 1;
+}
+
+/* The competition package reads the Team ID from the console immediately
+ * before CoreMark.  Keep that behavior, but yield while waiting so the MSH
+ * thread does not busy-spin and starve lower-priority RT-Thread work. */
+static void cm_read_team_id(void)
+{
+    int character;
+    int pending = -1;
+    rt_size_t length = 0;
+
+    coremark_team_id[0] = '\0';
+
+    /* Consume the CR/LF left by the MSH command.  Preserve an ID character if
+     * the user has already started typing. */
+    rt_thread_mdelay(20);
+    while ((character = (int)rt_hw_console_getchar()) >= 0)
+    {
+        if (character == '\r' || character == '\n')
+        {
+            continue;
+        }
+        pending = character;
+        break;
+    }
+
+    rt_kprintf("\n========================================\n");
+    rt_kprintf("Please enter your Team ID and press Enter:\n");
+    rt_kprintf("team id: ");
+
+    for (;;)
+    {
+        if (pending >= 0)
+        {
+            character = pending;
+            pending = -1;
+        }
+        else
+        {
+            character = (int)rt_hw_console_getchar();
+            if (character < 0)
+            {
+                rt_thread_mdelay(1);
+                continue;
+            }
+        }
+
+        if (character == '\r' || character == '\n')
+        {
+            rt_kprintf("\n");
+            break;
+        }
+
+        if (character == '\b' || character == 127)
+        {
+            if (length > 0)
+            {
+                length--;
+                coremark_team_id[length] = '\0';
+                rt_kprintf("\b \b");
+            }
+            continue;
+        }
+
+        if (character >= 32 && character <= 126)
+        {
+            if (length < sizeof(coremark_team_id) - 1)
+            {
+                coremark_team_id[length++] = (char)character;
+                coremark_team_id[length] = '\0';
+                rt_kprintf("%c", character);
+            }
+        }
+    }
+
+    if (length == 0)
+    {
+        (void)cm_set_team_id("NO_ID");
+    }
+
+    rt_kprintf("Team ID locked: %s\n", coremark_team_id);
+    rt_kprintf("Starting CoreMark, please wait...\n");
+    rt_kprintf("========================================\n\n");
+}
+
+static void cm_print_usage(void)
+{
+    rt_kprintf("usage: coremark [--id TEAM_ID] "
+               "[smoke [iterations]|score|perf|iterations]\n");
 }
 
 static void cm_set_seeds(rt_uint32_t smoke_mode, rt_uint32_t iterations)
@@ -165,6 +280,8 @@ int coremark(int argc, char **argv)
     rt_uint32_t crc_valid;
     rt_uint32_t crc_error;
     rt_uint32_t pass;
+    int argument = 1;
+    int team_id_from_argument = 0;
 
     if (coremark_busy)
     {
@@ -173,27 +290,62 @@ int coremark(int argc, char **argv)
         return -RT_EBUSY;
     }
 
-    if (argc >= 2)
+    if (argc >= 2 && cm_streq(argv[1], "--id"))
     {
-        if (cm_streq(argv[1], "smoke"))
+        if (argc < 3 || !cm_set_team_id(argv[2]))
+        {
+            cm_print_usage();
+            rt_kprintf("TEAM_ID must contain 1..31 printable characters.\n");
+            return -RT_ERROR;
+        }
+        team_id_from_argument = 1;
+        argument = 3;
+    }
+
+    if (argument < argc)
+    {
+        if (cm_streq(argv[argument], "smoke"))
         {
             smoke_mode = 1;
             requested_iterations = 10;
-            if (argc >= 3 && !cm_parse_u32(argv[2], &requested_iterations))
+            argument++;
+            if (argument < argc &&
+                !cm_parse_u32(argv[argument], &requested_iterations))
             {
-                rt_kprintf("usage: coremark [smoke [iterations]|score|perf|iterations]\n");
+                cm_print_usage();
                 return -RT_ERROR;
             }
+            if (argument < argc)
+            {
+                argument++;
+            }
         }
-        else if (cm_streq(argv[1], "score") || cm_streq(argv[1], "perf"))
+        else if (cm_streq(argv[argument], "score") ||
+                 cm_streq(argv[argument], "perf"))
         {
             smoke_mode = 0;
+            argument++;
         }
-        else if (!cm_parse_u32(argv[1], &requested_iterations))
+        else if (!cm_parse_u32(argv[argument], &requested_iterations))
         {
-            rt_kprintf("usage: coremark [smoke [iterations]|score|perf|iterations]\n");
+            cm_print_usage();
             return -RT_ERROR;
         }
+        else
+        {
+            argument++;
+        }
+    }
+
+    if (argument != argc || requested_iterations == 0)
+    {
+        cm_print_usage();
+        return -RT_ERROR;
+    }
+
+    if (!team_id_from_argument)
+    {
+        cm_read_team_id();
     }
 
     coremark_busy = 1;
@@ -206,8 +358,11 @@ int coremark(int argc, char **argv)
                smoke_mode ? "smoke" : "score", requested_iterations);
     rt_kprintf("[mycpu-coremark] timer=csr_time_50mhz ticks_per_second=%u\n",
                (rt_uint32_t)COREMARK_TICKS_PER_SECOND);
+    rt_kprintf("CoreMark Team ID: %s\n", coremark_team_id);
 
     coremark_main();
+
+    rt_kprintf("CoreMark Team ID: %s\n", coremark_team_id);
 
     elapsed_ticks = coremark_port_get_elapsed_ticks();
     elapsed_cpu_cycles = coremark_port_get_elapsed_cpu_cycles();

@@ -50,9 +50,9 @@ static bool vcd_enabled = false;
 // programs otherwise generate logs large enough to obscure their result.
 static bool detailed_commit_trace = false;
 
-// Interactive RT-Thread console.  Input is requested only after the MSH
-// prompt is observed, then delivered through the existing byte-level UART
-// handshake exposed by student_top.
+// Interactive RT-Thread console.  Input is requested after either the MSH
+// prompt or the CoreMark Team ID prompt, then delivered through the existing
+// byte-level UART handshake exposed by student_top.
 static bool uart_console_enabled = false;
 static bool uart_console_input_closed = false;
 static std::string uart_console_command;
@@ -84,7 +84,8 @@ static void uart_console_drive(Vstudent_top* top)
 
 static void uart_console_observe(Vstudent_top* top)
 {
-    static const std::string prompt = "msh >";
+    static const std::string shell_prompt = "msh >";
+    static const std::string team_id_prompt = "team id: ";
 
     if (!uart_console_enabled) return;
 
@@ -94,10 +95,14 @@ static void uart_console_observe(Vstudent_top* top)
 
     if (top->cpu_uart_tx_valid) {
         uart_tx_tail.push_back(static_cast<char>(top->cpu_uart_tx_data));
-        if (uart_tx_tail.size() > prompt.size()) {
-            uart_tx_tail.erase(0, uart_tx_tail.size() - prompt.size());
+        if (uart_tx_tail.size() > team_id_prompt.size()) {
+            uart_tx_tail.erase(0, uart_tx_tail.size() - team_id_prompt.size());
         }
-        if (uart_tx_tail == prompt) {
+        const bool shell_prompt_seen =
+            uart_tx_tail.size() >= shell_prompt.size() &&
+            uart_tx_tail.compare(uart_tx_tail.size() - shell_prompt.size(),
+                                 shell_prompt.size(), shell_prompt) == 0;
+        if (shell_prompt_seen || uart_tx_tail == team_id_prompt) {
             uart_prompt_pending = true;
         }
     }
@@ -111,7 +116,7 @@ static void uart_console_observe(Vstudent_top* top)
             std::cout << line << std::endl;
         } else if (!std::getline(std::cin, line)) {
             std::cerr << "[UART] No interactive stdin. Run from a WSL terminal or "
-                      << "use +uart_command=coremark.\n";
+                      << "use +uart_command='coremark --id SIM_ID'.\n";
             uart_console_input_closed = true;
             return;
         }
