@@ -9,10 +9,7 @@ module top_alientek_k7(
     input  wire       sys_rst_n,
     input  wire       uart_rxd,
     output wire       uart_txd,
-    output wire [1:0] led,
-    output wire       fan_pwm,
-    inout  wire       i2c_sda,
-    output wire       i2c_scl
+    output wire [1:0] led
 );
 
     wire        clk_50mhz;
@@ -103,10 +100,7 @@ module top_alientek_k7(
         .cpu_uart_tx_valid(cpu_uart_tx_valid),
         .cpu_uart_tx_data(cpu_uart_tx_data),
         .cpu_uart_tx_busy(cpu_uart_tx_busy),
-        .board_diag_status(board_diag_status),
-        .fan_pwm(fan_pwm),
-        .i2c_sda(i2c_sda),
-        .i2c_scl(i2c_scl)
+        .board_diag_status(board_diag_status)
     );
 
     assign led[0] = ~led_heartbeat[25];

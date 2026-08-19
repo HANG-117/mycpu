@@ -27,11 +27,7 @@ module top(
     output wire o_uart_tx           ,
 
     output wire [31:0] virtual_led  ,
-    output wire [39:0] virtual_seg  ,
-
-    output wire fan_pwm             ,
-    inout  wire i2c_sda             ,
-    output wire i2c_scl
+    output wire [39:0] virtual_seg
 );
 
     wire w_clk_50Mhz, cpu_clk;
@@ -97,10 +93,7 @@ module top(
         .cpu_uart_tx_valid(cpu_uart_tx_valid),
         .cpu_uart_tx_data(cpu_uart_tx_data),
         .cpu_uart_tx_busy(cpu_uart_tx_busy),
-        .board_diag_status(),
-        .fan_pwm(fan_pwm),
-        .i2c_sda(i2c_sda),
-        .i2c_scl(i2c_scl)
+        .board_diag_status()
     );
 
 endmodule

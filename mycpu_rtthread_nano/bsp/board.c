@@ -16,18 +16,6 @@ rt_uint32_t mycpu_sw_read(void)
     return MYCPU_REG32(MYCPU_MMIO_SW0);
 }
 
-void mycpu_fan_auto(void)
-{
-    MYCPU_REG32(MYCPU_MMIO_FAN_CTRL) = 0u;
-}
-
-void mycpu_fan_manual(rt_uint32_t duty_percent)
-{
-    MYCPU_REG32(MYCPU_MMIO_FAN_CTRL) =
-        MYCPU_FAN_CTRL_MANUAL |
-        ((duty_percent & 0xffu) << MYCPU_FAN_CTRL_DUTY_SHIFT);
-}
-
 static void board_data_copy_check(void)
 {
     extern rt_uint32_t __data_load_start__[];

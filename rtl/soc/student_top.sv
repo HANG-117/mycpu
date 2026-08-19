@@ -29,11 +29,7 @@ module student_top#(
     output [7:0]                                cpu_uart_tx_data,
     input                                       cpu_uart_tx_busy,
 
-    output [7:0]                                board_diag_status,
-
-    output logic                                fan_pwm,
-    inout  tri                                  i2c_sda,
-    output tri                                  i2c_scl
+    output [7:0]                                board_diag_status
 );
 
     // ============================================================
@@ -65,77 +61,6 @@ module student_top#(
     logic [31:0] pc_curr;
     logic [31:0] inst;
     logic [63:0] time_ticks_cpu;
-    logic        fan_cfg_manual_cpu;
-    logic [7:0]  fan_cfg_duty_cpu;
-    logic        fan_cfg_update_toggle_cpu;
-    logic        fan_status_manual_cpu;
-    logic [7:0]  fan_status_duty_cpu;
-    logic signed [15:0] fan_temp_x10_cpu;
-    logic [15:0] fan_hum_x10_cpu;
-    logic        fan_sensor_valid_cpu;
-    logic        fan_i2c_error_cpu;
-
-    function automatic logic [7:0] fan_temp_to_duty(
-        input logic signed [15:0] t10,
-        input logic               valid
-    );
-        begin
-            if (!valid)
-                fan_temp_to_duty = 8'd100;
-            else if (t10 < 16'sd210)
-                fan_temp_to_duty = 8'd0;
-            else if (t10 < 16'sd220)
-                fan_temp_to_duty = 8'd4;
-            else if (t10 < 16'sd230)
-                fan_temp_to_duty = 8'd8;
-            else if (t10 < 16'sd240)
-                fan_temp_to_duty = 8'd12;
-            else if (t10 < 16'sd250)
-                fan_temp_to_duty = 8'd16;
-            else if (t10 < 16'sd260)
-                fan_temp_to_duty = 8'd20;
-            else if (t10 < 16'sd270)
-                fan_temp_to_duty = 8'd24;
-            else if (t10 < 16'sd280)
-                fan_temp_to_duty = 8'd28;
-            else if (t10 < 16'sd290)
-                fan_temp_to_duty = 8'd32;
-            else if (t10 < 16'sd300)
-                fan_temp_to_duty = 8'd36;
-            else if (t10 < 16'sd310)
-                fan_temp_to_duty = 8'd40;
-            else if (t10 < 16'sd320)
-                fan_temp_to_duty = 8'd44;
-            else if (t10 < 16'sd330)
-                fan_temp_to_duty = 8'd48;
-            else if (t10 < 16'sd340)
-                fan_temp_to_duty = 8'd52;
-            else if (t10 < 16'sd350)
-                fan_temp_to_duty = 8'd56;
-            else if (t10 < 16'sd360)
-                fan_temp_to_duty = 8'd60;
-            else if (t10 < 16'sd370)
-                fan_temp_to_duty = 8'd64;
-            else if (t10 < 16'sd380)
-                fan_temp_to_duty = 8'd68;
-            else if (t10 < 16'sd390)
-                fan_temp_to_duty = 8'd72;
-            else if (t10 < 16'sd400)
-                fan_temp_to_duty = 8'd76;
-            else if (t10 < 16'sd410)
-                fan_temp_to_duty = 8'd80;
-            else if (t10 < 16'sd420)
-                fan_temp_to_duty = 8'd84;
-            else if (t10 < 16'sd430)
-                fan_temp_to_duty = 8'd88;
-            else if (t10 < 16'sd440)
-                fan_temp_to_duty = 8'd92;
-            else if (t10 < 16'sd450)
-                fan_temp_to_duty = 8'd96;
-            else
-                fan_temp_to_duty = 8'd100;
-        end
-    endfunction
 
     // ============================================================
     // 上板诊断信号
@@ -277,166 +202,10 @@ module student_top#(
         .uart_tx_valid_o    (cpu_uart_tx_valid),
         .uart_tx_data_o     (cpu_uart_tx_data),
         .uart_tx_busy_i     (cpu_uart_tx_busy),
-        .fan_cfg_manual_o   (fan_cfg_manual_cpu),
-        .fan_cfg_duty_o     (fan_cfg_duty_cpu),
-        .fan_cfg_update_toggle_o(fan_cfg_update_toggle_cpu),
-        .fan_status_manual_i(fan_status_manual_cpu),
-        .fan_status_duty_i  (fan_status_duty_cpu),
-        .fan_temp_x10_i     (fan_temp_x10_cpu),
-        .fan_hum_x10_i      (fan_hum_x10_cpu),
-        .fan_sensor_valid_i (fan_sensor_valid_cpu),
-        .fan_i2c_error_i    (fan_i2c_error_cpu),
         .irq_soft_o         (irq_soft),
         .irq_timer_o        (irq_timer),
         .irq_ext_o          (irq_ext)
     );
-
-`ifdef VERILATOR
-    assign fan_pwm = 1'b0;
-    assign i2c_sda = 1'bz;
-    assign i2c_scl = 1'bz;
-
-    always_comb begin
-        fan_status_manual_cpu = fan_cfg_manual_cpu;
-        fan_status_duty_cpu = fan_cfg_manual_cpu ? fan_cfg_duty_cpu : 8'd100;
-        fan_temp_x10_cpu = 16'sd0;
-        fan_hum_x10_cpu = 16'd0;
-        fan_sensor_valid_cpu = 1'b0;
-        fan_i2c_error_cpu = 1'b0;
-    end
-`else
-    logic        fan_cfg_manual_50;
-    logic [7:0]  fan_cfg_duty_50;
-    logic        fan_cfg_toggle_50_seen;
-    (* ASYNC_REG = "TRUE" *) logic fan_cfg_toggle_50_d1;
-    (* ASYNC_REG = "TRUE" *) logic fan_cfg_toggle_50_d2;
-    (* ASYNC_REG = "TRUE" *) logic fan_cfg_manual_50_d1;
-    (* ASYNC_REG = "TRUE" *) logic fan_cfg_manual_50_d2;
-    (* ASYNC_REG = "TRUE" *) logic [7:0] fan_cfg_duty_50_d1;
-    (* ASYNC_REG = "TRUE" *) logic [7:0] fan_cfg_duty_50_d2;
-
-    logic signed [15:0] fan_temp_x10_50;
-    logic [15:0] fan_hum_x10_50;
-    logic        fan_sensor_valid_50;
-    logic        fan_i2c_error_50;
-    logic [7:0]  fan_auto_duty_50;
-    logic [7:0]  fan_active_duty_50;
-
-    (* ASYNC_REG = "TRUE" *) logic fan_status_manual_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic fan_status_manual_cpu_d2;
-    (* ASYNC_REG = "TRUE" *) logic [7:0] fan_status_duty_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic [7:0] fan_status_duty_cpu_d2;
-    (* ASYNC_REG = "TRUE" *) logic signed [15:0] fan_temp_x10_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic signed [15:0] fan_temp_x10_cpu_d2;
-    (* ASYNC_REG = "TRUE" *) logic [15:0] fan_hum_x10_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic [15:0] fan_hum_x10_cpu_d2;
-    (* ASYNC_REG = "TRUE" *) logic fan_sensor_valid_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic fan_sensor_valid_cpu_d2;
-    (* ASYNC_REG = "TRUE" *) logic fan_i2c_error_cpu_d1;
-    (* ASYNC_REG = "TRUE" *) logic fan_i2c_error_cpu_d2;
-
-    always_ff @(posedge w_clk_50Mhz) begin
-        if (w_clk_rst) begin
-            fan_cfg_manual_50 <= 1'b0;
-            fan_cfg_duty_50 <= 8'd0;
-            fan_cfg_toggle_50_seen <= 1'b0;
-            fan_cfg_toggle_50_d1 <= 1'b0;
-            fan_cfg_toggle_50_d2 <= 1'b0;
-            fan_cfg_manual_50_d1 <= 1'b0;
-            fan_cfg_manual_50_d2 <= 1'b0;
-            fan_cfg_duty_50_d1 <= 8'd0;
-            fan_cfg_duty_50_d2 <= 8'd0;
-        end else begin
-            fan_cfg_toggle_50_d1 <= fan_cfg_update_toggle_cpu;
-            fan_cfg_toggle_50_d2 <= fan_cfg_toggle_50_d1;
-            fan_cfg_manual_50_d1 <= fan_cfg_manual_cpu;
-            fan_cfg_manual_50_d2 <= fan_cfg_manual_50_d1;
-            fan_cfg_duty_50_d1 <= fan_cfg_duty_cpu;
-            fan_cfg_duty_50_d2 <= fan_cfg_duty_50_d1;
-
-            if (fan_cfg_toggle_50_d2 != fan_cfg_toggle_50_seen) begin
-                fan_cfg_toggle_50_seen <= fan_cfg_toggle_50_d2;
-                fan_cfg_manual_50 <= fan_cfg_manual_50_d2;
-                fan_cfg_duty_50 <= fan_cfg_duty_50_d2;
-            end
-        end
-    end
-
-    assign fan_auto_duty_50 =
-        fan_temp_to_duty(fan_temp_x10_50, fan_sensor_valid_50);
-    assign fan_active_duty_50 =
-        fan_cfg_manual_50 ? fan_cfg_duty_50 : fan_auto_duty_50;
-
-    sht30_oled_ctrl #(
-        .CLK_HZ    (50_000_000),
-        .I2C_HZ    (100_000),
-        .OLED_ADDR (7'h3C),
-        .SHT_ADDR  (7'h44)
-    ) u_sht30_oled_ctrl (
-        .clk          (w_clk_50Mhz),
-        .rst_n        (!w_clk_rst),
-        .duty         (fan_active_duty_50),
-        .mode_manual  (fan_cfg_manual_50),
-        .temp_x10     (fan_temp_x10_50),
-        .hum_x10      (fan_hum_x10_50),
-        .sensor_valid (fan_sensor_valid_50),
-        .i2c_error    (fan_i2c_error_50),
-        .i2c_sda      (i2c_sda),
-        .i2c_scl      (i2c_scl)
-    );
-
-    fan_pwm #(
-        .CLK_HZ (50_000_000),
-        .PWM_HZ (25_000)
-    ) u_fan_pwm (
-        .clk     (w_clk_50Mhz),
-        .duty    (fan_active_duty_50),
-        .pwm_out (fan_pwm)
-    );
-
-    always_ff @(posedge w_cpu_clk) begin
-        if (safe_cpu_rst) begin
-            fan_status_manual_cpu_d1 <= 1'b0;
-            fan_status_manual_cpu_d2 <= 1'b0;
-            fan_status_duty_cpu_d1 <= 8'd0;
-            fan_status_duty_cpu_d2 <= 8'd0;
-            fan_temp_x10_cpu_d1 <= 16'sd0;
-            fan_temp_x10_cpu_d2 <= 16'sd0;
-            fan_hum_x10_cpu_d1 <= 16'd0;
-            fan_hum_x10_cpu_d2 <= 16'd0;
-            fan_sensor_valid_cpu_d1 <= 1'b0;
-            fan_sensor_valid_cpu_d2 <= 1'b0;
-            fan_i2c_error_cpu_d1 <= 1'b0;
-            fan_i2c_error_cpu_d2 <= 1'b0;
-            fan_status_manual_cpu <= 1'b0;
-            fan_status_duty_cpu <= 8'd0;
-            fan_temp_x10_cpu <= 16'sd0;
-            fan_hum_x10_cpu <= 16'd0;
-            fan_sensor_valid_cpu <= 1'b0;
-            fan_i2c_error_cpu <= 1'b0;
-        end else begin
-            fan_status_manual_cpu_d1 <= fan_cfg_manual_50;
-            fan_status_manual_cpu_d2 <= fan_status_manual_cpu_d1;
-            fan_status_duty_cpu_d1 <= fan_active_duty_50;
-            fan_status_duty_cpu_d2 <= fan_status_duty_cpu_d1;
-            fan_temp_x10_cpu_d1 <= fan_temp_x10_50;
-            fan_temp_x10_cpu_d2 <= fan_temp_x10_cpu_d1;
-            fan_hum_x10_cpu_d1 <= fan_hum_x10_50;
-            fan_hum_x10_cpu_d2 <= fan_hum_x10_cpu_d1;
-            fan_sensor_valid_cpu_d1 <= fan_sensor_valid_50;
-            fan_sensor_valid_cpu_d2 <= fan_sensor_valid_cpu_d1;
-            fan_i2c_error_cpu_d1 <= fan_i2c_error_50;
-            fan_i2c_error_cpu_d2 <= fan_i2c_error_cpu_d1;
-
-            fan_status_manual_cpu <= fan_status_manual_cpu_d2;
-            fan_status_duty_cpu <= fan_status_duty_cpu_d2;
-            fan_temp_x10_cpu <= fan_temp_x10_cpu_d2;
-            fan_hum_x10_cpu <= fan_hum_x10_cpu_d2;
-            fan_sensor_valid_cpu <= fan_sensor_valid_cpu_d2;
-            fan_i2c_error_cpu <= fan_i2c_error_cpu_d2;
-        end
-    end
-`endif
 
     IROM u_irom(
             .clka (w_cpu_clk),
