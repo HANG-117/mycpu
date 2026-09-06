@@ -1,5 +1,4 @@
-// RV32I Ö¸ÁîÑÚÂë¶¨Òå
-
+// RV32I æ©ç 
 `define INST_ANDI       32'h7013
 `define INST_ANDI_MASK  32'h707f
 `define INST_ADDI       32'h13
@@ -68,7 +67,6 @@
 `define INST_LBU_MASK   32'h707f
 `define INST_LHU        32'h5003
 `define INST_LHU_MASK   32'h707f
-
 `define INST_SB         32'h23
 `define INST_SB_MASK    32'h707f
 `define INST_SH         32'h1023
@@ -77,6 +75,27 @@
 `define INST_SW_MASK    32'h707f
 
 
+//Mæ‰©å±•
+`define INST_MUL 32'h2000033
+`define INST_MUL_MASK 32'hfe00707f
+`define INST_MULH 32'h2001033
+`define INST_MULH_MASK 32'hfe00707f
+`define INST_MULHSU 32'h2002033
+`define INST_MULHSU_MASK 32'hfe00707f
+`define INST_MULHU 32'h2003033
+`define INST_MULHU_MASK 32'hfe00707f
+`define INST_DIV 32'h2004033
+`define INST_DIV_MASK 32'hfe00707f
+`define INST_DIVU 32'h2005033
+`define INST_DIVU_MASK 32'hfe00707f
+`define INST_REM 32'h2006033
+`define INST_REM_MASK 32'hfe00707f
+`define INST_REMU 32'h2007033
+`define INST_REMU_MASK 32'hfe00707f
+
+
+
+// ALU è®¡ç®—ç 
 `define ALU_ADD  4'b0000
 `define ALU_SLL  4'b0001
 `define ALU_SLT  4'b0010
@@ -85,12 +104,11 @@
 `define ALU_SRL  4'b0101
 `define ALU_OR   4'b0110
 `define ALU_AND  4'b0111
-// ±äÌå²Ù×÷£¨µÚ 4 Î»Îª 1£©
-`define ALU_SUB  4'b1000 // »ùÓÚ ADD ±äÌå£¨¼Ó¼õ·¨ÇĞ»»£©
-`define ALU_SRA  4'b1101 // »ùÓÚ SRL ±äÌå£¨ËãÊõÓÒÒÆ£©
-`define ALU_LUI  4'b1110 // LUI ÌØÀı£¬Ö±½ÓÊä³öÁ¢¼´Êı
+`define ALU_SUB  4'b1000 
+`define ALU_SRA  4'b1101
+`define ALU_LUI  4'b1110 
 
-// ÄÚ´æ·ÃÎÊ¿í¶È£¨Óë funct3[1:0] ¶ÔÓ¦£©
+// MEM è¯»å†™ç 
 `define MEM_SIZE_BYTE 2'b00
 `define MEM_SIZE_HALF 2'b01
 `define MEM_SIZE_WORD 2'b10

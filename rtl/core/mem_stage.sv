@@ -1,93 +1,135 @@
+import cpu_ex_pkg::*;
+import cpu_mem_pkg::*;
+
 module mem_stage (
     input  wire        clk,
     input  wire        rst,
-    input  wire [31:0] mem_pc_i,
-    input  wire [31:0] mem_instr_i,
-    input  wire [31:0] alu_result_i,      // ALU 计算结果（访存地�?�?
-    input  wire [31:0] mem_rs2_val_i,     // Store 要写入的源数�?
-    input  wire [4:0]  mem_rd_i,
-    input  wire [31:0] mem_imm_i,
-    input  wire        mem_exec_i,
-    input  wire        mem_load_i,
-    input  wire        mem_store_i,
-    input  wire        mem_branch_i,
-    input  wire        mem_rd_valid_i,
-           
-    input  wire        mem_unsigned_i,    // 无符号加载标志（对应 ex_mem_mem_unsigned_o�?
-    input  wire [1:0]  mem_size_i,        // 访存宽度（对�? ex_mem_mem_size_o�?
-    input  wire        mem_read_i,        // 读使�?
-    input  wire        mem_write_i,       // 写使�?
+    
+    // ==========================================
+    // 独立控制信号 (护照)
+    // ==========================================
+    input  logic       ex_mem_valid_i,
 
-    output wire [31:0] perip_addr_o,       // 数据 RAM 地址（字对齐�?
-    output reg  [31:0] perip_wdata_o,      // 写入 RAM 的数�?
-    output wire        perip_wen_o,         // RAM 写使�?
-    output wire [1:0]  perip_mask_o,       // 写入方式编码：直接等�? funct3[1:0]（即 mem_size_i�?
-    input  wire [31:0] perip_rdata_i,      // �? RAM 读出的数�?
+    // ==========================================
+    // 打包的输入 (来自 EX/MEM 寄存器)
+    // ==========================================
+    input  ex_mem_data_t data_i,
+    input  ex_mem_ctrl_t ctrl_i,
 
-    output reg  [31:0] mem_result_o,      // �?终写回寄存器的数�?
-    output reg         addr_exception_o,  // 地址未对齐异常标�?
-    output wire        mem_stall_o,       // LSU 是否�?要停顿流水线（当前恒�?0�?
-    output logic        mem_is_nop_o       // MEM阶段是否为空操作（NOP�?
+    // ==========================================
+    // 打包的输出 (发往 MEM/WB 寄存器前)
+    // ==========================================
+    output mem_wb_data_t data_o,
+    output mem_wb_ctrl_t ctrl_o,
+
+    // ==========================================
+    // 物理内存接口
+    // ==========================================
+    output wire [31:0] perip_addr_o,      
+    output reg  [31:0] perip_wdata_o,     
+    output wire        perip_wen_o,       // 外设写使能信号，1位有效
+    output logic [3:0] perip_wea_o,       // 控制具体写的哪些字节
+    input  wire [31:0] perip_rdata_i,
+    
+    output wire        mem_stall_o       
 );
 
-    // 地址计算（组合�?�辑�?
-    assign perip_addr_o = alu_result_i[31:0];
-    assign perip_wen_o  = mem_write_i && !addr_exception_o;
-    wire [1:0] addr_offset = alu_result_i[1:0]; // 字节地址偏移
-    wire [2:0] funct3      = {mem_unsigned_i, mem_size_i}; // 拼接访问类型
+    wire [1:0] addr_offset = data_i.alu_result[1:0];
 
-    // 地址对齐�?�?
-    always @(*) begin
-        addr_exception_o = 1'b0;
-        if (mem_read_i || mem_write_i) begin
-            case (funct3[1:0])
-                2'b10: if (addr_offset != 2'b00)  addr_exception_o = 1'b1; // 字（4 字节）需对齐
-                2'b01: if (addr_offset[0] != 1'b0) addr_exception_o = 1'b1; // 半字�?2 字节）需对齐
-                default: ;
-            endcase
-        end
-    end
-
-    // perip_mask_o：直接等�? funct3[1:0]（即 mem_size_i），�? decoder 编码决定写入方式
-    // 00=SB（字节）�?01=SH（半字）�?10=SW（字�?
-    assign perip_mask_o =funct3[1:0];
-
-    // Store 写数据生成（字节/半字�?复制填充整个字）
-    always @(*) begin
-        perip_wdata_o = 32'b0;
-        if (mem_write_i && !addr_exception_o) begin
-            case (funct3[1:0])  // 只用宽度�?
-                2'b00: perip_wdata_o = {4{mem_rs2_val_i[7:0]}};   // SB：字节复�? ×4
-                2'b01: perip_wdata_o = {2{mem_rs2_val_i[15:0]}};  // SH：半字复�? ×2
-                2'b10: perip_wdata_o = mem_rs2_val_i;              // SW：直接写
-                default: ;
-            endcase
-        end
+    // ====================================================================
+    // 1. 暂停状态机（模拟 BRAM 的1周期读取延迟）
+    // ====================================================================
+    logic mem_wait_q;
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) 
+            mem_wait_q <= 1'b0;
+        // 【核心修复】：必须是有效的 Load 指令才触发停顿，防止气泡引发“幽灵停顿”
+        else if (ctrl_i.load && ex_mem_valid_i && !mem_wait_q) 
+            mem_wait_q <= 1'b1;
+        else 
+            mem_wait_q <= 1'b0;
     end
     
-    // Load 数据选择与符号扩展（纯组合�?�辑，同�?周期内完成）
+    assign mem_stall_o = ctrl_i.load && ex_mem_valid_i && !mem_wait_q;
+
+    // ====================================================================
+    // 2. 生成内存访问信号
+    // ====================================================================
+    assign perip_addr_o = data_i.alu_result & 32'hfffffffc; // 地址4字节对齐
+    
+    // 【核心修复】：只有当指令有效时，才允许产生写使能！绝杀 Store 跑飞问题
+    assign perip_wen_o  = ctrl_i.store && ex_mem_valid_i && !mem_stall_o; 
+    
+
+    // ====================================================================
+    // 3. Vivado硬件直连方式：Store操作（写内存）
+    // ====================================================================
     always_comb begin
-        case (mem_size_i)
-            2'b00:
-                case(mem_unsigned_i)
-                    1'b1: mem_result_o = perip_rdata_i;
-                    1'b0: mem_result_o = {{24{perip_rdata_i[7]}} , perip_rdata_i[7:0]};
-                endcase
-            2'b01:
-                case(mem_unsigned_i)
-                    1'b1: mem_result_o = perip_rdata_i;
-                    1'b0: mem_result_o = {{16{perip_rdata_i[15]}} , perip_rdata_i[15:0]};
-                endcase
-            2'b10: mem_result_o = perip_rdata_i;
-            default: mem_result_o = 32'b0;
+        perip_wea_o = 4'b0000;
+        // 加上 valid 保护
+        if (ctrl_i.store && ex_mem_valid_i) begin
+            case (ctrl_i.mem_size)
+                2'b00: perip_wea_o = 4'b0001 << addr_offset;                 // SB
+                2'b01: perip_wea_o = 4'b0011 << {addr_offset[1], 1'b0};      // SH
+                2'b10: perip_wea_o = 4'b1111;                                // SW
+                default: perip_wea_o = 4'b0000;
+            endcase
+        end
+    end
+
+    always_comb begin
+        case (ctrl_i.mem_size)
+            2'b00: perip_wdata_o = {4{data_i.rs2_val[7:0]}};   // SB
+            2'b01: perip_wdata_o = {2{data_i.rs2_val[15:0]}};  // SH
+            default: perip_wdata_o = data_i.rs2_val;           // SW
         endcase
     end
 
-    // mem_stall_o：当前为纯组合�?�辑读取，无�?停顿
-    // 保留输出端口（恒�? 0），保持接口兼容
-    assign mem_stall_o = 1'b0;
-    
-    // MEM 阶段是否�? NOP：如果没有任何内存操作则�? NOP
-    assign mem_is_nop_o = !(mem_exec_i || mem_load_i || mem_store_i);
+    // ====================================================================
+    // 4. Load 操作 (读内存) - 暴力单层 LUT 拍平版
+    // ====================================================================
+    logic [7:0]  selected_byte;
+    logic [15:0] selected_half;
+    logic [31:0] load_result_w; // 内部 wire，用于暂存格式化后的数据
+
+    always_comb begin
+        case (addr_offset)
+            2'b00: selected_byte = perip_rdata_i[7:0];
+            2'b01: selected_byte = perip_rdata_i[15:8];
+            2'b10: selected_byte = perip_rdata_i[23:16];
+            2'b11: selected_byte = perip_rdata_i[31:24];
+        endcase
+    end
+
+    assign selected_half = (addr_offset[1] == 1'b0) ? perip_rdata_i[15:0] : perip_rdata_i[31:16];
+
+    always_comb begin
+        case (ctrl_i.mem_size)
+            2'b00: load_result_w = ctrl_i.mem_unsigned ? {24'b0, selected_byte} : {{24{selected_byte[7]}}, selected_byte};
+            2'b01: load_result_w = ctrl_i.mem_unsigned ? {16'b0, selected_half} : {{16{selected_half[15]}}, selected_half};
+            default: load_result_w = perip_rdata_i; // SW 指令直接输出
+        endcase
+    end
+
+    // ====================================================================
+    // 5. 将结果打包进输出结构体 (发往 MEM/WB 寄存器)
+    // ====================================================================
+    assign data_o.pc         = data_i.pc;
+    assign data_o.instr      = data_i.instr;
+    assign data_o.rd         = data_i.rd;
+    assign data_o.alu_result = data_i.alu_result;
+    assign data_o.mul_result = data_i.mul_result;
+    assign data_o.div_result = data_i.div_result;
+    assign data_o.mul_valid  = data_i.mul_valid;
+    assign data_o.div_valid  = data_i.div_valid;
+    assign data_o.mem_result = load_result_w; // 挂载读内存的格式化结果
+    assign data_o.pc_plus4   = data_i.pc_plus4;
+
+    assign ctrl_o.rd_valid   = ctrl_i.rd_valid;
+    assign ctrl_o.wb_sel     = ctrl_i.wb_sel;
+    assign ctrl_o.load       = ctrl_i.load; // WBU 如果不需 load 信号可省
+    assign ctrl_o.mul        = ctrl_i.mul;
+    assign ctrl_o.div        = ctrl_i.div;
+
 
 endmodule

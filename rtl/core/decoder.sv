@@ -7,20 +7,27 @@
 
 module decoder
 (
-    input  [31:0]                 opcode_i
-    ,output                       exec_o
-    ,output                       load_o
-    ,output                       store_o
-    ,output                       branch_o
-    ,output                       rd_valid_o
-    ,output                       jump_o
-    ,output                       jump_base_rs1_o
-    ,output [1:0]                  mem_size_o
-    ,output                       mem_unsigned_o
-    ,output logic[3:0]             alu_op_o
-    ,output [1:0]                  wb_sel_o,
-    output logic                   alu_rs1_sel_o,
-    output logic                   alu_rs2_sel_o
+    input  [31:0]                opcode_i,
+    output                       exec_o,
+    output                       load_o,
+    output                       store_o,
+    output                       branch_o,
+    output                       rd_valid_o,
+    output                       jump_o,
+    output                       jump_base_rs1_o,
+    output                       mul_o,
+    output                       mul_rs1_sign_o,
+    output                       mul_rs2_sign_o,
+    output                       mul_sel_hign_o,
+    output                       div_o,
+    output                       div_signed_o,
+    output                       div_rem_o,
+    output [1:0]                 mem_size_o,
+    output                       mem_unsigned_o,
+    output logic[3:0]            alu_op_o,
+    output [2:0]                 wb_sel_o,
+    output logic                 alu_rs1_sel_o,
+    output logic                 alu_rs2_sel_o
 );
 logic [6:0] opcode;
 logic [2:0] funct3;
@@ -32,6 +39,8 @@ logic is_i_type_alu;
 assign opcode = opcode_i[6:0];
 assign funct3 = opcode_i[14:12];
 assign funct7 = opcode_i[30];
+
+wire is_csr = (opcode == 7'b1110011);
 
 assign is_r_type_alu = (opcode == 7'b0110011);
 assign is_i_type_alu = (opcode == 7'b0010011);
@@ -104,19 +113,9 @@ always_comb begin
 end
 
 wire is_lsu = (opcode == 7'b0000011) || (opcode == 7'b0100011);
-//-----------------------------------------------------------------
-// 内存访问尺寸 (mem_size_o)
-//-----------------------------------------------------------------
-// 只有在访存时才有意义，默认输出 Word (10)
 assign mem_size_o = is_lsu ? funct3[1:0] : `MEM_SIZE_WORD;
-
-//-----------------------------------------------------------------
-// 符号扩展标志 (mem_unsigned_o)
-// 专门给 Load 指令用：LB/LH vs LBU/LHU
-//-----------------------------------------------------------------
-// funct3[2] 为 1 时代表无符号 (Unsigned)
-assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];;
-
+assign mem_unsigned_o = (opcode == 7'b0000011) && funct3[2];
+// 目标寄存器是否有效
 assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_JAL_MASK) == `INST_JAL)       ||
                     ((opcode_i & `INST_LUI_MASK) == `INST_LUI)       ||
@@ -144,7 +143,16 @@ assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_LH_MASK) == `INST_LH)         ||
                     ((opcode_i & `INST_LW_MASK) == `INST_LW)         ||
                     ((opcode_i & `INST_LBU_MASK) == `INST_LBU)       ||
-                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU)    ;
+                    ((opcode_i & `INST_LHU_MASK) == `INST_LHU)       ||
+                    ((opcode_i & `INST_MUL_MASK) == `INST_MUL)       ||
+                    ((opcode_i & `INST_MULH_MASK) == `INST_MULH)     ||
+                    ((opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU) ||
+                    ((opcode_i & `INST_MULHU_MASK) == `INST_MULHU)   ||
+                    ((opcode_i & `INST_DIV_MASK) == `INST_DIV)       ||
+                    ((opcode_i & `INST_DIVU_MASK) == `INST_DIVU)     ||
+                    ((opcode_i & `INST_REM_MASK) == `INST_REM)       ||
+                    ((opcode_i & `INST_REMU_MASK) == `INST_REMU)   ||
+                    is_csr;
 
 //-----------------------------------------------------------------
 // 执行单元路由（exec_o：需要 ALU 计算的指令）
@@ -203,8 +211,38 @@ assign jump_base_rs1_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
 
 wire is_jump = ((opcode_i & `INST_JAL_MASK) == `INST_JAL) || ((opcode_i & `INST_JALR_MASK) == `INST_JALR);
 
+// 乘法指令判断
+wire is_mul = (opcode_i & `INST_MUL_MASK) == `INST_MUL;
+wire is_mulh = (opcode_i & `INST_MULH_MASK) == `INST_MULH;
+wire is_mulhsu = (opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU;
+wire is_mulhu = (opcode_i & `INST_MULHU_MASK) == `INST_MULHU;
 
-assign wb_sel_o = is_jump ? 2'b10: // 跳转指令优先选择 PC+4 作为写回数据
-                  load_o  ? 2'b01: // Load 指令选择内存数据作为写回数据
-                            2'b00; // 其他指令选择 ALU 结果作为写回数据
+// 除法指令判断
+wire is_div = (opcode_i & `INST_DIV_MASK) == `INST_DIV;
+wire is_divu = (opcode_i & `INST_DIVU_MASK) == `INST_DIVU;
+wire is_rem = (opcode_i & `INST_REM_MASK) == `INST_REM;
+wire is_remu = (opcode_i & `INST_REMU_MASK) == `INST_REMU;
+
+assign wb_sel_o = is_jump ? 3'b010: // 跳转指令：PC+4 作为写回数据
+                  load_o  ? 3'b001: // Load 指令：内存数据作为写回数据
+                  (is_mul || is_mulh || is_mulhsu || is_mulhu) ? 3'b011: // 乘法指令：乘法结果
+                  (is_div || is_divu || is_rem || is_remu) ? 3'b100: // 除法/取余指令：除法结果
+                   is_csr ? 3'b101: // CSR 指令：CSR 读数据
+                            3'b000; // 其他指令：ALU 结果
+
+// ==========================================
+// 乘法单元路由 (mul_o)
+// ==========================================
+assign mul_o = is_mul || is_mulh || is_mulhsu || is_mulhu;
+assign mul_rs1_sign_o = is_mulh || is_mulhsu;
+assign mul_rs2_sign_o = is_mulh;
+assign mul_sel_hign_o = is_mulh || is_mulhsu || is_mulhu;
+
+// ==========================================
+// 除法单元路由 (div_o)
+// ==========================================
+assign div_o = is_div || is_divu || is_rem || is_remu;
+assign div_signed_o = is_div || is_rem;  // DIV 和 REM 是有符号的
+assign div_rem_o = is_rem || is_remu;    // REM 和 REMU 是取余操作
+
 endmodule

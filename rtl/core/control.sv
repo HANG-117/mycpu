@@ -1,93 +1,118 @@
-module control(
-    // ÊäÈë£ºÁ÷Ë®Ïß¸÷¼¶¼Ä´æÆ÷Ô´/Ä¿µÄ²Ù×÷Êı±àºÅ
-    input  [4:0] IF_ID_rs1, IF_ID_rs2,       // IF/ID ¼¶Ô´¼Ä´æÆ÷
-    input  [4:0] ID_EX_rs1, ID_EX_rs2,       // ID/EX ¼¶Ô´¼Ä´æÆ÷
-    input  [4:0] ID_EX_rd,                   // ID/EX ¼¶Ä¿µÄ¼Ä´æÆ÷
-    input  [4:0] EX_MEM_rd,                  // EX/MEM ¼¶Ä¿µÄ¼Ä´æÆ÷
-    input  [4:0] MEM_WB_rd,                  // MEM/WB ¼¶Ä¿µÄ¼Ä´æÆ÷
-
-    // ÊäÈë£º¿ØÖÆĞÅºÅ
-    input  ID_EX_MemRead,                   // ID/EX ¼¶ÊÇ·ñÎª Load Ö¸Áî
-    input  EX_MEM_RegWrite,                 // EX/MEM ¼¶ÊÇ·ñĞ´¼Ä´æÆ÷
-    input  MEM_WB_RegWrite,                 // MEM/WB ¼¶ÊÇ·ñĞ´¼Ä´æÆ÷
-    input  Branch_Taken,                    // ·ÖÖ§/Ìø×ªÊµ¼Ê·¢Éú
-
-    input lsu_stall,                        // ·Ã´æÍ£¶ÙÇëÇó
-
-    // Êä³ö£ºÊı¾İÇ°µİÑ¡Ôñ
-    output reg [1:0] ForwardA, ForwardB,     // 00=¼Ä´æÆ÷¶Ñ£¬10=EX/MEMÇ°µİ£¬01=MEM/WBÇ°µİ
-
-    output reg PC_hold,                      // PC ÔİÍ£
-    output reg IF_ID_hold,                   // IF/ID ¼Ä´æÆ÷ÔİÍ£
-    output reg ID_EX_hold,                   // ID/EX ¼Ä´æÆ÷ÔİÍ£
-    output reg EX_MEM_hold,                  // EX/MEM ¼Ä´æÆ÷ÔİÍ£
-                  
-    output reg ID_EX_flush,                  // ³åË¢ ID/EX ¼Ä´æÆ÷
-    output reg IF_ID_flush,                  // ³åË¢ IF/ID ¼Ä´æÆ÷
-    output reg MEM_WB_flush                  // ³åË¢ MEM/WB ¼Ä´æÆ÷
-
+module control import cpu_ctrl_pkg::*; (
+    input  [4:0] IF_ID_rs1, IF_ID_rs2,
+    input  [4:0] ID_EX_rs1, ID_EX_rs2,
+    input  [4:0] ID_EX_rd, EX_MEM_rd, MEM_WB_rd,
+    input  ex_mem_data_t ex_mem_data,
+    input  ex_mem_ctrl_t ex_mem_ctrl,
+    input  ID_EX_MemRead, EX_MEM_RegWrite, MEM_WB_RegWrite,
+    input  EX_Mispredict, lsu_stall, div_stall, if_stall,
+    input  IF_ID_Valid, ID_EX_Valid, EX_MEM_Valid, MEM_WB_Valid,
+    input [31:0] rs1_val, rs2_val,
+    input [31:0] wb_wdata,
+    output reg PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold,MEM_WB_hold,
+    output reg IF_ID_flush, ID_EX_flush, MEM_WB_flush,
+    output reg [31:0] fwd_rs1_val, fwd_rs2_val
 );
 
     // ==========================================
-    // 1. Êı¾İÇ°µİÂß¼­ (Forwarding Unit)
+    // å†…éƒ¨è¿çº¿è®¾è®¡
+    //===========================================
+    fwd_ctrl_t fwd_ctrl;
+    stall_ctrl_t stall_ctrl;
+    flush_ctrl_t base_flush;
+    flush_ctrl_t jump_flush;
+    logic jump_req;
+    hazard_forward_unit u_hfu (
+        .IF_ID_rs1(IF_ID_rs1), .IF_ID_rs2(IF_ID_rs2),
+        .ID_EX_rs1(ID_EX_rs1), .ID_EX_rs2(ID_EX_rs2),
+        .ID_EX_rd(ID_EX_rd), .EX_MEM_rd(EX_MEM_rd), .MEM_WB_rd(MEM_WB_rd),
+        .ID_EX_MemRead(ID_EX_MemRead), .EX_MEM_RegWrite(EX_MEM_RegWrite), .MEM_WB_RegWrite(MEM_WB_RegWrite),
+        .lsu_stall(lsu_stall), .if_stall(if_stall),
+        .IF_ID_Valid(IF_ID_Valid), .ID_EX_Valid(ID_EX_Valid), .EX_MEM_Valid(EX_MEM_Valid), .MEM_WB_Valid(MEM_WB_Valid),
+        .fwd_ctrl_o(fwd_ctrl),
+        .stall_ctrl_o(stall_ctrl),
+        .flush_ctrl_o(base_flush)
+    );
+
+    jump_unit u_ju (
+        .EX_Mispredict_i(EX_Mispredict),
+        .jump_req_o(jump_req), // ã€æ–°å¢ï¿½?ï¿½é¡¶å±‚ä¸ï¿½??è¦å…³å¿ƒè¿™ä¸ªä¿¡å·ï¼Œç›´æ¥ä¸¢å¼ƒ
+        .jump_flush_o(jump_flush)
+    );
+
+    always_comb begin 
+        case(fwd_ctrl.ForwardA)
+            2'b10: begin
+                case(ex_mem_ctrl.wb_sel)
+                    3'b000:  fwd_rs1_val = ex_mem_data.alu_result;  // R/I/S/U å‹æŒ‡ä»¤ï¼šå†™å› ALU ç»“æœ
+                    3'b010:  fwd_rs1_val = ex_mem_data.pc_plus4;    // JAL / JALRï¼šå†™å› PC+4ï¼ˆè¿”å›åœ°å€ï¼‰
+                    3'b011:  fwd_rs1_val = ex_mem_data.mul_result;  // MUL*ï¼šå†™å›ä¹˜æ³•ç»“æœ
+                    3'b100:  fwd_rs1_val = ex_mem_data.div_result;  // DIV*/REM*ï¼šå†™å›é™¤æ³•/å–ä½™ç»“æœ
+                    default: fwd_rs1_val = ex_mem_data.alu_result;
+                endcase 
+            end
+            2'b01: begin
+                fwd_rs1_val = wb_wdata;
+            end
+            default:begin
+                fwd_rs1_val = rs1_val;
+            end
+        endcase
+        case(fwd_ctrl.ForwardB)
+            2'b10: begin
+                case(ex_mem_ctrl.wb_sel)
+                    3'b000:  fwd_rs2_val = ex_mem_data.alu_result;  // R/I/S/U å‹æŒ‡ä»¤ï¼šå†™å› ALU ç»“æœ
+                    3'b010:  fwd_rs2_val = ex_mem_data.pc_plus4;    // JAL / JALRï¼šå†™å› PC+4ï¼ˆè¿”å›åœ°å€ï¼‰
+                    3'b011:  fwd_rs2_val = ex_mem_data.mul_result;  // MUL*ï¼šå†™å›ä¹˜æ³•ç»“æœ
+                    3'b100:  fwd_rs2_val = ex_mem_data.div_result;  // DIV*/REM*ï¼šå†™å›é™¤æ³•/å–ä½™ç»“æœ
+                    default: fwd_rs2_val = ex_mem_data.alu_result;
+                endcase 
+            end
+            2'b01: begin
+                fwd_rs2_val = wb_wdata;
+            end
+            default : begin
+                fwd_rs2_val = rs2_val;
+            end
+        endcase
+    end
+
+    always_comb begin
     // ==========================================
-    always @(*) begin
-        // Ä¬ÈÏ²»Ç°ÍÆ
-        ForwardA = 2'b00;
-        ForwardB = 2'b00;
-
-        // --- Forward A (rs1) ---
-        // EX/MEM Ç°µİÓÅÏÈ¼¶¸ü¸ß
-        if (EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs1)) begin
-            ForwardA = 2'b10;
-        end
-        // MEM/WB Ç°µİ´ÎÖ®
-        else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs1)) begin
-            ForwardA = 2'b01;
-        end
-
-        // --- Forward B (rs2) ---
-        if (EX_MEM_RegWrite && (EX_MEM_rd != 5'b0) && (EX_MEM_rd == ID_EX_rs2)) begin
-            ForwardB = 2'b10;
-        end
-        else if (MEM_WB_RegWrite && (MEM_WB_rd != 5'b0) && (MEM_WB_rd == ID_EX_rs2)) begin
-            ForwardB = 2'b01;
-        end
+    // 1. åœé¡¿é€»è¾‘ (Hold)ï¼šç»å¯¹ä¸å…è®¸æ··å…¥ jump_req?
+    // ==========================================
+    if (lsu_stall || div_stall) begin
+        {PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold,MEM_WB_hold} = 5'b11111;
+    end 
+    else if (if_stall || stall_ctrl.PC_hold) begin
+        PC_hold      = stall_ctrl.PC_hold;
+        IF_ID_hold   = stall_ctrl.IF_ID_hold;
+        ID_EX_hold   = stall_ctrl.ID_EX_hold;
+        EX_MEM_hold  = 1'b0;
+        MEM_WB_hold = 1'b0;
+    end 
+    else begin
+        {PC_hold, IF_ID_hold, ID_EX_hold, EX_MEM_hold,MEM_WB_hold} = 5'b00000;
     end
 
     // ==========================================
-    // 2. Í£¶ÙÓë³åË¢Âß¼­ (Hazard Detection Unit)
+    // 2. å†²åˆ·é€»è¾‘ (Flush)ï¼šç‹¬ç«‹ç»“ï¿½?
     // ==========================================
-    always @(*) begin
-        PC_hold     = 1'b0;
-        IF_ID_hold  = 1'b0;
-        ID_EX_hold  = 1'b0;
-        EX_MEM_hold = 1'b0;
-        IF_ID_flush = 1'b0;
-        ID_EX_flush = 1'b0;
+    if (lsu_stall || div_stall) begin
+        {IF_ID_flush, ID_EX_flush, MEM_WB_flush} = 3'b000;
+    end 
+    else if (jump_req) begin // åˆ†æ”¯é¢„æµ‹å¤±è´¥ï¼Œå†²åˆ·å‰ä¸¤çº§
+        IF_ID_flush  = jump_flush.IF_ID_flush;
+        ID_EX_flush  = jump_flush.ID_EX_flush;
         MEM_WB_flush = 1'b0;
-        // ½á¹¹Ã°ÏÕ£¨LSU ·Ã´æÍ£¶Ù£©
-        if (lsu_stall) begin
-            PC_hold      = 1'b1; 
-            IF_ID_hold   = 1'b1; 
-            ID_EX_hold   = 1'b1; 
-            EX_MEM_hold  = 1'b1; 
-            MEM_WB_flush = 1'b1; 
-        end
-        // ¿ØÖÆÃ°ÏÕ£¨·ÖÖ§/Ìø×ª·¢Éú£©
-        else if (Branch_Taken) begin
-            IF_ID_flush = 1'b1;     // ³åË¢È¡Ö¸½×¶Î´íÎóÖ¸Áî
-            ID_EX_flush = 1'b1;     // ³åË¢ÒëÂë½×¶Î´íÎóÖ¸Áî
-            PC_hold     = 1'b0;
-            IF_ID_hold  = 1'b0;
-        end
-        // Êı¾İÃ°ÏÕ£¨load-use Ã°ÏÕ£¬Ğè²åÈëÆøÅİ£©
-        else if (ID_EX_MemRead && (ID_EX_rd != 5'b0) && 
-           ((ID_EX_rd == IF_ID_rs1) || (ID_EX_rd == IF_ID_rs2))) begin
-            PC_hold     = 1'b1;     // PC ÔİÍ£
-            IF_ID_hold  = 1'b1;     // IF/ID ÔİÍ£
-            ID_EX_flush = 1'b1;     // ²åÈëÆøÅİ
-        end
+    end 
+    else if (if_stall ||  stall_ctrl.PC_hold) begin
+        IF_ID_flush  = base_flush.IF_ID_flush;
+        ID_EX_flush  = base_flush.ID_EX_flush;
+        MEM_WB_flush = 1'b0;
+    end 
+    else begin
+        {IF_ID_flush, ID_EX_flush, MEM_WB_flush} = 3'b000;
     end
-
+end
 endmodule

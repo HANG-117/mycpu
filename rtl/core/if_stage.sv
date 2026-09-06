@@ -1,18 +1,17 @@
-module if_stage(
-    input [31:0] pc_from_reg_i,   // 来自 PC 寄存器的当前 PC 值
-    output [31:0] if_pc_o,         // 透传至 IF/ID 寄存器的 PC
+module if_stage import cpu_if_pkg::*; (
+    input  logic [31:0] pc_from_reg_i,
+    input  logic [31:0] if_irom_data_i,
+    input  logic [31:0] if_pred_target_i, // 来自预测器
 
-    output [31:0] if_irom_addr_o,  // 指令存储器地址
-    input [31:0] if_irom_data_i,   // 从指令存储器读出的指令
-
-    output [31:0] if_instr_o,      // 当前周期取到的指令
-    output logic if_is_nop_o       // IF阶段是否为空操作（NOP）
+    output logic [31:0] if_irom_addr_o,  // 给 IROM 的地址
+    output if_id_data_t if_data_o        // 打包输出给下一级
 );
-    assign if_irom_addr_o = pc_from_reg_i; // 将 PC 直接送给指令 ROM
-    assign if_instr_o = if_irom_data_i;    // 读出数据即为当前指令
-    assign if_pc_o = pc_from_reg_i;        // PC 透传
-    
-    // IF 阶段是否为 NOP：取决于取到的指令是否为 NOP
-    // NOP 指令编码为 32'h0000_0013 (ADDI x0, x0, 0)
-    assign if_is_nop_o = 0;
+    // 给 IROM 的地址依然保持独立，方便直接接 IP 核
+    assign if_irom_addr_o = pc_from_reg_i;
+
+    // 内部组装箱子
+    assign if_data_o.pc          = pc_from_reg_i;
+    assign if_data_o.instr       = if_irom_data_i;
+    assign if_data_o.pred_target = if_pred_target_i;
+
 endmodule
