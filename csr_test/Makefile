@@ -9,7 +9,7 @@ OBJCOPY := $(CROSS)objcopy
 OUT_DIR := out
 SRC_DIR := tests
 LOG_DIR := logs
-SIM ?= ../obj_dir/Vstudent_top
+SIM ?= ../build/obj/Vstudent_top
 
 TESTS := \
 	t01_mscratch_rw \

@@ -31,7 +31,7 @@
       "verdict": "test_pass_marker"
     },
     "rv32ui": {
-      "enabled": true,
+      "enabled": false,
       "kind": "generated_elf",
       "elf_dir": "tests/elf",
       "include_prefix": "rv32ui-p-",

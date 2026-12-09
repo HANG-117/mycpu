@@ -1,10 +1,34 @@
-# 仿真编译产物（iverilog 版本相关，不跨平台）
+# 仿真与编译产物
+build/
+obj_dir/
 sim/out/
-
-# VCD 波形文件（体积大，可本地重新生成）
 *.vcd
 
-# Xilinx Vivado 工程文件
+# Verilator / C++ 编译中间文件
+*.o
+*.d
+__pycache__/
+
+# 测试镜像与日志（本地重新生成）
+tests/elf/
+tests/bin/
+tests/hex/
+tests/hex_ram/
+tests/dump/
+tests/logs/
+regression/reports/
+csr_test/out/
+csr_test/logs/
+coe/test_dataset/
+coe/rtthread_dataset/*.hex
+coe/rtthread_dataset/*.elf
+coe/rtthread_dataset/*.manifest.txt
+
+# 临时备份
+*.bak
+*.prev
+
+# Vivado 工程与综合产物
 *.xpr
 *.jou
 *.log
@@ -12,35 +36,16 @@ sim/out/
 *.pb
 .Xil/
 vivado*/
-tests/logs/*
-obj_dir/
-tests/dump/
-tests/elf/
-tests/bin/
-tests/vcd/
-tests/hex/
-tests/bin/
-tests/hex_ram/
-.workbuddy/
 
-# third party riscv tests
+# 第三方测试套件（体积大，不进仓库）
 riscv-tests/
 cpu_tests/
 
-# csr test generated files
-csr_test/out/
-csr_test/logs/
-
-# unified regression generated reports
-regression/reports/
-
-# editor temp
-*.swp
-
-# macOS Finder metadata
-.DS_Store
-coe/test_dataset/
-
-# RT-Thread Nano local build products
+# RT-Thread Nano 本地构建产物
 mycpu_rtthread_nano/**/*.o
+mycpu_rtthread_nano/**/*.d
 mycpu_rtthread_nano/build/
+
+# 编辑器与系统文件
+*.swp
+.DS_Store
